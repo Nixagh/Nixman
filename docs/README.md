@@ -1,0 +1,84 @@
+# Nixman — Kế hoạch xây dựng API Client (Postman-like, Rust-first)
+
+> Ứng dụng desktop gửi/nhận HTTP request, lấy cảm hứng từ Postman nhưng loại bỏ
+> toàn bộ tính năng AI, tài khoản, cloud sync và telemetry. Rust làm toàn bộ phần
+> lõi; UI web chạy trong Tauri webview.
+
+- **Trạng thái:** M0 và M1 hoàn tất (2026-11-21); M2 (collections/environments) là bước tiếp theo
+- **Tên tạm:** Nixman (đổi được trước khi phát hành; mọi chỗ trong docs dùng tên này)
+- **Nền tảng:** Windows (ưu tiên phát triển), macOS, Linux
+- **Ngôn ngữ docs:** tiếng Việt; identifier/code/commit message dùng tiếng Anh
+
+---
+
+## TL;DR
+
+| Hạng mục | Quyết định |
+|---|---|
+| GUI | Tauri 2 + React 19 + TypeScript + Vite |
+| Styling | Tailwind CSS 4 + Radix UI primitives |
+| State | Zustand (UI state) + typed IPC bindings sinh tự động |
+| Editor | CodeMirror 6 (JSON/JS, nhẹ hơn Monaco) |
+| Rust core | Crate `nixman-core` độc lập, không phụ thuộc Tauri |
+| HTTP | `reqwest` + `rustls` + `tokio` |
+| Scripting | `boa_engine` (JS engine thuần Rust) + API `pm.*` tương thích Postman |
+| Lưu trữ | Local-only, file JSON trong library folder (git-friendly) |
+| Sync / account | Không có |
+| Định dạng | Native JSON + import/export Postman Collection v2.1 |
+| AI | Không có — non-goal vĩnh viễn |
+| Ước lượng | ~9–10 tuần cho 1 dev full-time tới v1.0 |
+
+## Bộ tài liệu
+
+| # | File | Nội dung |
+|---|---|---|
+| 00 | [00-product-scope.md](00-product-scope.md) | Tầm nhìn, persona, user stories, scope matrix, non-goals, success metrics |
+| 01 | [01-architecture.md](01-architecture.md) | Tech stack, workspace layout, IPC, request lifecycle, bảo mật, performance budget |
+| 02 | [02-data-model.md](02-data-model.md) | Schema collection/environment, storage layout, variable resolution, history, migration |
+| 03 | [03-http-and-script-engine.md](03-http-and-script-engine.md) | Pipeline gửi request, auth/body/cookies, timing, Boa sandbox, `pm.*` API |
+| 04 | [04-postman-compat.md](04-postman-compat.md) | Mapping import/export Postman v2.1, round-trip, fixtures |
+| 05 | [05-ui-spec.md](05-ui-spec.md) | Layout, component inventory, interaction, shortcuts, design tokens |
+| 06 | [06-roadmap.md](06-roadmap.md) | Milestones M0–M6, task checklist, timeline, risk register |
+| 07 | [07-testing-and-quality.md](07-testing-and-quality.md) | Test strategy, CI gates, fixtures, QA checklist |
+| 08 | [08-protocols.md](08-protocols.md) | Đề xuất GraphQL, WebSocket, gRPC/proto: phân pha, model v2, IPC, UI, test |
+
+**Thứ tự đọc đề xuất:** 00 → 01 → 02 → 03 → 04 → 05 → 06 → 07. Nếu chỉ đọc một file,
+đọc [06-roadmap.md](06-roadmap.md) để nắm thứ tự làm việc.
+
+## Quyết định đã chốt
+
+| Ngày | Quyết định | Lý do | Phương án bị loại |
+|---|---|---|---|
+| 2026-11-21 | Tauri 2 + React/TS | UI kiểu Postman cần component phức tạp (tabs, bảng key-value, code editor); Rust vẫn giữ toàn bộ lõi | Pure Rust (Dioxus/Iced/egui), TUI |
+| 2026-11-21 | Local-only, file-based | Không auth, không server, không conflict resolution; file JSON git-friendly | Cloud sync, self-host sync |
+| 2026-11-21 | Scripting bằng Boa + `pm.*` | Toàn bộ runtime Rust; đủ cho pre-request/test script thông dụng | QuickJS bindings (C), V8 (nặng) |
+| 2026-11-21 | Import/export Postman v2.1 | Đường di chuyển từ Postman; chuẩn de-facto để chia sẻ collection | Chỉ định dạng native |
+| 2026-11-21 | CLI runner ngoài scope v1 | Chưa cần CI/CD ở bản đầu; core vẫn tách crate để tái sử dụng | CLI ngay từ đầu |
+| 2026-11-21 | Giữ native titlebar, không lặp branding trong webview | Tránh trùng icon/tên, giữ Snap Layouts và system menu của Windows | Custom titlebar (để M6) |
+| 2026-11-21 | GraphQL v1.0 (M3), WebSocket v1.1 (M5b), gRPC v2.0 (M7); gRPC dùng local `.proto` trước | Giữ HTTP cốt lõi ổn định, tránh rủi ro transport mới trong v1; xem 08-protocols.md | Dồn cả 3 vào v1.0 (+4–6 tuần) |
+
+## Nguyên tắc thiết kế
+
+1. **Local-first, offline-first.** Mở app là dùng được; không mạng vẫn soạn request được.
+2. **Rust sở hữu mọi thứ nhạy cảm.** HTTP, file, script sandbox, cookie đều ở core Rust;
+   webview chỉ render và gửi ý định.
+3. **File là nguồn sự thật.** Collection/environment là JSON thuần, đọc được bằng mắt,
+   diff được bằng git, sửa tay được.
+4. **Không AI, không telemetry, không account.** Không có prompt bar, không gợi ý,
+   không gọi mạng ngoài request của người dùng.
+5. **Tương thích Postman ở mức thực dụng.** Import được corpus thật; script thông dụng
+   chạy được; phần không hỗ trợ phải báo rõ, không im lặng mất dữ liệu.
+
+## Cấu trúc repo mục tiêu (tóm tắt)
+
+```
+nixman/
+├─ Cargo.toml            # workspace
+├─ crates/nixman-core/   # domain, HTTP engine, vars, scripts, storage, postman
+├─ src-tauri/            # Tauri shell + IPC commands
+├─ src/                  # React + TypeScript
+├─ docs/                 # bộ tài liệu này
+└─ tests/fixtures/       # Postman collections mẫu, fixture HTTP
+```
+
+Chi tiết đầy đủ ở [01-architecture.md](01-architecture.md).

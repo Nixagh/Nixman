@@ -1,0 +1,262 @@
+# 06 — Roadmap & Milestones
+
+## 1. Giả định lập kế hoạch
+
+- **1 dev full-time**, đã quen Rust và TypeScript; design part-time.
+- Ước lượng theo **person-day** cho dev đó; tuần làm việc 5 ngày.
+- Windows là môi trường phát triển/QA chính; macOS/Linux build từ CI.
+- Không tính thời gian code signing/notarization (làm sau v1.0).
+- Boa là rủi ro kỹ thuật lớn nhất → làm **spike sớm** (xem M2) thay vì đợi đến M5.
+
+## 2. Tổng quan milestone
+
+| M | Tên | Ước lượng | Kết quả demo được |
+|---|---|---|---|
+| M0 | Nền móng | 3 ngày | App shell chạy, CI xanh, typed IPC |
+| M1 | Vertical slice | 5 ngày | Gửi request thật, xem response, cancel, lỗi mạng |
+| M2 | Collections, env, storage | 7 ngày | Lưu/tổ chức request, vars, tabs khôi phục sau restart |
+| M3 | Request features, history + GraphQL | 9 ngày (7 + 2) | Auth, body modes, cookies, history, GraphQL, save response |
+| M4 | Postman compat | 5 ngày | Import/export v2.1 + report |
+| M5 | Scripting & tests | 10 ngày | Boa sandbox + `pm.*` + test results UI |
+| M6 | Polish & release | 7–8 ngày | Installer, QA, v1.0 |
+| – | Buffer | 3–5 ngày | Bug phát sinh, platform quirks |
+| **Tổng** | | **~10 tuần (gồm GraphQL)** | |
+
+## 3. Timeline theo tuần
+
+| Tuần | Nội dung | Ghi chú |
+|---|---|---|
+| W1 | M0 + bắt đầu M1 | CI + IPC + send cơ bản |
+| W2 | M1 hoàn tất + đầu M2 | Vertical slice chạy được |
+| W3 | M2 | Storage + tree + env vars + spike Boa |
+| W4 | M2 hoàn tất / M3 bắt đầu | Restore draft, library path |
+| W5 | M3 | Auth/body/cookies/history + GraphQL |
+| W6 | M4 | Import/export + fixtures |
+| W7 | M5 (nửa đầu) | Boa sandbox + scopes + response API |
+| W8 | M5 (nửa sau) | pm.test/expect, sendRequest, UI kết quả |
+| W9 | M6 | Polish + packaging + bắt đầu QA |
+| W10 | QA + dogfood + release | Buffer + v1.0 |
+
+## 4. Chi tiết từng milestone
+
+### M0 — Nền móng (3 ngày)
+
+**Mục tiêu:** mọi thứ "đúng khung" trước khi viết feature; tránh refactor đau về sau.
+
+- [ ] Khởi tạo git repo, `.gitignore` (target, node_modules, dist, fixtures secret), README dev.
+- [ ] `rust-toolchain.toml`, workspace `Cargo.toml` với `crates/nixman-core` + `src-tauri`.
+- [ ] Scaffold Tauri 2 + Vite + React + TS strict; alias `@/`; Tailwind 4; Radix primitives cơ bản.
+- [ ] `nixman-core` skeleton: `model/`, `vars/`, `http/`, `script/`, `storage/`, `postman/`,
+      `error.rs` (CoreError + codes).
+- [ ] `tauri-specta` + script sinh TS bindings; echo command chạy end-to-end.
+- [ ] AppShell layout + design tokens + theme switch (dark/light/system).
+- [ ] Logging `tracing` rolling file; panic hook; single-instance; window-state.
+- [ ] CI: `cargo fmt --check`, `clippy -D warnings`, `cargo test`; `tsc --noEmit`,
+      ESLint, Vitest; build check (debug).
+- [ ] `deny.toml` + `cargo deny check` (license/security) trong CI; script check bundle size.
+- [ ] Scripts npm: `dev`, `build`, `test`, `check`, `gen:bindings`.
+
+**Acceptance:** `npm run tauri dev` mở window có layout shell; theme đổi được; gọi echo command
+từ UI nhận kết quả typed; CI xanh; log file sinh ra đúng chỗ.
+
+### M1 — Vertical slice (5 ngày)
+
+**Mục tiêu:** chứng minh pipeline UI → IPC → reqwest → UI hoạt động, có cancel và lỗi.
+
+- [ ] `RequestSpec`/`ResponseEnvelope` tối thiểu + serde camelCase.
+- [ ] HTTP module: client pool, build request (URL/headers/body raw), send, spill body,
+      cancel token, error mapping.
+- [ ] Command `send_request` + `Channel<RequestEvent>` + `cancel_request`.
+- [ ] UI: tab đơn, URL bar (method + URL), Send/Cancel, bảng Params/Headers cơ bản,
+      response status/time/size + body pretty JSON/raw + error card.
+- [ ] Loading/in-flight timer; toast lỗi; empty state.
+- [ ] HTTP integration tests với `httpmock`: 200, 404, redirect, timeout, cancel, DNS fail.
+- [ ] Criterion bench khung cho build request.
+
+**Acceptance:** gửi được GET/POST (raw JSON) tới mock server; cancel dừng trong < 300ms;
+lỗi timeout/DNS hiển thị đúng code; gõ URL không giật; CI chạy integration tests.
+
+**Trạng thái (2026-11-21):** Hoàn tất. Ghi chú triển khai:
+
+- Response body luôn spill ra file, preview 256KB; load full body qua command riêng.
+- Cancel dừng tức thì; lỗi network/timeout/TLS map về code tương ứng.
+- Criterion bench dời sang M3 (cùng body modes); test network dùng connection-refused
+  thay DNS để CI ổn định.
+- Client pool theo fingerprint (TLS/proxy/redirect) sẽ làm ở M3 khi per-request settings
+  xuất hiện; M1 dùng một `reqwest::Client` có connection pool nội bộ.
+
+### M2 — Collections, environments, storage (7 ngày)
+
+**Mục tiêu:** dữ liệu thực sự được lưu bền, tổ chức được, biến hoạt động.
+
+- [ ] Model đầy đủ (collection/folder/request/scripts/settings) + validation limits.
+- [ ] Storage: atomic write + `.bak`, scan library, migration scaffold, settings, ui-state.
+- [ ] Commands: collection/item CRUD, move/reorder, environment CRUD + activate, settings,
+      library info/change.
+- [ ] UI: sidebar tree (expand, context menu, rename, delete confirm, drag-drop), filter.
+- [ ] Tabs/drafts: dirty, autosave, khôi phục sau restart, Save As.
+- [ ] Variable resolver + dynamic vars + autocomplete + unresolved warning.
+- [ ] Environment switcher + modal; secret mask.
+- [ ] Settings modal (General/Data trước); library path change.
+- [ ] **Spike Boa (1 ngày):** context trong thread, interrupt/deadline, host function gọi Rust,
+      đo overhead — quyết định go/no-go và chốt version.
+- [ ] Unit tests storage (atomic/crash giả lập), resolver, migration.
+
+**Acceptance:** tạo collection/folder/request, restart app khôi phục tab + draft; đổi env đổi
+URL gửi đi; file JSON diff sạch, không timestamp; ghi file lỗi (read-only dir) hiện banner +
+không mất draft; Boa spike kết luận rõ ràng.
+
+### M3 — Request features, history & GraphQL (9 ngày)
+
+**Mục tiêu:** đủ tính năng của một client thực dụng hằng ngày; GraphQL là body mode đầu tiên
+được nâng cấp sau raw/form.
+
+- [ ] Auth: none/basic/bearer/apiKey + kế thừa 3 cấp + UI + cảnh báo override.
+- [ ] Body: raw (JSON/XML/HTML/Text + format), urlencoded, formData (text/file), binary.
+- [ ] **GraphQL body mode**: query editor + variables JSON + operationName; encode JSON chuẩn;
+      validation lỗi JSON; import Postman `graphql` native (xem [08](08-protocols.md) §3.1).
+- [ ] Cookie jar persist + UI quản lý; tab Cookies ở response.
+- [ ] History: record, redaction, list/filter/search/reopen, retention/compaction, clear.
+- [ ] Response: headers tab, save body (kể cả binary), Send and Download, truncated banner.
+- [ ] Per-request settings UI (timeout/redirects/TLS/HTTP2) + TLS warning.
+- [ ] Network settings: proxy (system/manual), default timeout; validation.
+- [ ] Tests: multipart file, binary round-trip byte-exact, cookie roundtrip, redaction,
+      retention/compaction, GraphQL encode/Postman roundtrip.
+
+**Acceptance:** kịch bản login → dùng cookie gọi API tiếp theo hoạt động; save binary mở được
+bằng app ngoài; history không chứa token (test grep); proxy manual hoạt động với mock proxy;
+cảnh báo khi tắt TLS verify; GraphQL query + variables gửi đúng JSON và round-trip Postman.
+
+### M4 — Postman compatibility (5 ngày)
+
+**Mục tiêu:** di chuyển thật từ Postman, không mất dữ liệu âm thầm.
+
+- [ ] Module `postman`: serde models cho v2.1/v2.0, detect schema.
+- [ ] Importer: tree, URL, headers, body modes, auth, variables, events, extras, warnings.
+- [ ] Static scan script APIs không hỗ trợ; report counts/warnings.
+- [ ] Exporter collection + environment; deterministic output.
+- [ ] UI: Import dialog + drag-drop + report; Export menu + secret confirm.
+- [ ] Fixtures corpus (mục 04 §6) + round-trip tests + perf test 500 request.
+- [ ] Error paths: JSON hỏng, schema lạ, vượt limits.
+
+**Acceptance:** import bộ fixture không crash; warning đúng cho oauth2/examples; round-trip
+import→export→import ổn định trên supported subset (gồm GraphQL); import 500 request ≤ 2s;
+collection import mở và gửi được request tới mock.
+
+### M5 — Scripting & tests (10 ngày)
+
+**Mục tiêu:** pre-request/test script tương thích Postman ở mức thực dụng, an toàn.
+
+- [ ] Script runner: thread, deadline + interrupt, console capture, error collection.
+- [ ] Orchestration 3 cấp (collection/folder/request), pre + tests order, re-resolve biến.
+- [ ] `pm` scopes: get/set/unset/clear/has/toObject/replaceIn + dirty UI semantics.
+- [ ] `pm.request` mutable pre-request; `pm.response` read APIs + giới hạn body 10MB.
+- [ ] `pm.test` + `pm.expect` matcher subset; TestResult có `source`.
+- [ ] `pm.sendRequest` bridge (limit 10, timeout chung); setting tắt/bật.
+- [ ] UI: Scripts tab (request), modal script collection/folder, snippet, lint-lite cảnh báo.
+- [ ] UI: Tests tab (summary/group/error), Console tab, script error badges.
+- [ ] Security tests: escape attempts (fs/network/timers), runaway loop, header injection,
+      script đọc secret qua response? (ghi nhận là by design qua sendRequest), confirm import banner.
+- [ ] Perf: overhead script nhỏ ≤ 20ms; timeout 5s dừng đúng.
+
+**Acceptance:** chạy được các script mẫu Postman thông dụng (set token, test status/JSON);
+script treo bị dừng ≤ 5.5s; test results đúng pass/fail kèm source; console hiển thị; script
+lỗi không làm mất response; `pm.sendRequest` hoạt động và bị chặn khi tắt setting; không có
+đường nào chạm filesystem từ JS (kiểm chứng bằng test escape).
+
+### M6 — Polish & release (7–8 ngày)
+
+**Mục tiêu:** sản phẩm dùng được hằng ngày, cài trên máy sạch, không lỗi P0/P1.
+
+- [ ] Hoàn thiện Keyboard shortcuts + focus management + type-ahead tree.
+- [ ] Splitter/collapse cho request–response (sidebar collapse đã có từ M0), empty states,
+      toasts, confirms, loading skeletons.
+- [ ] Global search (Ctrl+K) cơ bản trên tên/URL request + history (palette đầy đủ: Should).
+- [ ] Performance pass: lazy CodeMirror, virtualization, profile cold start; đạt budget.
+- [ ] Packaging: icon, NSIS (+MSI nếu kịp), dmg, AppImage/deb, checksum, README cài đặt unsigned.
+- [ ] Docs: user guide ngắn, dev README (build/test), CHANGELOG, release notes.
+- [ ] QA checklist đầy đủ trên Windows; smoke macOS/Linux; test trên VM sạch.
+- [ ] Dogfood 1 tuần (dùng chính app cho công việc thật), sửa bug phát sinh.
+- [ ] Tag `v1.0.0`, publish release artifacts.
+
+**Acceptance:** cài trên VM sạch, mở app, import Postman, gửi request, viết test script, restart
+không mất dữ liệu; các budget ở [00-product-scope.md](00-product-scope.md) §6 đạt; không còn
+bug P0/P1; docs đủ để người khác build từ repo.
+
+## 5. Critical path & song song hóa
+
+```
+M0 ─► M1 ─► M2 ─► M3 ─┐
+             │        ├─► M5 ─► M6 ─► v1.0 ─► M5b (WS) ─► M7 (gRPC)
+             └─► M4 ──┘
+```
+
+- M4 có thể làm song song cuối M3 (chỉ phụ thuộc model + storage).
+- UI shell/components có thể làm song song core ở M1–M3 nếu có thêm người.
+- M5 phụ thuộc M1 (engine) + M2 (vars/storage); không chờ M3/M4.
+
+## 6. Risk register
+
+| Rủi ro | Xác suất | Ảnh hưởng | Giảm thiểu |
+|---|---|---|---|
+| Boa thiếu API/perf kém | Trung bình | Cao | Spike ở M2; giới hạn ES2020-ish; interface mỏng để đổi sang rquickjs |
+| `pm.*` phình scope | Cao | Trung bình | Danh sách matcher/API đóng băng ở v1; warning cho phần thiếu |
+| Postman edge cases | Cao | Trung bình | Corpus fixtures + round-trip tests; warning thay vì đoán |
+| Timing phases khó (DNS/TCP/TLS) | Cao | Thấp | Đưa v1.x; v1 chỉ TTFB/total |
+| Body lớn gây treo UI/IPC | Trung bình | Cao | Spill-to-disk + preview + load có chủ động |
+| WebView khác biệt cross-platform | Trung bình | Trung bình | CSS baseline, QA matrix, tránh API mới |
+| Script exfiltration/secret leak | Trung bình | Cao | Banner import, confirm, tắt script, redaction history/log |
+| Code signing/SmartScreen | Cao | Trung bình | Unsigned + hướng dẫn; ký sau v1.0 |
+| Scope creep (AI/cloud/runner) | Trung bình | Cao | Non-goals ở 00; backlog rõ ràng |
+| Mất dữ liệu do crash khi save | Thấp | Cao | Atomic write + `.bak` + test crash giả lập |
+| Tauri/plugin API thay đổi | Thấp | Trung bình | Pin version; cập nhật có kế hoạch |
+| Transport WS/gRPC phức tạp (streaming, TLS, cancel) | Trung bình | Cao | Milestone riêng sau v1.0; test server local; không làm chung pipeline HTTP |
+| Biên dịch `.proto` động sai/lỗi | Trung bình | Trung bình | Dùng `protox` + `prost-reflect`; giới hạn size/import depth; fixture đa dạng |
+
+## 7. Release plan
+
+| Version | Mốc | Nội dung |
+|---|---|---|
+| `v0.1.0` | Sau M3 | Internal alpha: gửi request, collection, env, history, auth/body |
+| `v0.2.0` | Sau M5 | Beta: Postman import/export + scripting/tests đầy đủ |
+| `v1.0.0` | Sau M6 + dogfood | Public release, unsigned installers, docs, GraphQL body mode |
+| `v1.x` | Sau đó | WebSocket client (M5b), keychain, curl snippet, auto-update, redirect chain, timings chi tiết, i18n VI, file watch, merge import |
+| `v2.x` (dự kiến) | – | gRPC/proto (M7), CLI runner, runner UI, OAuth2, mTLS |
+
+Quy ước: semver; CHANGELOG theo Keep a Changelog; tag + release notes trên GitHub.
+
+## 8. Backlog sau v1.0 (đã ưu tiên)
+
+1. CLI runner dùng `nixman-core` (CI/CD).
+2. Collection runner UI (chạy folder/collection tuần tự, báo cáo).
+3. OS keychain cho secret + auto-persist env từ script (opt-in).
+4. OAuth2 authorization code + PKCE.
+5. WebSocket (M5b), gRPC/proto (M7), SSE — xem [08-protocols.md](08-protocols.md).
+6. DNS/TCP/TLS timing + redirect chain.
+7. Auto-update có ký; code signing Windows/macOS.
+8. Command palette đầy đủ, saved searches, duplicate request, curl snippet.
+9. File watcher + conflict resolution khi sửa ngoài app.
+10. Import Bruno/OpenAPI, merge import.
+
+## 9. Definition of Done (mỗi task)
+
+- Core: code + unit/integration tests; không `unwrap` ngoài test; error được map đúng code.
+- UI: happy path + loading/empty/error; keyboard được; không regression layout.
+- `cargo fmt`, `clippy -D warnings`, `tsc`, ESLint, tests đều xanh.
+- Docs cập nhật nếu hành vi/schema đổi; CHANGELOG entry.
+- QA tay trên Windows cho flow chính; screenshot/video ngắn cho feature UI mới.
+- Không thêm dependency mới mà chưa ghi lý do vào PR description.
+
+## 10. Protocol expansion (đã chốt 2026-11-21)
+
+Chi tiết kỹ thuật ở [08-protocols.md](08-protocols.md). Tóm tắt:
+
+| Hạng mục | Pha | Ước lượng | Acceptance chính |
+|---|---|---|---|
+| GraphQL body mode | M3 (đã đưa vào v1.0) | +2 ngày | Query + variables gửi đúng JSON; Postman roundtrip |
+| WebSocket client (M5b) | v1.1 | 7–10 ngày | Connect/wss, frames text/binary, close code, reconnect, TLS |
+| gRPC unary + server stream (M7) | v2.0 | 10–15 ngày | `.proto` import + descriptor, message JSON validate, metadata/deadline, TLS |
+| SSE viewer | v1.x | 2–3 ngày | Stream event hiển thị tăng dần trong response pane |
+
+Đã chốt: giữ GraphQL trong v1.0 và làm WebSocket/gRPC ở milestone riêng để không rủi ro
+chất lượng HTTP cốt lõi. gRPC dùng local `.proto` trước; reflection ở v2.x.

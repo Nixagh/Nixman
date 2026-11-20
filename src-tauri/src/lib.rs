@@ -1,0 +1,47 @@
+mod commands;
+mod logging;
+mod state;
+
+use tauri::Manager;
+use tauri_specta::Builder;
+
+/// Shared specta builder so the app and the bindings exporter stay in sync.
+pub fn specta_builder() -> Builder<tauri::Wry> {
+    Builder::<tauri::Wry>::new().commands(tauri_specta::collect_commands![
+        commands::app::app_info,
+        commands::http::send_request,
+        commands::http::cancel_request,
+        commands::http::response_body_text
+    ])
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let builder = specta_builder();
+
+    tauri::Builder::default()
+        // single-instance must be the first plugin registered.
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.show();
+                let _ = window.unminimize();
+                let _ = window.set_focus();
+            }
+        }))
+        .plugin(tauri_plugin_window_state::Builder::default().build())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .invoke_handler(builder.invoke_handler())
+        .setup(|app| {
+            logging::init(app.handle());
+            app.manage(state::AppState::new(app.handle())?);
+            tracing::info!(
+                app_version = env!("CARGO_PKG_VERSION"),
+                core_version = nixman_core::VERSION,
+                "Nixman started"
+            );
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("error while running Nixman");
+}

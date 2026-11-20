@@ -1,0 +1,194 @@
+# 08 — Protocol Expansion: GraphQL, WebSocket, gRPC/proto
+
+> Quyết định đã chốt (2026-11-21): **GraphQL trong v1.0 (M3)**, **WebSocket ở v1.1 (M5b)**,
+> **gRPC/proto ở v2.0 (M7)**, dùng **local `.proto`** trước (reflection để v2.x).
+> Phần shell (collapse/expand, responsive) đã được triển khai; các mục dưới đây
+> phụ thuộc HTTP engine M1 nên chưa thể làm trước.
+
+## 1. Phân loại cho đúng
+
+Ba yêu cầu không cùng bản chất, nếu gộp sẽ dẫn đến thiết kế sai:
+
+| Yêu cầu | Bản chất | Hệ quả kiến trúc |
+|---|---|---|
+| GraphQL | **Body mode của HTTP** | Không phải protocol mới; thêm mode `graphql` cạnh raw/urlencoded/formData |
+| WebSocket | **Giao thức 2 chiều, kết nối dài** | Tab riêng, state machine connect/open/closing/closed, log frames |
+| gRPC/proto | **RPC trên HTTP/2 + message schema** | Tab riêng, cần biên dịch `.proto`, dynamic message, unary/streaming |
+| "..." (SSE, MQTT, raw protobuf) | Khác nhau | Để v1.x/v2.x, không gộp vào scope này |
+
+## 2. Đề xuất pha
+
+| Feature | Pha | Ước lượng | Giá trị |
+|---|---|---|---|
+| GraphQL body mode | M3 (v1.0) | +2 ngày | Query + variables editor; gửi JSON chuẩn; import Postman native |
+| WebSocket client | M5b (v1.1) | 7–10 ngày | Connect, frames, composer, wss, headers/auth, close code |
+| gRPC unary + server streaming | M7 (v2.0) | 10–15 ngày | `.proto` import, dynamic message, metadata, deadline, TLS |
+| SSE viewer | v1.x | 2–3 ngày | Stream `text/event-stream` vào response pane |
+| gRPC client/bidi streaming | v2.x | +5–7 ngày | Sau khi descriptor + transport ổn định |
+
+- Nếu dồn **WebSocket + gRPC** vào v1.0: cộng thêm ~4–6 tuần (tổng ~15–16 tuần).
+- Đã chốt: **GraphQL trong v1.0**, WebSocket ở v1.1, gRPC ở v2.0 để không làm
+  loãng chất lượng HTTP cốt lõi và tránh rủi ro transport mới trong bản đầu.
+
+## 3. Data model (schemaVersion 2)
+
+Thêm `protocol` cho request; file v1 đọc lên mặc định `"http"` (migration v1 → v2).
+
+```json
+{ "protocol": "http" | "websocket" | "grpc" }
+```
+
+### 3.1 GraphQL (vẫn là HTTP request)
+
+```json
+{
+  "body": {
+    "mode": "graphql",
+    "query": "query User($id: ID!) { user(id: $id) { id name } }",
+    "variables": "{ \"id\": \"42\" }",
+    "operationName": null
+  }
+}
+```
+
+- Khi gửi: `Content-Type: application/json`, body là
+  `{"query": "...", "variables": <object parsed>, "operationName": <optional>}`.
+- `variables` sai JSON → `VALIDATION` với vị trí lỗi; không tự sửa.
+- Introspection/schema explorer: **không** trong v1 (thêm ở v1.x nếu cần).
+- Import Postman body mode `graphql` → native mode này (M4 chạy sau M3 nên map trực tiếp).
+
+### 3.2 WebSocket
+
+```json
+{
+  "protocol": "websocket",
+  "url": "wss://api.example.com/ws",
+  "headers": [{ "key": "Origin", "value": "https://example.com", "enabled": true }],
+  "auth": { "type": "inherit" },
+  "settings": {
+    "connectTimeoutMs": 10000,
+    "verifyTls": true,
+    "subprotocols": []
+  }
+}
+```
+
+- Frame log (text/binary, direction, timestamp, size, close code) là **session-only**,
+  không lưu vào collection; chỉ lưu cấu hình kết nối.
+- Scripts (`pm.*`) cho WebSocket: không có ở v1.1; có thể thêm `onOpen/onMessage` sau.
+- Giới hạn: message tối đa 10MB, log tối đa 5.000 frame/lần chạy.
+
+### 3.3 gRPC
+
+```json
+{
+  "protocol": "grpc",
+  "url": "https://grpc.example.com:443",
+  "service": "payments.v1.PaymentService",
+  "method": "GetPayment",
+  "protoFileIds": ["proto-uuid"],
+  "message": "{ \"paymentId\": \"pi_123\" }",
+  "metadata": [{ "key": "x-tenant", "value": "acme", "enabled": true }],
+  "settings": {
+    "deadlineMs": 30000,
+    "verifyTls": true,
+    "streaming": "unary"
+  }
+}
+```
+
+- `protoFileIds` trỏ tới `collection.protoFiles[]`:
+
+```json
+{
+  "protoFiles": [
+    { "id": "proto-uuid", "name": "payment.proto", "content": "...", "sizeBytes": 1234 }
+  ]
+}
+```
+
+- **Embed nội dung proto vào collection** để collection portable/git-friendly; giới hạn
+  1MB/file, 50 file/collection, tổng import depth 20. File gốc trên đĩa chỉ là nguồn import.
+- v2 hỗ trợ `unary` + `serverStream`; `clientStream`/`bidi` để v2.x.
+- gRPC reflection: v2.x (v2.0 dùng local `.proto`).
+
+## 4. Core & IPC
+
+### 4.1 Module
+
+```
+crates/nixman-core/src/
+├─ http/    # HTTP + GraphQL body encoder
+├─ ws/      # WebSocket client (M5b)
+└─ grpc/    # descriptor compiler + dynamic gRPC client (M7)
+```
+
+- **Không** nhồi WebSocket/gRPC vào `send_request` HTTP. Mỗi protocol có command/event riêng
+  để state machine và lỗi rõ ràng.
+- WebSocket: `tokio-tungstenite` + rustls.
+  - Commands: `ws_connect`, `ws_send`, `ws_close`.
+  - Events (Channel): `stateChanged`, `frame`, `error`, `closed{code, reason}`.
+  - 1 connection/tab; đóng tab → close; reconnect thủ công ở v1.1.
+- gRPC: `tonic` + `prost` + `prost-reflect` + `protox` (compile `.proto` thuần Rust,
+  không cần `protoc`).
+  - Commands: `grpc_load_protos`, `grpc_invoke`, `grpc_cancel`.
+  - Events: `responseHeaders`, `message`, `trailers`, `error`.
+  - Dynamic message từ descriptor; validate JSON theo schema trước khi gửi.
+- Giới hạn: 1 gRPC call đồng thời/tab (v2), response/stream cap tương tự HTTP.
+
+### 4.2 Bảo mật
+
+- WebSocket: mặc định khuyến nghị `wss://`; `ws://` hiện cảnh báo; verify TLS mặc định bật.
+- gRPC: TLS mặc định; deadline bắt buộc > 0; metadata không log value nhạy cảm.
+- Proto compiler: giới hạn kích thước/số file/import depth; không đọc include ngoài bộ file
+  user cung cấp (chống đọc filesystem tùy ý).
+- Frame/message lớn bị cắt kèm cảnh báo, không treo UI.
+
+## 5. UI
+
+| Bề mặt | Thay đổi |
+|---|---|
+| New request menu | HTTP, GraphQL (HTTP tab), WebSocket, gRPC |
+| Collection tree | Chip protocol cạnh method/tên |
+| GraphQL | Query editor (CodeMirror) + Variables JSON + Format; không có schema explorer v1 |
+| WebSocket | Status pill, Connect/Disconnect, Frames table (direction/type/size/time), composer text/binary, Clear, close code/reason |
+| gRPC | Proto manager (add/remove/compile status), service & method picker, message editor + validate, metadata, deadline, Invoke/Cancel, response/stream list, status + trailers |
+| Collapse/expand | Sidebar (đã có), Request/Response split, Frames/Composer, sections Params/Headers/Body/Auth/Scripts |
+
+- Tab request có `protocol` riêng; draft persistence dùng chung cơ chế M2.
+- Response pane cho WS/gRPC tái sử dụng layout response của HTTP nhưng tab nội dung khác.
+- Split/collapse tổng quát: component `ResizableSplit` + `CollapsibleSection` (M1 cho
+  request/response; M5b/M7 cho frame/composer).
+
+## 6. Postman compatibility
+
+- Postman v2.1 **có** body mode `graphql` → map native ở M4.
+- Postman collection v2.1 **không có** item WebSocket/gRPC chuẩn → là native-only;
+  import file Postman chỉ tạo HTTP request như hiện tại.
+- Export collection chứa request WS/gRPC sang Postman: bỏ qua kèm cảnh báo (không giả vờ
+  tương thích). Native export vẫn đầy đủ.
+
+## 7. Test
+
+| Phần | Test chính |
+|---|---|
+| GraphQL | Encode body đúng; variables sai JSON; Postman import/export roundtrip |
+| WebSocket | Echo server local; text/binary; ping/pong; close code; TLS self-signed; reconnect; frame cap |
+| gRPC | Test server tonic; unary/server-stream; deadline/cancel; descriptor compile từ fixture; metadata; TLS; lỗi status code |
+| UI | State machine connect; frame list virtualization; collapse/responsive |
+
+## 8. Quyết định đã chốt (2026-11-21)
+
+| Câu hỏi | Quyết định |
+|---|---|
+| GraphQL | v1.0, M3, +2 ngày (body mode HTTP) |
+| WebSocket | v1.1, M5b, 7–10 ngày |
+| gRPC | v2.0, M7, 10–15 ngày; unary + server streaming trước |
+| Service definition | Local `.proto` embed trong collection; reflection để v2.x |
+| SSE/MQTT/raw protobuf | Backlog, chưa chốt mốc |
+
+Các câu hỏi còn mở (giải quyết khi tới milestone tương ứng):
+
+1. WebSocket có cần `pm.*` scripts (`onOpen/onMessage`) không? (đề xuất: thêm ở v1.x sau M5b)
+2. gRPC client/bidi streaming có nằm trong v2.0 hay v2.x? (đề xuất: v2.x)
+3. SSE/MQTT có cần trước gRPC không?

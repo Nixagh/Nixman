@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="description" content="Nixman — a fast, local-first HTTP client" />
+    <title>Nixman</title>
+    <script src="/boot.js"></script>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+      }
+
+      #boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        background: #0f1115;
+        color: #e6e9ee;
+        font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+        opacity: 1;
+        transition: opacity 240ms ease;
+      }
+
+      #boot-splash.is-hidden {
+        opacity: 0;
+        pointer-events: none;
+      }
+
+      .boot-mark {
+        display: grid;
+        place-items: center;
+        width: 46px;
+        height: 46px;
+        border: 1px solid #3a424d;
+        border-radius: 12px;
+        background: #1d232b;
+      }
+
+      .boot-name {
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.01em;
+      }
+
+      .boot-sub {
+        font-size: 10px;
+        color: #8b93a1;
+      }
+
+      .boot-bar {
+        width: 160px;
+        height: 2px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: #2a3038;
+      }
+
+      .boot-bar span {
+        display: block;
+        width: 38%;
+        height: 100%;
+        border-radius: inherit;
+        background: #4f8cff;
+        animation: boot-slide 1.05s ease-in-out infinite;
+      }
+
+      @keyframes boot-slide {
+        0% {
+          transform: translateX(-110%);
+        }
+        100% {
+          transform: translateX(380%);
+        }
+      }
+
+      html[data-theme="light"] #boot-splash {
+        background: #f6f7f9;
+        color: #1b2129;
+      }
+
+      html[data-theme="light"] .boot-mark {
+        border-color: #d0d6dd;
+        background: #ffffff;
+      }
+
+      html[data-theme="light"] .boot-sub {
+        color: #5d6673;
+      }
+
+      html[data-theme="light"] .boot-bar {
+        background: #e3e7ec;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .boot-bar span {
+          animation: none;
+          width: 100%;
+          opacity: 0.6;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="boot-splash" aria-hidden="true">
+      <div class="boot-mark">
+        <svg width="26" height="26" viewBox="0 0 32 32" fill="none">
+          <path
+            d="M9.5 22.5 21.5 10.5"
+            stroke="#4f8cff"
+            stroke-width="2.6"
+            stroke-linecap="round"
+          />
+          <path
+            d="M14.5 10.5h7v7"
+            stroke="#4f8cff"
+            stroke-width="2.6"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          />
+        </svg>
+      </div>
+      <div class="boot-name">Nixman</div>
+      <div class="boot-sub">Starting local workspace…</div>
+      <div class="boot-bar"><span></span></div>
+    </div>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

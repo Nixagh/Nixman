@@ -1,0 +1,356 @@
+# 05 — UI/UX Specification
+
+## 1. Nguyên tắc thiết kế
+
+1. **Dày thông tin nhưng yên tĩnh.** Ưu tiên nội dung; không gradient/shadow nặng, không
+   banner quảng cáo, không "AI assistant".
+2. **Keyboard-first.** Mọi hành động chính có shortcut; chuột là phương án phụ.
+3. **Trạng thái rõ ràng.** Mọi thứ bất đồng bộ (request đang chạy, autosave, dirty) đều có
+   indicator; không có hành vi ngầm.
+4. **Không mất dữ liệu.** Draft tự lưu; xóa có confirm; export trước khi thao tác phá hủy.
+5. **Một theme tối mặc định**, theme sáng đầy đủ; tôn trọng `prefers-color-scheme` và
+   `prefers-reduced-motion`.
+
+## 2. Layout tổng thể
+
+```
+┌──────────────────────────────────────────────────────────────────────────────────────┐
+│ Native titlebar (OS)   Nixman                                          —  □  ×       │
+├──────────────────────────────────────────────────────────────────────────────────────┤
+│ TopBar 44px           [🔍 Search Ctrl+K]                  [Staging ▾] [☾] [⚙]        │
+├──────────────┬───────────────────────────────────────────────────────────────────────┤
+│ Sidebar      │ TabBar   [GET users ×] [POST login ×] [draft ×] [+]                    │
+│ 260–360px    ├───────────────────────────────────────────────────────────────────────┤
+│              │ URLBar   [GET ▾] [{{baseUrl}}/users            ] [Send ▾] [Cancel]    │
+│ [+ New ▾]    ├───────────────────────────────────────────────────────────────────────┤
+│ [Filter…]    │ ReqTabs  Params | Headers | Body | Auth | Scripts | Settings           │
+│              │ ┌───────────────────────────────────────────────────────────────────┐   │
+│ ▾ Payments   │ │  KeyValueTable / CodeMirror editor / forms                        │   │
+│   ▸ Users    │ │                                                                   │   │
+│   ▸ Charges  ├───────────────────────────────────────────────────────────────────────┤
+│ ▸ History    │ Response  200 OK · 124 ms · 2.3 KB · https://…        [Save ▾]        │
+│              │ RespTabs  Body | Headers | Cookies | Tests (2/2) | Console | Timeline│
+│              │ ┌───────────────────────────────────────────────────────────────────┐   │
+│              │ │  Pretty / Raw / Preview · wrap · search · copy                     │   │
+│              │ │  { "id": 42, ... }                                                 │   │
+│              │ └───────────────────────────────────────────────────────────────────┘   │
+└──────────────┴───────────────────────────────────────────────────────────────────────┘
+```
+
+- Sidebar và response pane đều resizable bằng splitter; kích thước lưu vào `ui-state.json`.
+- Request pane / response pane chia dọc, mặc định 55/45, min 160px mỗi pane; có nút collapse.
+- Window mặc định **1280×720**, tối thiểu **800×600**; layout tối ưu desktop, không thiết kế cho mobile.
+- Dùng titlebar native của OS ở v1 (không custom titlebar) để giảm rủi ro platform.
+- **Branding chỉ nằm ở native titlebar.** Webview TopBar là toolbar (toggle sidebar, search,
+  environment, theme, settings) — không lặp logo/tên app để tránh trùng icon giữa titlebar
+  và webview. Custom titlebar (decorations: false) là hạng mục polish của M6.
+
+### 2.1 Collapse & responsive
+
+- **Sidebar collapse (đã có ở M0):** nút `PanelLeft` ở TopBar hoặc `Ctrl+B`; trạng thái được
+  persist (`localStorage` ở M0, chuyển vào `ui-state.json` ở M2).
+- **Breakpoints:**
+  - ≥1280px: sidebar 280px, hiển thị đầy đủ label environment.
+  - 1024–1279px: sidebar 260px.
+  - 800–1023px: TopBar compact — ẩn label "No environment" (chỉ dot + chevron), ẩn `Ctrl K`
+    hint và bớt text ở status bar; search co còn 42vw.
+  - <800px: ngoài scope (min window 800×600).
+- **Request/Response split (M1):** splitter dọc + nút collapse từng pane; kích thước lưu vào
+  `ui-state.json`.
+- **Section trong request builder (M3):** Params/Headers/Body/Auth/Scripts giữ scroll riêng;
+  collapse từng section là tùy chọn, chốt sau khi có UI thật.
+- WebSocket/gRPC panes (M5b/M7) dùng chung cơ chế split/collapse — xem
+  [08-protocols.md](08-protocols.md) §5.
+
+### 2.2 Motion & loading
+
+- **Boot splash:** HTML tĩnh hiển thị ngay khi webview mở, trước khi React mount.
+  `public/boot.js` đọc theme đã lưu và set `data-theme` trước first paint để không nháy
+  trắng/sai theme. Splash giữ tối thiểu ~300ms rồi fade 240ms.
+- **Micro-motion:** card empty-state rise-in 260ms, menu pop-in 140ms, sidebar width 200ms
+  ease-out, theme chuyển màu 180–200ms. Không animation lặp gây phân tâm.
+- **Reduced motion:** mọi animation bị vô hiệu khi `prefers-reduced-motion: reduce`.
+- **Loading:** status bar pulse ở trạng thái "Connecting…"; request/response skeleton dùng
+  từ M1 — không hiển thị vùng trống trong lúc chờ.
+
+## 3. Component inventory
+
+| Component | Trách nhiệm | Ghi chú |
+|---|---|---|
+| `AppShell` | Layout, splitters, theme | |
+| `TopBar` | Search, env switcher, import/export entry, settings | |
+| `Sidebar` | Segment Collections/History, filter | |
+| `CollectionTree` + `TreeNode` | Cây, expand/collapse, context menu, drag-drop | Virtualize khi > 200 node |
+| `HistoryList` | Danh sách history, group theo ngày | Virtualize |
+| `TabBar` + `RequestTab` | Tab request/draft, dirty dot, close | |
+| `UrlBar` | Method select, URL input, Send split, Cancel | |
+| `KeyValueTable` | Bảng dùng chung cho params/headers/urlencoded | Xem §5 |
+| `BodyEditor` | Chọn mode + editor tương ứng | CodeMirror lazy load |
+| `AuthEditor` | Chọn type + fields + trạng thái inherit | |
+| `ScriptEditor` | CM6 JS + snippet + lint-lite | |
+| `RequestSettingsForm` | Timeout/redirect/TLS/HTTP2 | |
+| `ResponsePane` | Status row + tabs + nội dung | |
+| `ResponseBodyView` | Pretty/Raw/Preview, search, copy, save | |
+| `HeadersTable`, `CookiesTable` | Bảng read-only | |
+| `TestResultsList` | Summary + list theo source | |
+| `ConsoleList` | Log levels, copy/clear | |
+| `TimingView` | Bar ttfb/download + size | |
+| `EnvironmentSwitcher` | Dropdown chọn env + edit | |
+| `EnvironmentModal` | CRUD environment + values | |
+| `CollectionScriptsModal` | Sửa scripts cấp collection/folder | |
+| `ImportDialog` | Chọn file, preview report, confirm | |
+| `ExportDialog` | Chọn đích, cảnh báo secret | |
+| `SettingsModal` | General/Network/Scripts/Data/About | |
+| `ConfirmDialog`, `Toast`, `EmptyState` | Feedback chuẩn | Radix |
+
+Libraries: Radix primitives (Dialog, Dropdown, ContextMenu, Tooltip, Popover, Tabs),
+`@tanstack/react-virtual`, CodeMirror 6 (`@codemirror/lang-json`, `lang-javascript`,
+`@codemirror/search`), `lucide-react` icons.
+
+## 4. Sidebar
+
+### Collections
+
+- Header: nút `+ New` (dropdown: Request / Collection / Folder / Import) và ô filter.
+- Tree: collection → folder → request; request hiện method chip màu + tên.
+- Click request → mở tab (hoặc focus tab đã mở). Double-click/Enter để rename inline.
+- Context menu:
+  - Collection: New Request, New Folder, Edit Scripts…, Rename, Export, Delete.
+  - Folder: New Request, New Folder, Edit Scripts…, Rename, Delete.
+  - Request: Open, Duplicate, Save As…, Copy as cURL, Delete.
+- Drag-drop: sắp xếp trong cùng cấp, kéo vào folder; indicator rõ trước/sau/inside;
+  optimistic update + rollback nếu lưu lỗi.
+- Delete: confirm, hiển thị số item con sẽ xóa.
+- Badge dirty (draft chưa lưu) hiển thị chấm nhỏ cạnh tên request.
+
+### History
+
+- Segment toggle Collections / History ở đầu sidebar.
+- Filter theo text, method, status class (2xx/3xx/4xx/5xx/error); group theo ngày.
+- Item: method chip, status, URL rút gọn, thời gian. Click → mở tab snapshot (draft
+  "From history", không tự lưu vào collection; Save mở dialog chọn đích).
+- Header có "Clear history" (confirm) và link mở Settings → Data.
+
+## 5. KeyValueTable (component quan trọng nhất)
+
+Dùng cho: Query Params, Headers, Urlencoded, Form-data.
+
+```
+┌───┬──────────────────────┬────────────────────────────┬─────┐
+│ ☑ │ Key                  │ Value                      │  ✕  │
+├───┼──────────────────────┼────────────────────────────┼─────┤
+│ ☑ │ Accept               │ application/json           │  ✕  │
+│ ☐ │ X-Debug              │ 1                          │  ✕  │
+│   │ + Add row…           │                            │     │
+└───┴──────────────────────┴────────────────────────────┴─────┘
+```
+
+- Checkbox = `enabled`; row disabled bị mờ nhưng vẫn lưu.
+- Tự thêm row trống khi gõ ở row cuối; xóa row bằng nút hoặc Backspace khi rỗng.
+- Key/Value có autocomplete biến `{{` (dropdown scopes, secret masked).
+- Header key có autocomplete danh sách phổ biến (Accept, Content-Type, Authorization…).
+- Paste nhiều dòng dạng `Key: Value` → tách thành nhiều row.
+- Kéo row để đổi thứ tự (v1: nút move lên/xuống trong context menu là đủ; drag là Should).
+- Không cho header `Content-Length`/`Host` gây conflict: hiện warning inline nhưng vẫn lưu.
+- Mọi thay đổi đánh dấu draft dirty và autosave draft (500ms).
+
+## 6. Tabs & drafts
+
+- Tab có dirty dot khi spec khác bản đã lưu; tooltip "Unsaved changes — Ctrl+S to save".
+- `Ctrl+S`: lưu vào collection; request chưa có collection → mở Save dialog (chọn collection +
+  folder + tên).
+- Đóng tab không mất draft (lưu trong ui-state); tab đóng được mở lại qua History section
+  hoặc command palette (Should).
+- Kéo tab để đổi thứ tự; overflow scroll ngang; menu context tab: Close, Close Others,
+  Close All, Duplicate.
+- Tab "draft" mới mở từ `Ctrl+N`.
+
+## 7. Request builder
+
+### URL bar
+
+- Method select (màu theo method, uppercase). Click mở menu; gõ chữ để chọn nhanh.
+- URL input monospace; Enter (không modifier) không gửi (tránh gửi nhầm khi nhập), chỉ
+  `Ctrl+Enter` gửi. `Ctrl+L` focus URL.
+- Variable autocomplete khi gõ `{{`; token unresolved gạch chân vàng + banner nhỏ dưới bar.
+- Nút Send là split button:
+  - Send (Ctrl+Enter).
+  - Send and Download… (gửi và save body ngay).
+  - Send without Scripts (chạy khi cần debug; vẫn dùng settings network).
+- Khi đang chạy: Send → Cancel; hiện timer `0.8s`; nếu queued hiện "Queued".
+
+**Đồng bộ URL ↔ Params:**
+
+- Sửa bảng Params (thêm/sửa/xóa/toggle) → rebuild query trong `raw` từ các entry enabled.
+- Sửa `raw` → parse query, thay các entry enabled theo đúng thứ tự; entry disabled được giữ
+  nguyên (không xuất hiện trong raw).
+- Path variables (`:id`) hiển thị bảng riêng dưới Params khi phát hiện token; sửa bảng chỉ
+  thay giá trị (không đổi raw).
+- Hiển thị giá trị đã decode trong bảng; raw giữ encoding.
+
+### Params / Headers / Body / Auth / Scripts / Settings
+
+- Các tab dùng chung KeyValueTable (trừ Scripts/Settings).
+- **Body:** dropdown mode; raw có language selector + Format JSON; form-data cho chọn file
+  (hiện path + icon warning nếu file không tồn tại); binary cho chọn file; hiện size ước tính.
+- **Auth:** dropdown type; khi `inherit` hiện "Inherited from Folder X / Collection" + nút
+  "Edit"; warning nếu header `Authorization` thủ công đè auth.
+- **Scripts:** hai sub-tab Pre-request / Tests (badge nếu có nội dung); nút "Insert snippet"
+  (pm.test, env.set, JSON parse); banner nếu phát hiện API không hỗ trợ; nút "Run scripts"
+  toggle chỉ trong session (không lưu) để tắt nhanh.
+- **Settings:** form nhỏ (timeout, redirects, TLS, HTTP2) + "Reset to app defaults".
+- Mọi tab giữ trạng thái scroll/selection khi chuyển qua lại trong cùng tab request.
+
+## 8. Response pane
+
+Status row: status pill (màu theo class), status text, thời gian tổng, kích thước, final URL
+(copy), nút Save, nút Clear response (v1: xóa khỏi view).
+
+| Tab | Nội dung |
+|---|---|
+| Body | Pretty/Raw/Preview; JSON syntax + fold; search (Ctrl+F); wrap; copy; save; thông báo truncated; ảnh/HTML preview có kiểm soát |
+| Headers | Bảng key/value read-only + copy all; header nhạy cảm hiển thị mask? (response header không phải secret của user — hiển thị bình thường, trừ Set-Cookie mask value) |
+| Cookies | Cookie response này set + cookie jar của domain; nút xóa từng cookie |
+| Tests | Summary `2 passed / 1 failed`; nhóm theo source; lỗi mở rộng được |
+| Console | Log levels + source; copy all; clear |
+| Timeline | TTFB, download, total + bar; phases DNS/TCP/TLS hiển thị "—" + tooltip "coming later" |
+
+Trạng thái:
+
+- Chưa gửi: empty state "Send a request to see the response" + hint `Ctrl+Enter`.
+- Đang gửi: header row shimmer + timer + Cancel; body skeleton.
+- Lỗi: card với code (NETWORK/TIMEOUT/TLS…), message, hint (kiểm tra DNS/proxy/TLS),
+  "Copy details", "Retry".
+- Body truncated: banner cam "Response exceeded 50MB and was truncated" + link Settings/Save.
+- Script lỗi: badge đỏ trên tab Tests/Console; request vẫn hiển thị response bình thường.
+
+## 9. Environments
+
+- `EnvironmentSwitcher` ở TopBar: dropdown liệt kê environments, radio active, "No environment",
+  "Manage environments…", "Edit current".
+- `EnvironmentModal`: danh sách trái, bảng values phải (key/value/secret toggle/delete),
+  Save/Cancel có dirty guard; Duplicate; Delete confirm.
+- Biến `secret` hiển thị `••••••` với nút reveal tạm thời (giữ chuột/click con mắt).
+- Khi script set biến → badge "unsaved changes" trên switcher; user mở modal để Save.
+- Không có environment active → banner nhỏ trong request builder nếu phát hiện token chưa resolve.
+
+## 10. Collection/folder scripts
+
+- Context menu → "Edit scripts…" mở modal với 2 editor (Pre-request, Tests) + mô tả thứ tự
+  chạy và cảnh báo script áp dụng cho mọi request con.
+- Badge `{}` nhỏ cạnh collection/folder có script.
+
+## 11. Import / Export
+
+**Import:**
+
+- Entry: TopBar menu, Sidebar `+` menu, hoặc kéo file JSON vào window (drop overlay toàn cửa sổ).
+- Dialog: picker → validate → preview counts + warnings (list cuộn được) → Import.
+- Sau import: report + nút "Open collection" / "Copy report"; collection mới xuất hiện trong
+  tree với highlight tạm thời.
+- File sai/lỗi schema: dialog lỗi rõ lý do, không tạo gì.
+
+**Export:**
+
+- Context menu collection → Export; Environment modal → Export; Settings → Export all (Should).
+- File save dialog (mặc định tên `{name}.postman_collection.json` / `{name}.postman_environment.json`).
+- Nếu environment có secret → confirm "File export chứa secret dạng plaintext".
+- Thành công → toast kèm "Show in folder".
+
+## 12. Settings modal
+
+| Section | Nội dung |
+|---|---|
+| General | Theme (System/Dark/Light), startup (restore tabs — luôn bật v1), record history, max response size, history limit |
+| Network | Proxy mode + URL + noProxy, default timeout, follow redirects, verify TLS (warning), HTTP/2 |
+| Scripts | Timeout ms, allow `pm.sendRequest`, scripts enabled toàn cục |
+| Data | Library path + Change… (copy/switch), Open library folder, Open data folder, Clear history, Export diagnostics |
+| About | Version, build, license, link repo, "No telemetry" statement |
+
+Thay đổi áp dụng ngay (debounce) trừ các thao tác có confirm (đổi library, clear history).
+
+## 13. Design tokens
+
+```css
+:root[data-theme="dark"] {
+  --bg: #0f1115;         --surface: #161a20;     --surface-2: #1d232b;
+  --border: #2a3038;     --border-strong: #3a424d;
+  --text: #e6e9ee;       --text-muted: #8b93a1;  --text-faint: #5f6773;
+  --accent: #4f8cff;     --accent-hover: #6ba0ff;
+  --success: #22c55e;    --warning: #f59e0b;     --danger: #ef4444;
+  --method-get: #22c55e; --method-post: #eab308; --method-put: #3b82f6;
+  --method-patch: #a855f7; --method-delete: #ef4444;
+  --method-head: #06b6d4; --method-options: #f97316;
+  --radius: 6px;         --radius-lg: 10px;
+  --font-ui: "Inter", system-ui, sans-serif;
+  --font-code: "JetBrains Mono", "Cascadia Code", monospace;
+}
+```
+
+- Theme sáng định nghĩa song song với cùng tên biến; method colors giữ nguyên hue.
+- Typography: UI 13px/1.45; heading nhỏ 12px uppercase tracking; code 12.5px.
+- Spacing scale 4px; row height 28px; input 30px; top bar 44px; tab 34px.
+- Focus ring 2px `--accent` offset 1px; không bỏ outline.
+- Motion 120–160ms ease-out; tắt khi `prefers-reduced-motion`.
+
+## 14. Keyboard shortcuts
+
+`Ctrl` = `Cmd` trên macOS.
+
+| Shortcut | Hành động |
+|---|---|
+| `Ctrl+Enter` | Send request hiện tại |
+| `Ctrl+S` | Save request (hoặc Save As nếu chưa thuộc collection) |
+| `Ctrl+N` | Tab request mới |
+| `Ctrl+W` | Đóng tab hiện tại |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Tab kế/trước |
+| `Ctrl+1…8` | Nhảy tới tab N; `Ctrl+9` tab cuối |
+| `Ctrl+L` | Focus URL |
+| `Ctrl+K` | Search / command palette (v1: global search; palette là Should) |
+| `Ctrl+E` | Mở environment switcher |
+| `Ctrl+B` | Ẩn/hiện sidebar |
+| `Ctrl+F` | Tìm trong editor/response đang focus |
+| `F2` | Rename item đang chọn trong tree |
+| `Delete` | Xóa item đang chọn (confirm) |
+| `Esc` | Đóng popup/modal; hủy inline edit |
+| `Ctrl+,` | Mở Settings |
+
+Phím tắt hiển thị trong tooltip/menu; không override shortcut hệ thống nguy hiểm.
+
+## 15. Feedback & trạng thái
+
+- **Toast:** góc dưới phải, 4s, có action khi phù hợp (Undo cho reorder? v1: không undo,
+  có "Retry" cho save lỗi).
+- **Autosave indicator:** icon nhỏ trên tab bar: chấm vàng (dirty) → spinner (saving) →
+  biến mất; tooltip "All changes saved".
+- **Confirm:** xóa collection/folder/request, clear history, đổi library, export secret.
+- **Empty states:** chưa có collection ("Create collection / Import from Postman"), không có
+  tab mở, history rỗng, response chưa có.
+- **Lỗi lưu file:** banner đỏ đầu cửa sổ + nút Retry; không tự ẩn.
+- **Offline:** app không phụ thuộc mạng; request lỗi DNS hiển thị như lỗi mạng bình thường.
+
+## 16. Accessibility
+
+- Tất cả control có accessible name; modal focus trap + trả focus về trigger.
+- Tree hỗ trợ Arrow keys (Up/Down/Left/Right/Enter), type-ahead tìm theo tên.
+- Màu method/status kèm text/icon, không chỉ dựa vào màu.
+- Contrast AA cho text thường; response HTML preview bị sandbox nên không ảnh hưởng app.
+- Font size UI có thể tăng qua OS scaling; tránh layout vỡ ở 125–150%.
+
+## 17. i18n
+
+- v1: UI tiếng Anh (chuẩn dev tools), docs tiếng Việt. Toàn bộ string UI tập trung trong
+  `src/i18n/en.ts` để thêm `vi.ts` ở v1.x mà không refactor.
+- Format thời gian/số theo locale OS; URL/JSON không localize.
+
+## 18. Những thứ **không** xuất hiện trong UI
+
+Không prompt bar, không chat panel, không "generate test/request", không badge AI, không
+tài khoản/avatar, không banner mời nâng cấp, không telemetry consent (vì không thu thập gì).
+
+## 19. Protocol mở rộng (planned)
+
+GraphQL body mode (M3), WebSocket (M5b), gRPC (M7) bổ sung menu "New request" theo protocol,
+chip protocol trong collection tree và các pane riêng (frames cho WS, service/method +
+message cho gRPC). Chi tiết model/UI/test ở [08-protocols.md](08-protocols.md). Collapse
+sidebar đã có; split/collapse request–response có từ M1.

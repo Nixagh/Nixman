@@ -1,0 +1,318 @@
+import {
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Loader2,
+  RefreshCw,
+} from "lucide-react";
+import { useState } from "react";
+
+import { formatBytes, formatMs, prettyBody } from "@/lib/format";
+import { useRequestStore } from "@/stores/request";
+import { useToastStore } from "@/stores/toast";
+
+type Panel = "body" | "headers";
+type View = "pretty" | "raw";
+
+export function ResponsePane() {
+  const response = useRequestStore((state) => state.response);
+  const collapsed = useRequestStore((state) => state.responseCollapsed);
+  const toggleCollapsed = useRequestStore(
+    (state) => state.toggleResponseCollapsed,
+  );
+  const send = useRequestStore((state) => state.send);
+  const loadFullBody = useRequestStore((state) => state.loadFullBody);
+  const [panel, setPanel] = useState<Panel>("body");
+  const [view, setView] = useState<View>("pretty");
+
+  const envelope = response.envelope;
+
+  const rawText = response.fullBody?.text ?? envelope?.body.previewText ?? "";
+  const displayText =
+    view === "pretty" ? prettyBody(rawText, envelope?.body.mime ?? null) : rawText;
+  const canLoadFull =
+    envelope?.body.kind === "text" &&
+    envelope.body.sizeBytes > envelope.body.previewBytes &&
+    response.fullBody === null;
+
+  const copy = async (text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      useToastStore.getState().push("Copied to clipboard", "success");
+    } catch {
+      useToastStore.getState().push("Could not copy to clipboard", "error");
+    }
+  };
+
+  return (
+    <section
+      className={`flex shrink-0 flex-col border-t border-[var(--border)] bg-[var(--surface)] transition-[height] duration-200 ${
+        collapsed ? "h-9" : "h-[45%] min-h-[180px]"
+      }`}
+    >
+      <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-[var(--border)] px-2">
+        <button
+          type="button"
+          onClick={toggleCollapsed}
+          aria-label={collapsed ? "Expand response" : "Collapse response"}
+          title={collapsed ? "Expand response" : "Collapse response"}
+          className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+        >
+          {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        </button>
+        <span className="text-[11px] font-medium">Response</span>
+
+        <div
+          className="ml-1 flex min-w-0 items-center gap-1.5 truncate text-[10px] text-[var(--text-muted)]"
+          aria-live="polite"
+        >
+          {response.phase === "loading" ? (
+            <>
+              <Loader2 size={11} className="animate-spin text-[var(--accent)]" />
+              <span className="truncate">
+                {response.status
+                  ? `${response.status} ${response.statusText}`
+                  : "Waiting for headers…"}
+              </span>
+              <span>· {formatMs(response.elapsedMs)}</span>
+              {response.downloadedBytes > 0 ? (
+                <span>· {formatBytes(response.downloadedBytes)}</span>
+              ) : null}
+            </>
+          ) : response.phase === "success" && envelope ? (
+            <>
+              <StatusPill status={envelope.status} text={envelope.statusText} />
+              <span>· {formatMs(envelope.timings.totalMs)}</span>
+              <span>· {formatBytes(envelope.body.sizeBytes)}</span>
+              <span className="hidden lg:inline">
+                · TTFB {formatMs(envelope.timings.ttfbMs)}
+              </span>
+            </>
+          ) : response.phase === "error" && response.error ? (
+            <span
+              className={
+                response.error.code === "CANCELLED"
+                  ? "text-[var(--warning)]"
+                  : "text-[var(--danger)]"
+              }
+            >
+              {response.error.code === "CANCELLED"
+                ? "Request cancelled"
+                : "Request failed"}
+            </span>
+          ) : (
+            <span>Idle</span>
+          )}
+        </div>
+      </header>
+
+      {collapsed ? null : (
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {response.phase === "idle" ? (
+            <div className="flex flex-1 items-center justify-center text-[11px] text-[var(--text-faint)]">
+              Send a request to see the response
+            </div>
+          ) : null}
+
+          {response.phase === "loading" ? (
+            <div className="flex flex-1 flex-col gap-2 p-4">
+              <div className="h-3 w-2/3 animate-pulse rounded bg-[var(--surface-2)]" />
+              <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--surface-2)]" />
+              <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--surface-2)]" />
+              <div className="h-3 w-1/3 animate-pulse rounded bg-[var(--surface-2)]" />
+              <p className="mt-2 text-[10px] text-[var(--text-faint)]">
+                {response.status
+                  ? "Headers received, downloading body…"
+                  : "Waiting for the server…"}
+              </p>
+            </div>
+          ) : null}
+
+          {response.phase === "error" && response.error ? (
+            <div className="flex-1 overflow-auto p-3">
+              <div
+                className={`rounded-md border p-3 ${
+                  response.error.code === "CANCELLED"
+                    ? "border-[var(--warning)]/40 bg-[var(--warning)]/10"
+                    : "border-[var(--danger)]/40 bg-[var(--danger)]/10"
+                }`}
+              >
+                <div className="font-mono text-[10px] font-semibold tracking-wide text-[var(--text-muted)]">
+                  {response.error.code}
+                </div>
+                <p className="mt-1 text-[12px] leading-5 text-[var(--text)]">
+                  {response.error.message}
+                </p>
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void send()}
+                    className="flex h-[26px] items-center gap-1.5 rounded-md border border-[var(--border-strong)] px-2 text-[11px] text-[var(--text)] hover:bg-[var(--surface-2)]"
+                  >
+                    <RefreshCw size={11} />
+                    Retry
+                  </button>
+                  {response.error.retryable ? (
+                    <span className="text-[10px] text-[var(--text-faint)]">
+                      Safe to retry
+                    </span>
+                  ) : null}
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {response.phase === "success" && envelope ? (
+            <>
+              <div className="flex h-[30px] shrink-0 items-center gap-1 border-b border-[var(--border)] px-2">
+                {(["body", "headers"] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setPanel(value)}
+                    className={`flex h-[22px] items-center rounded px-2 text-[10px] capitalize transition-colors ${
+                      panel === value
+                        ? "bg-[var(--surface-2)] text-[var(--text)]"
+                        : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                    }`}
+                  >
+                    {value}
+                    {value === "headers" ? (
+                      <span className="ml-1 text-[var(--text-faint)]">
+                        {envelope.headers.length}
+                      </span>
+                    ) : null}
+                  </button>
+                ))}
+
+                <div className="flex-1" />
+
+                {panel === "body" && envelope.body.kind === "text" ? (
+                  <>
+                    {(["pretty", "raw"] as const).map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        onClick={() => setView(value)}
+                        className={`h-[22px] rounded px-2 text-[10px] capitalize ${
+                          view === value
+                            ? "bg-[var(--surface-2)] text-[var(--text)]"
+                            : "text-[var(--text-muted)] hover:text-[var(--text)]"
+                        }`}
+                      >
+                        {value}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      onClick={() => void copy(displayText)}
+                      className="flex h-[22px] items-center gap-1 rounded px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                    >
+                      <Copy size={11} />
+                      Copy
+                    </button>
+                  </>
+                ) : null}
+
+                {panel === "headers" ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copy(
+                        envelope.headers
+                          .map((header) => `${header.key}: ${header.value}`)
+                          .join("\n"),
+                      )
+                    }
+                    className="flex h-[22px] items-center gap-1 rounded px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                  >
+                    <Copy size={11} />
+                    Copy all
+                  </button>
+                ) : null}
+
+                {panel === "body" && canLoadFull ? (
+                  <button
+                    type="button"
+                    onClick={() => void loadFullBody()}
+                    disabled={response.loadingFullBody}
+                    className="flex h-[22px] items-center gap-1 rounded border border-[var(--border)] px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:opacity-60"
+                  >
+                    {response.loadingFullBody ? (
+                      <Loader2 size={10} className="animate-spin" />
+                    ) : null}
+                    {response.loadingFullBody ? "Loading…" : "Load full body"}
+                  </button>
+                ) : null}
+              </div>
+
+              {panel === "body" ? (
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  {envelope.body.truncated ? (
+                    <div className="border-b border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-1.5 text-[10px] text-[var(--warning)]">
+                      Response exceeded the size limit and was truncated.
+                    </div>
+                  ) : null}
+                  {response.fullBody?.truncated ? (
+                    <div className="border-b border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-1.5 text-[10px] text-[var(--warning)]">
+                      Loaded body is truncated at the configured limit.
+                    </div>
+                  ) : null}
+
+                  {envelope.body.kind === "text" ? (
+                    <pre className="min-h-0 flex-1 overflow-auto whitespace-pre p-3 font-mono text-[11px] leading-5 text-[var(--text)]">
+                      {displayText}
+                    </pre>
+                  ) : envelope.body.kind === "empty" ? (
+                    <div className="flex flex-1 items-center justify-center text-[11px] text-[var(--text-faint)]">
+                      Empty response body
+                    </div>
+                  ) : (
+                    <div className="flex flex-1 items-center justify-center px-6 text-center text-[11px] text-[var(--text-faint)]">
+                      Binary response · {formatBytes(envelope.body.sizeBytes)}.
+                      Saving binary bodies arrives in M3.
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="min-h-0 flex-1 overflow-auto">
+                  {envelope.headers.map((header, index) => (
+                    <div
+                      key={`${header.key}-${index}`}
+                      className="grid grid-cols-[minmax(120px,0.8fr)_minmax(0,1.4fr)] gap-3 border-b border-[var(--border)] px-3 py-1.5 last:border-b-0"
+                    >
+                      <span className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                        {header.key}
+                      </span>
+                      <span className="break-all font-mono text-[10px] text-[var(--text)]">
+                        {header.value}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : null}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function StatusPill({ status, text }: { status: number; text: string }) {
+  const tone =
+    status >= 500
+      ? "border-[var(--danger)]/40 bg-[var(--danger)]/10 text-[var(--danger)]"
+      : status >= 400
+        ? "border-[var(--warning)]/40 bg-[var(--warning)]/10 text-[var(--warning)]"
+        : status >= 300
+          ? "border-[var(--accent)]/40 bg-[var(--accent)]/10 text-[var(--accent)]"
+          : "border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)]";
+
+  return (
+    <span className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[9px] ${tone}`}>
+      <span className="font-semibold">{status}</span>
+      <span className="truncate">{text}</span>
+    </span>
+  );
+}
