@@ -5,7 +5,7 @@ use nixman_core::{
     postman::{
         ImportPayload, ImportReport, ImportWarning, PostmanExportReport,
         collection_contains_secrets, decode_import_bytes, export_collection, export_environment,
-        import_postman,
+        import_document,
     },
 };
 use tauri::State;
@@ -31,14 +31,14 @@ pub async fn postman_import(
         .map_err(|error| CoreError::Io(format!("cannot read import file: {error}")))?;
     if metadata.len() > MAX_IMPORT_BYTES {
         return Err(
-            CoreError::Validation("Postman file exceeds the 50MB import limit".to_owned()).into(),
+            CoreError::Validation("API file exceeds the 50MB import limit".to_owned()).into(),
         );
     }
     let bytes = tokio::fs::read(path)
         .await
         .map_err(|error| CoreError::Io(format!("cannot read import file: {error}")))?;
     let (text, encoding_fallback) = decode_import_bytes(&bytes);
-    let payload = import_postman(&text)?;
+    let payload = import_document(&text)?;
 
     let library = state
         .library

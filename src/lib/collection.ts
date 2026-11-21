@@ -104,6 +104,52 @@ export function addItem(
   return next;
 }
 
+function cloneItem(item: Item): Item {
+  if (item.type === "request") {
+    return {
+      ...structuredClone(item),
+      id: newId(),
+      name: `${item.name} copy`,
+    };
+  }
+  return {
+    ...structuredClone(item),
+    id: newId(),
+    name: `${item.name} copy`,
+    items: item.items.map(cloneItem),
+  };
+}
+
+export function duplicateItem(
+  collection: Collection,
+  itemId: string,
+): { collection: Collection; duplicatedId: string } | null {
+  const next = structuredClone(collection) as Collection;
+  const insert = (items: Item[]): string | null => {
+    const index = items.findIndex((item) => item.id === itemId);
+    if (index !== -1) {
+      const source = items[index];
+      if (!source) {
+        return null;
+      }
+      const duplicate = cloneItem(source);
+      items.splice(index + 1, 0, duplicate);
+      return duplicate.id;
+    }
+    for (const item of items) {
+      if (item.type === "folder") {
+        const found = insert(item.items);
+        if (found) {
+          return found;
+        }
+      }
+    }
+    return null;
+  };
+  const duplicatedId = insert(next.items);
+  return duplicatedId ? { collection: next, duplicatedId } : null;
+}
+
 function findFolderIn(items: Item[], folderId: string): Folder | null {
   for (const item of items) {
     if (item.type === "folder") {

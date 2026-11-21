@@ -56,6 +56,7 @@ import {
   saveResponseBody,
   sendHttpRequest,
 } from "@/lib/ipc/http";
+import type { ParsedCurl } from "@/lib/curl";
 import { newId } from "@/lib/id";
 import type {
   BodyMode,
@@ -124,6 +125,7 @@ type RequestState = {
   activateTab: (id: string) => void;
   setActiveEditorTab: (tab: RequestTab) => void;
   setMethod: (method: string) => void;
+  applyCurlImport: (parsed: ParsedCurl) => void;
   setUrl: (url: string) => void;
   setParams: (rows: KeyValueRow[]) => void;
   setHeaders: (rows: KeyValueRow[]) => void;
@@ -420,6 +422,29 @@ export const useRequestStore = create<RequestState>((set, get) => ({
   },
 
   setMethod: (method) => updateDraftAction(set, get, (draft) => ({ ...draft, method })),
+
+  applyCurlImport: (parsed) =>
+    updateDraftAction(set, get, (draft) => ({
+      ...draft,
+      method: parsed.method,
+      url: parsed.url,
+      params: ensureTrailingRow(
+        parseQueryParams(parsed.url).map((param) => createRow(param)),
+      ),
+      headers: ensureTrailingRow(
+        parsed.headers.map((header) => createRow(header)),
+      ),
+      bodyMode: parsed.bodyMode,
+      bodyText: parsed.bodyText,
+      bodyLanguage: parsed.bodyLanguage,
+      bodyEntries:
+        parsed.bodyEntries.length > 0
+          ? [...parsed.bodyEntries, createBodyRow()]
+          : [createBodyRow()],
+      binaryPath: "",
+      auth: parsed.auth,
+      settings: { ...draft.settings, ...parsed.settings },
+    })),
 
   setUrl: (url) => {
     const params = ensureTrailingRow(

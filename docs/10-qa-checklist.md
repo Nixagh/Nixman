@@ -66,12 +66,12 @@ before publishing. Mark each item with date, OS and result.
 | Metric | Target | Measured | Notes |
 |---|---|---|---|
 | Cold start to interactive (Windows SSD, median of 10) | ≤ 1.5s | TBD | Measure with release build |
-| Initial JS bundle gzip | ≤ 700KB | 137.09KB (+7.52KB CSS) | Main `index-*.js`, empty workspace |
+| Initial JS bundle gzip | ≤ 700KB | 137.64KB (+7.85KB CSS) | Main `index-*.js`, empty workspace |
 | Core overhead per request | ≤ 10ms p95 | TBD | Criterion/httpmock |
 | Simple script (5 assertions) | ≤ 50ms | 49ms dev | Release bench M6/M7 |
 | Import 500 requests | ≤ 2s | ~0.1s | M4 fixture |
 | Search 10,000 history entries | ≤ 100ms | TBD | Palette fetches 1,000 recent |
-| Windows installer size | ≤ 15MB | NSIS 8.07 MiB; MSI 11.41 MiB | `target/release/bundle`, v1.0.0 |
+| Windows installer size | ≤ 15MB | NSIS 8.22 MiB; MSI 11.60 MiB | `target/release/bundle`, v1.0.0 |
 | RAM with 10MB response | ≤ 250MB | TBD | Task Manager |
 | P0/P1 bugs | 0 | TBD | After dogfood |
 
@@ -98,3 +98,21 @@ before publishing. Mark each item with date, OS and result.
 - Splitter drag changed response height from 253.8px to 366.6px; persisted
   `responseRatio: 0.65`; two tabs and splitter restored after restart/reload.
 - Search, response and 800×600/1280×720 window screenshots captured.
+
+## 10. M6b feature evidence (2026-11-21, isolated identifier)
+
+- OpenAPI 3 import created `Pet Store` with 3 requests/1 folder; `baseUrl` and
+  path variables were generated.
+- Right inspector edited `baseUrl` inline; cURL updated to
+  `http://127.0.0.1:8787/pets?limit=10`; copy button present.
+- Response viewer showed line numbers, JSON filter `data.items[0].name` returned
+  `"one"`, Fold all produced a fold placeholder, find panel opened.
+- Long URL auto-wrapped to 48px at 1280 (no horizontal scroller); cURL paste
+  populated POST URL/body; request body had line numbers and find.
+- Script completion listed `pm.*`, `pm.response.*`, `console.*`, `pm.sendRequest`.
+- Folder/request Duplicate produced `pets copy` / `List pets copy`.
+- Save without prompt wrote `pets-YYYYMMDD-HHmmssSSS.json` into the configured folder.
+- Clicking after a trailing `{{token}}` no longer opened the variable dialog.
+- OpenAPI integration tests: 4 passed; frontend unit tests: 56 passed.
+- Bundle after editor upgrade: initial JS 137.64KB gzip; workspace/editor shared
+  chunk 164.30KB gzip (loaded only when a request/script editor opens).

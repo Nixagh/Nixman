@@ -43,11 +43,18 @@ from the upload button or the empty workspace.
 ## 3. Send requests
 
 1. Pick a method and enter a URL. `{{variable}}` tokens are highlighted and
-   autocomplete from globals, collection, folder and environment scopes.
+   autocomplete from globals, collection, folder and environment scopes. Long URLs
+   wrap inside the bar without a horizontal scrollbar. You can paste a `curl ...`
+   command into the URL field to fill method, URL, headers, body and auth.
 2. Use **Params**, **Headers**, **Body**, **Auth**, **Scripts** and **Settings**
-   tabs above the request.
+   tabs above the request; the Body/Scripts option bars stay visible while scrolling.
 3. Press `Ctrl+Enter` or **Send**. `Ctrl+Enter` is available even while editing.
 4. Inspect the response in Body / Headers / Cookies / Tests / Console.
+5. Response bodies have line numbers and JSON syntax highlighting. Use the Find
+   button/`Ctrl+F`, fold JSON objects, or type a path in **JSON filter** such as
+   `data.items[0].name` or `data.items[*].id`.
+6. Request/folder context menus include **Duplicate** for quick copies (new IDs,
+   name suffixed with “copy”).
 
 Body modes: none, raw (JSON/XML/HTML/Text, Format JSON), URL encoded, form data
 (text/file), binary file and GraphQL (query + variables JSON + operation name).
@@ -80,6 +87,9 @@ Scripts can be defined at collection, folder and request level.
   shown in the Tests/Console panel.
 - Unsupported Postman APIs such as `require`, `setTimeout`, `pm.visualizer` and
   async `pm.test` callbacks are reported rather than silently emulated.
+- Script editors provide line numbers, JSON/JS highlighting, find and autocomplete
+  for `pm.*`, `pm.response.*`, `console.*` and `pm.sendRequest`; Format JSON and
+  fold/unfold controls are available in the body editor.
 
 ## 6. History and cookies
 
@@ -89,10 +99,15 @@ Scripts can be defined at collection, folder and request level.
   **Settings → Manage cookies**; the response Cookies tab lists cookies set by the
   current response.
 
-## 7. Postman import/export
+## 7. Postman / OpenAPI import/export
 
-- Import collection v2.1/v2.0 and environment JSON. A report lists counts,
-  unsupported fields and warnings (e.g. `SCRIPTS_PRESENT`).
+- Import collection v2.1/v2.0, environments, OpenAPI 3.x and Swagger 2.0. Specs may
+  be JSON or YAML. A report lists counts, unsupported fields and warnings (e.g.
+  `SCRIPTS_PRESENT`, `OPENAPI_AUTH_UNSUPPORTED`).
+- OpenAPI tags become folders, operations become requests, path/query/header
+  parameters are mapped and JSON/urlencoded/multipart bodies are generated from
+  schema examples. External `$ref` files are never fetched. See
+  [11-openapi-import.md](11-openapi-import.md).
 - Scripts never run on import; they only run when you press Send.
 - Export collections/environments from their context menus/modal. Exported files
   are deterministic JSON; secrets are exported as plaintext with a confirmation.
@@ -128,14 +143,21 @@ Tree navigation: focus the collection tree, then use `↑/↓`, `→` to expand,
 - Drag the splitter between request and response, or focus it and use `↑/↓`.
   Double-click resets the split to 45%.
 - Collapse the response with the chevron in its header.
+- The right **Request inspector** rail opens Variables (inline edit, reveal/secret,
+  open full editor) and cURL (generated from resolved variables; icon copies it).
+  Drag its left edge to resize, use the chevron to collapse.
 - Layout preferences persist between launches.
 
-## 10. Data and backup
+## 10. Data, downloads and backup
 
 Everything is file-based under the library folder. To back up, copy the folder.
 `settings.json`, `ui-state.json` and `history.jsonl` also live in the app data
 directory. Invalid JSON is reported without overwriting backups (`.bak` files are
 kept on writes).
+
+In **Settings → Downloads**, choose a default save folder and enable **Save
+responses without asking**. Saved files get a timestamp suffix so existing files
+are not overwritten; if the folder is empty, the save dialog is still shown.
 
 To move machines: copy the library folder, install Nixman, then set the library
 location to the copied folder.

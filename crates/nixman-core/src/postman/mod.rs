@@ -10,6 +10,13 @@ pub use export::{collection_contains_secrets, export_collection, export_environm
 pub use import::{ImportPayload, ImportedCollection, ImportedEnvironment, import_postman};
 pub use report::{ImportCounts, ImportReport, ImportWarning, PostmanExportReport};
 
+pub fn import_document(text: &str) -> crate::error::CoreResult<ImportPayload> {
+    if let Some(result) = crate::openapi::try_import(text) {
+        return result;
+    }
+    import_postman(text)
+}
+
 pub fn decode_import_bytes(bytes: &[u8]) -> (String, bool) {
     if let Ok(text) = std::str::from_utf8(bytes) {
         return (text.to_owned(), false);

@@ -1,0 +1,81 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Pet Store",
+    "version": "1.0.0",
+    "description": "Pets API"
+  },
+  "servers": [
+    {
+      "url": "https://{env}.pets.test/v1",
+      "variables": { "env": { "default": "api" } }
+    }
+  ],
+  "tags": [
+    { "name": "pets", "description": "Pet operations" }
+  ],
+  "security": [{ "bearerAuth": [] }],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": { "type": "http", "scheme": "bearer" }
+    },
+    "schemas": {
+      "Pet": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "integer", "example": 7 },
+          "name": { "type": "string", "example": "Nixman" },
+          "tags": {
+            "type": "array",
+            "items": { "type": "string", "example": "cat" }
+          }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/pets": {
+      "get": {
+        "tags": ["pets"],
+        "summary": "List pets",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "default": 10 }
+          }
+        ]
+      },
+      "post": {
+        "tags": ["pets"],
+        "summary": "Create pet",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/Pet" }
+            }
+          }
+        }
+      }
+    },
+    "/pets/{petId}": {
+      "get": {
+        "tags": ["pets"],
+        "operationId": "getPet",
+        "parameters": [
+          {
+            "name": "petId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "integer", "example": 42 }
+          },
+          {
+            "name": "X-Trace",
+            "in": "header",
+            "schema": { "type": "string", "default": "trace" }
+          }
+        ]
+      }
+    }
+  }
+}

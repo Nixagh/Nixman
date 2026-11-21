@@ -58,7 +58,7 @@ export function EmptyWorkspace() {
               className="flex h-[34px] w-full items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-3 text-[12px] text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface)]"
             >
               <Upload size={15} className="text-[var(--text-muted)]" />
-              <span className="flex-1 text-left">Import from Postman</span>
+              <span className="flex-1 text-left">Import collection or API spec</span>
             </button>
           </div>
 

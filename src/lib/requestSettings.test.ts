@@ -30,6 +30,8 @@ function appSettings(patch: Partial<AppSettings_Serialize> = {}): AppSettings_Se
     scriptTimeoutMs: 5_000,
     allowSendRequestInScripts: true,
     scriptsEnabled: true,
+    defaultSavePath: "",
+    saveWithoutPrompt: false,
     ...patch,
   };
 }

@@ -6,13 +6,16 @@ import { openPath } from "@tauri-apps/plugin-opener";
 import { useLibraryStore } from "@/stores/library";
 import { useToastStore } from "@/stores/toast";
 
+import { useAppInfo } from "../useAppInfo";
 import { CookieManagerModal } from "./settings/CookieManagerModal";
 import { HistorySettingsSection } from "./settings/HistorySettingsSection";
 import { NetworkSettingsSection } from "./settings/NetworkSettingsSection";
+import { SaveSettingsSection } from "./settings/SaveSettingsSection";
 import { ScriptsSettingsSection } from "./settings/ScriptsSettingsSection";
 import { Modal } from "./ui/Modal";
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
+  const { info } = useAppInfo();
   const root = useLibraryStore((state) => state.root);
   const appDataDir = useLibraryStore((state) => state.appDataDir);
   const settings = useLibraryStore((state) => state.settings);
@@ -135,6 +138,13 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         </section>
 
         {settings ? (
+          <SaveSettingsSection
+            settings={settings}
+            saveSettings={saveSettings}
+          />
+        ) : null}
+
+        {settings ? (
           <NetworkSettingsSection
             settings={settings}
             saveSettings={saveSettings}
@@ -180,7 +190,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
         ) : null}
 
         <section className="border-t border-[var(--border)] pt-3 text-[10px] text-[var(--text-faint)]">
-          Local-only · No AI · No telemetry · Nixman 0.1.0
+          Local-only · No AI · No telemetry · Nixman {info?.version ?? "1.0.0"}
         </section>
       </div>
       </Modal>

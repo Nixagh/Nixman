@@ -35,6 +35,7 @@ script engine test bằng fixture JS + output có cấu trúc.
 | `storage/history` | Append; dòng cuối hỏng bị bỏ; redaction Authorization/Cookie/secret values; compaction theo count + size |
 | `storage/migration` | Version thấp hơn chạy migration + backup; version cao hơn bị từ chối |
 | `postman` | Toàn bộ mapping table 04 §2; warning codes; limits; extras merge |
+| `openapi` | OpenAPI 3 / Swagger 2 JSON+YAML; refs, parameters, body examples, auth; warnings; limits |
 | `script` | Scopes get/set/unset/clear; mutate `pm.request`; test/expect matchers; console capture; timeout interrupt; lỗi không làm fail request; `pm.sendRequest` limit; body 10MB guard |
 
 Tổ chức fixture: mỗi module có `tests/fixtures/<module>/`. Snapshot dùng `insta`, review diff
@@ -230,6 +231,7 @@ Bug P0/P1 phải có test tái hiện trước khi fix (regression test).
 ## 16. Fixtures & dữ liệu test
 
 - `tests/fixtures/postman/` — collection mẫu (mục 04 §6), không chứa token thật.
+- `tests/fixtures/openapi/` — OpenAPI 3, Swagger 2 YAML và OAuth warning fixtures.
 - `tests/fixtures/http/` — file binary nhỏ, ảnh 1px, JSON lớn sinh bằng script.
 - `tests/fixtures/scripts/` — JS + expected JSON.
 - Quy ước: mọi secret trong fixture dùng chuỗi giả `test-token-*`; CI quét regex

@@ -232,6 +232,78 @@ kbd {
   color: var(--text-faint);
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.cm-gutters {
+  background: transparent;
+  border-right: 1px solid var(--border);
+  color: var(--text-faint);
+}
+
+.cm-lineNumbers .cm-gutterElement {
+  min-width: 34px;
+  padding: 0 8px 0 10px;
+}
+
+.cm-foldGutter .cm-gutterElement {
+  padding: 0 4px;
+  cursor: pointer;
+}
+
+.cm-panel.cm-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 10px;
+  padding: 4px 6px;
+}
+
+.cm-panel.cm-search input {
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+  padding: 0 6px;
+  outline: none;
+}
+
+.cm-panel.cm-search button {
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-muted);
+  padding: 0 6px;
+}
+
+.cm-panel.cm-search button:hover {
+  color: var(--text);
+}
+
+.cm-panel.cm-search label {
+  color: var(--text-muted);
+}
+
+.cm-searchMatch {
+  background: color-mix(in srgb, var(--warning) 30%, transparent);
+}
+
+.cm-searchMatch-selected {
+  background: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

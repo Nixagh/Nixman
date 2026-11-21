@@ -36,7 +36,7 @@ export const useTransferStore = create<TransferState>((set, get) => ({
   runImport: async (path) => {
     const target = (path ?? get().importPath).trim();
     if (!target) {
-      set({ error: "Choose a Postman JSON file first." });
+      set({ error: "Choose a collection, environment or API spec file first." });
       return;
     }
     if (get().importing) {

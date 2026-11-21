@@ -65,6 +65,8 @@ export type AppSettings_Deserialize = {
 	scriptTimeoutMs?: number,
 	allowSendRequestInScripts?: boolean,
 	scriptsEnabled?: boolean,
+	defaultSavePath?: string,
+	saveWithoutPrompt?: boolean,
 };
 
 export type AppSettings_Serialize = {
@@ -85,6 +87,8 @@ export type AppSettings_Serialize = {
 	scriptTimeoutMs: number,
 	allowSendRequestInScripts: boolean,
 	scriptsEnabled: boolean,
+	defaultSavePath: string,
+	saveWithoutPrompt: boolean,
 };
 
 export type Auth = Auth_Serialize | Auth_Deserialize;

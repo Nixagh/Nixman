@@ -66,8 +66,8 @@ export function TopBar({ sidebarCollapsed, onToggleSidebar }: TopBarProps) {
           <button
             type="button"
             onClick={() => useTransferStore.getState().openImport()}
-            aria-label="Import from Postman"
-            title="Import from Postman"
+            aria-label="Import collection or API spec"
+            title="Import collection, environment or OpenAPI/Swagger spec"
             className="flex h-[28px] w-[28px] items-center justify-center rounded-md border border-transparent text-[var(--text-muted)] hover:border-[var(--border)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
           >
             <Upload size={15} />

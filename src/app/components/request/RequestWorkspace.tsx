@@ -1,20 +1,32 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   ChevronDown,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Download,
   FileUp,
   Plus,
   Redo2,
   Save,
+  Search,
   Send,
   Undo2,
   X,
 } from "lucide-react";
-import { open, save } from "@tauri-apps/plugin-dialog";
-import { useCallback, useEffect, useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { findCollection, folderChainForRequest } from "@/lib/collection";
-import type { AuthSource } from "@/lib/auth";
+import {
+  findCollection,
+  findItem,
+  folderChainForRequest,
+  updateCollectionVariables,
+  updateFolderVariables,
+} from "@/lib/collection";
+import {
+  resolveEffectiveAuth,
+  type AuthSource,
+} from "@/lib/auth";
 import {
   BODY_MODES,
   RAW_LANGUAGES,
@@ -23,7 +35,10 @@ import {
   type BodyEntryRow,
   type RawLanguage,
 } from "@/lib/body";
+import { looksLikeCurl, parseCurl } from "@/lib/curl";
+import { generateCurl } from "@/lib/curlGenerate";
 import { methodColor, HTTP_METHODS } from "@/lib/method";
+import { resolveSavePath } from "@/lib/savePaths";
 import { closeTabWithConfirm } from "@/lib/tabActions";
 import {
   isDynamicVariable,
@@ -45,11 +60,15 @@ import { ScriptPairEditor } from "../scripts/ScriptPairEditor";
 import { VariableDialog, type VariableScopeOption } from "../variables/VariableDialog";
 import { AuthEditor } from "./AuthEditor";
 import { BodyEntriesEditor } from "./BodyEntriesEditor";
+import { RequestInspector } from "./RequestInspector";
 import { ResponseSplitter } from "./ResponseSplitter";
 import { KeyValueEditor } from "./KeyValueEditor";
 import { RequestSettingsEditor } from "./RequestSettingsEditor";
 import { SaveRequestDialog } from "./SaveRequestDialog";
-import { TemplateEditor } from "./TemplateEditor";
+import {
+  TemplateEditor,
+  type TemplateEditorHandle,
+} from "./TemplateEditor";
 
 const TABS: Array<{ id: RequestTab; label: string }> = [
   { id: "params", label: "Params" },
@@ -68,6 +87,7 @@ export function RequestWorkspace() {
   const activateTab = useRequestStore((state) => state.activateTab);
   const setActiveEditorTab = useRequestStore((state) => state.setActiveEditorTab);
   const setMethod = useRequestStore((state) => state.setMethod);
+  const applyCurlImport = useRequestStore((state) => state.applyCurlImport);
   const setUrl = useRequestStore((state) => state.setUrl);
   const setParams = useRequestStore((state) => state.setParams);
   const setHeaders = useRequestStore((state) => state.setHeaders);
@@ -213,6 +233,74 @@ export function RequestWorkspace() {
       : []),
   ];
 
+  const effectiveAuth = resolveEffectiveAuth({
+    requestAuth: tab.draft.auth,
+    folders: folderChain,
+    collection,
+  }).auth;
+  const curlPreview = generateCurl({
+    ...tab.draft,
+    auth: effectiveAuth,
+    variables,
+  });
+
+  const saveInspectorVariable = async (
+    variable: ScopeVariable,
+    value: string,
+  ): Promise<boolean> => {
+    const library = useLibraryStore.getState();
+    const updateValues = (values: typeof globals) =>
+      values.map((item) =>
+        item.key === variable.key ? { ...item, value } : item,
+      );
+
+    if (variable.scope === "globals") {
+      return library.saveGlobals(updateValues(library.globals));
+    }
+    if (variable.scope === "environment") {
+      const active = library.environments.find(
+        (item) => item.id === library.activeEnvironmentId,
+      );
+      if (!active) {
+        return false;
+      }
+      return library.saveEnvironment({
+        ...active,
+        values: updateValues(active.values),
+      });
+    }
+    if (!collection) {
+      return false;
+    }
+    if (variable.scope === "collection") {
+      return library.updateCollection(collection.id, (current) =>
+        updateCollectionVariables(
+          current,
+          current.variables.map((item) =>
+            item.key === variable.key ? { ...item, value } : item,
+          ),
+        ),
+      );
+    }
+    if (variable.scope === "folder" && variable.scopeId) {
+      const folderId = variable.scopeId;
+      return library.updateCollection(collection.id, (current) => {
+        const folder = findItem(current, folderId);
+        if (!folder || folder.type !== "folder") {
+          return current;
+        }
+        return updateFolderVariables(
+          current,
+          folderId,
+          folder.variables.map((item) =>
+            item.key === variable.key ? { ...item, value } : item,
+          ),
+        );
+      });
+    }
+    return false;
+  };
+
   const openVariable = (token: string) => {
     const existing = variables.find((variable) => variable.key === token) ?? null;
     if (!existing && isDynamicVariable(token)) {
@@ -222,6 +310,27 @@ export function RequestWorkspace() {
       return;
     }
     setVariableDialog({ token, existing });
+  };
+
+  const importCurl = (text: string): boolean => {
+    if (!looksLikeCurl(text)) {
+      return false;
+    }
+    const result = parseCurl(text);
+    if (!result.ok) {
+      useToastStore.getState().push(result.error, "error");
+      return true;
+    }
+    applyCurlImport(result.request);
+    useToastStore
+      .getState()
+      .push(`cURL imported · ${result.request.method} ${result.request.url}`, "success");
+    if (result.request.warnings.length > 0) {
+      useToastStore
+        .getState()
+        .push(result.request.warnings.join(" · "), "info");
+    }
+    return true;
   };
 
   const openAuthSource = (source: AuthSource) => {
@@ -234,11 +343,12 @@ export function RequestWorkspace() {
   };
 
   const sendAndDownload = async () => {
-    const path = await save({
-      title: "Save response body",
-      defaultPath: "response.bin",
-    });
-    if (typeof path === "string" && path.trim()) {
+    const path = await resolveSavePath(
+      appSettings,
+      "Save response body",
+      "response.bin",
+    );
+    if (path) {
       await send({ downloadPath: path });
     }
   };
@@ -307,7 +417,7 @@ export function RequestWorkspace() {
         </div>
       </div>
 
-      <div className="flex h-[52px] shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3">
+      <div className="flex min-h-[52px] shrink-0 items-start gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
         <div className="relative">
           <select
             value={tab.draft.method}
@@ -333,9 +443,10 @@ export function RequestWorkspace() {
           onChange={setUrl}
           variables={variables}
           onVariableClick={openVariable}
-          placeholder="https://api.example.com/users"
+          onPaste={importCurl}
+          placeholder="https://api.example.com/users  —  or paste a cURL command"
           ariaLabel="Request URL"
-          className="h-[32px] min-w-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
+          className="no-scrollbar min-h-[32px] max-h-[96px] min-w-0 flex-1 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
         />
 
         <button
@@ -424,8 +535,9 @@ export function RequestWorkspace() {
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col">
-        <div className="flex min-h-0 flex-1 flex-col bg-[var(--surface)]">
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex min-h-0 flex-1 flex-col bg-[var(--surface)]">
           <div className="flex h-9 shrink-0 items-stretch gap-0.5 border-b border-[var(--border)] px-2">
             {TABS.map((editorTab) => {
               const active = editorTab.id === tab.activeEditorTab;
@@ -582,6 +694,13 @@ export function RequestWorkspace() {
 
         {tab.responseCollapsed ? null : <ResponseSplitter />}
         <ResponsePane />
+        </div>
+        <RequestInspector
+          variables={variables}
+          curl={curlPreview}
+          onSaveVariable={saveInspectorVariable}
+          onEditVariable={openVariable}
+        />
       </div>
 
       {saveOpen ? (
@@ -657,6 +776,7 @@ function BodyEditor({
 }: BodyEditorProps) {
   const variablesError =
     mode === "graphql" ? graphqlVariablesError(graphqlVariables) : null;
+  const rawEditorRef = useRef<TemplateEditorHandle>(null);
 
   const chooseBinary = async () => {
     const selected = await open({
@@ -679,7 +799,7 @@ function BodyEditor({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="sticky top-0 z-20 -mx-3 -mt-3 mb-1 flex flex-wrap items-center gap-1 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2">
         {BODY_MODES.map((item) => (
           <button
             key={item.id}
@@ -722,6 +842,37 @@ function BodyEditor({
                 Format JSON
               </button>
             ) : null}
+            <button
+              type="button"
+              onClick={() => rawEditorRef.current?.openSearch()}
+              title="Find in body (Ctrl+F)"
+              aria-label="Find in request body"
+              className="flex h-[26px] w-[26px] items-center justify-center rounded-md border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]"
+            >
+              <Search size={11} />
+            </button>
+            {language === "json" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => rawEditorRef.current?.foldAll()}
+                  title="Fold all JSON"
+                  aria-label="Fold all JSON"
+                  className="flex h-[26px] w-[26px] items-center justify-center rounded-md border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]"
+                >
+                  <ChevronsDownUp size={11} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => rawEditorRef.current?.unfoldAll()}
+                  title="Unfold all JSON"
+                  aria-label="Unfold all JSON"
+                  className="flex h-[26px] w-[26px] items-center justify-center rounded-md border border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]"
+                >
+                  <ChevronsUpDown size={11} />
+                </button>
+              </>
+            ) : null}
           </>
         ) : null}
       </div>
@@ -734,6 +885,8 @@ function BodyEditor({
 
       {mode === "raw" ? (
         <TemplateEditor
+          key={language}
+          ref={rawEditorRef}
           value={body}
           onChange={onBody}
           variables={variables}
@@ -741,6 +894,7 @@ function BodyEditor({
           placeholder={'{\n  "name": "Nixman"\n}'}
           ariaLabel="Request body"
           variant="body"
+          language={language === "json" ? "json" : "text"}
           className="min-h-[160px] flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
         />
       ) : null}
@@ -843,6 +997,7 @@ function BodyEditor({
               placeholder={'{\n  "id": 42\n}'}
               ariaLabel="GraphQL variables"
               variant="body"
+              language="json"
               className="min-h-[100px] overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
             />
             {variablesError ? (

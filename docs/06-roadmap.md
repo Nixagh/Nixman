@@ -242,9 +242,27 @@ E2E isolated xác nhận search request + history, focus URL/tab switch, sidebar
 focus trap, tree type-ahead/F2/Delete confirm, splitter đổi 253.8px → 366.6px và persist
 `responseRatio: 0.65`, tabs/splitter khôi phục sau restart. Packaging đã cấu hình NSIS/MSI,
 DMG/AppImage/DEB/RPM, checksum script và release workflow; installer v1.0.0 build local:
-**NSIS 8.07 MiB, MSI 11.41 MiB**, checksum trong `target/release/bundle/SHA256SUMS.txt`.
+**NSIS 8.22 MiB, MSI 11.60 MiB**, checksum trong `target/release/bundle/SHA256SUMS.txt`.
 Deferred: tree virtualization >500 node, response-body search highlight, cold-start trung vị
 trên VM sạch, smoke macOS/Linux, dogfood và tag/publish.
+
+### M6b — v1.0 UX/import bổ sung (2026-11-21)
+
+- [x] Settings Downloads: default save folder + save without prompt (timestamped filenames).
+- [x] URL auto-wrap không horizontal scrollbar; paste cURL tự parse request.
+- [x] Body/response CodeMirror: line numbers, find, JSON fold/unfold, Format JSON,
+      JSON filter path/wildcard.
+- [x] Script editor autocomplete `pm.*`, `console.*`, `pm.response.*`.
+- [x] Duplicate request/folder; sửa click token ở cuối dòng.
+- [x] Sticky Body/Scripts option bars.
+- [x] Right inspector Variables (inline edit/reveal) + generated cURL copy; resizable/collapsible.
+- [x] OpenAPI 3.x / Swagger 2.0 import JSON/YAML với refs/body examples/auth warnings.
+- [x] Tests: 56 frontend unit tests, 4 OpenAPI integration tests; E2E xác nhận import,
+      inspector, JSON filter/fold/search, cURL paste, completions, duplicate, save path,
+      URL wrap và token click fix.
+
+**Deferred:** full JSONPath/JMESPath, external `$ref` resolution, OAuth2/OpenID auth mapping,
+OpenAPI callbacks/webhooks/per-operation security, and virtualization >500 tree nodes.
 
 ## 5. Critical path & song song hóa
 

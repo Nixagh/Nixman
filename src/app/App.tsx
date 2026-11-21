@@ -89,14 +89,14 @@ export function App() {
         } else if (event.payload.type === "drop") {
           setDraggingFile(false);
           const path = event.payload.paths.find((value) =>
-            value.toLowerCase().endsWith(".json"),
+            /\.(json|ya?ml)$/i.test(value),
           );
           if (path) {
             useTransferStore.getState().openImport(path);
           } else {
             useToastStore
               .getState()
-              .push("Drop a Postman JSON file to import", "error");
+              .push("Drop a Postman or OpenAPI JSON/YAML file to import", "error");
           }
         }
       })
@@ -186,10 +186,10 @@ export function App() {
           <div className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-[var(--accent)]/60 bg-[var(--surface)] px-12 py-10 shadow-[0_24px_64px_rgba(0,0,0,0.35)]">
             <FileUp size={28} className="text-[var(--accent)]" />
             <div className="text-[13px] font-medium text-[var(--text)]">
-              Drop Postman JSON to import
+              Drop Postman, OpenAPI or Swagger file
             </div>
             <p className="text-[10px] text-[var(--text-faint)]">
-              Collection v2.1/v2.0 or environment file
+              Collection v2.1/v2.0 · environment · OpenAPI 3 · Swagger 2 (JSON/YAML)
             </p>
           </div>
         </div>

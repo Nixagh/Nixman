@@ -1,19 +1,28 @@
 import {
   ChevronDown,
   ChevronUp,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Copy,
   Download,
+  Filter,
   Loader2,
   RefreshCw,
+  Search,
+  X,
 } from "lucide-react";
-import { save } from "@tauri-apps/plugin-dialog";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { formatBytes, formatMs, prettyBody } from "@/lib/format";
 import { saveResponseBody } from "@/lib/ipc/http";
+import { filterJson } from "@/lib/jsonFilter";
+import { resolveSavePath } from "@/lib/savePaths";
 import { useLayoutStore } from "@/stores/layout";
+import { useLibraryStore } from "@/stores/library";
 import { useActiveTab, useRequestStore } from "@/stores/request";
 import { useToastStore } from "@/stores/toast";
+
+import { CodeViewer, type CodeViewerHandle } from "./CodeViewer";
 
 type Panel = "body" | "headers" | "cookies" | "tests" | "console";
 type View = "pretty" | "raw";
@@ -29,8 +38,11 @@ export function ResponsePane() {
   const loadFullBody = useRequestStore((state) => state.loadFullBody);
   const responseRatio = useLayoutStore((state) => state.responseRatio);
   const responseResizing = useLayoutStore((state) => state.responseResizing);
+  const settings = useLibraryStore((state) => state.settings);
   const [selectedPanel, setSelectedPanel] = useState<Panel>("body");
   const [view, setView] = useState<View>("pretty");
+  const [jsonFilter, setJsonFilter] = useState("");
+  const viewerRef = useRef<CodeViewerHandle>(null);
 
   if (!tab || !response) {
     return null;
@@ -54,6 +66,15 @@ export function ResponsePane() {
   const rawText = response.fullBody?.text ?? envelope?.body.previewText ?? "";
   const displayText =
     view === "pretty" ? prettyBody(rawText, envelope?.body.mime ?? null) : rawText;
+  const jsonBody =
+    envelope?.body.kind === "text" &&
+    isJsonBody(rawText, envelope?.body.mime ?? null);
+  const filterResult =
+    jsonBody && view === "pretty" && jsonFilter.trim()
+      ? filterJson(rawText, jsonFilter)
+      : null;
+  const viewerText =
+    filterResult?.ok === true ? filterResult.text : displayText;
   const canLoadFull =
     envelope?.body.kind === "text" &&
     envelope.body.sizeBytes > envelope.body.previewBytes &&
@@ -72,11 +93,12 @@ export function ResponsePane() {
     if (!envelope) {
       return;
     }
-    const path = await save({
-      title: "Save response body",
-      defaultPath: responseFileName(envelope.finalUrl, envelope.body.mime),
-    });
-    if (typeof path !== "string" || !path.trim()) {
+    const path = await resolveSavePath(
+      settings,
+      "Save response body",
+      responseFileName(envelope.finalUrl, envelope.body.mime),
+    );
+    if (!path) {
       return;
     }
     try {
@@ -278,7 +300,38 @@ export function ResponsePane() {
                     ))}
                     <button
                       type="button"
-                      onClick={() => void copy(displayText)}
+                      onClick={() => viewerRef.current?.openSearch()}
+                      aria-label="Find in response body"
+                      title="Find in response body (Ctrl+F)"
+                      className="flex h-[22px] w-[22px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                    >
+                      <Search size={11} />
+                    </button>
+                    {jsonBody ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => viewerRef.current?.foldAll()}
+                          aria-label="Fold all JSON"
+                          title="Fold all JSON"
+                          className="flex h-[22px] w-[22px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                        >
+                          <ChevronsDownUp size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => viewerRef.current?.unfoldAll()}
+                          aria-label="Unfold all JSON"
+                          title="Unfold all JSON"
+                          className="flex h-[22px] w-[22px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                        >
+                          <ChevronsUpDown size={11} />
+                        </button>
+                      </>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => void copy(viewerText)}
                       className="flex h-[22px] items-center gap-1 rounded px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
                     >
                       <Copy size={11} />
@@ -402,14 +455,51 @@ export function ResponsePane() {
                   ) : null}
 
                   {envelope.body.kind === "text" ? (
-                    <pre
-                      key={envelope.requestId}
-                      aria-label="Response body"
-                      tabIndex={0}
-                      className="min-h-0 flex-1 overflow-auto whitespace-pre p-3 font-mono text-[11px] leading-5 text-[var(--text)] outline-none"
-                    >
-                      {displayText}
-                    </pre>
+                    <>
+                      {jsonBody ? (
+                        <div className="border-b border-[var(--border)] px-3 py-1.5">
+                          <div className="flex items-center gap-2">
+                            <Filter
+                              size={11}
+                              className="shrink-0 text-[var(--text-faint)]"
+                            />
+                            <input
+                              value={jsonFilter}
+                              onChange={(event) =>
+                                setJsonFilter(event.target.value)
+                              }
+                              placeholder="JSON filter · data.items[0].name or data.items[*].id"
+                              aria-label="JSON filter"
+                              spellCheck={false}
+                              className="h-[24px] min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--surface-2)] px-2 font-mono text-[10px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)]"
+                            />
+                            {jsonFilter ? (
+                              <button
+                                type="button"
+                                onClick={() => setJsonFilter("")}
+                                aria-label="Clear JSON filter"
+                                className="flex h-[24px] w-[24px] items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                              >
+                                <X size={11} />
+                              </button>
+                            ) : null}
+                          </div>
+                          {filterResult && !filterResult.ok ? (
+                            <p className="mt-1 text-[10px] text-[var(--danger)]">
+                              {filterResult.error}
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      <CodeViewer
+                        key={`${envelope.requestId}:${view}:${jsonBody}`}
+                        ref={viewerRef}
+                        value={viewerText}
+                        language={jsonBody ? "json" : "text"}
+                        ariaLabel="Response body"
+                        className="min-h-0 flex-1"
+                      />
+                    </>
                   ) : envelope.body.kind === "empty" ? (
                     <div className="flex flex-1 items-center justify-center text-[11px] text-[var(--text-faint)]">
                       Empty response body
@@ -594,6 +684,22 @@ export function ResponsePane() {
       )}
     </section>
   );
+}
+
+function isJsonBody(text: string, mime: string | null): boolean {
+  if ((mime ?? "").toLowerCase().includes("json")) {
+    return true;
+  }
+  const trimmed = text.trimStart();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) {
+    return false;
+  }
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function responseFileName(finalUrl: string, mime: string | null): string {

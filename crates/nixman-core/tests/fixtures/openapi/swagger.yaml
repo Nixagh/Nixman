@@ -1,0 +1,50 @@
+swagger: "2.0"
+info:
+  title: Legacy Users
+  version: "1.0"
+host: api.legacy.test
+basePath: /v2
+schemes:
+  - https
+securityDefinitions:
+  apiKey:
+    type: apiKey
+    name: X-API-Key
+    in: header
+paths:
+  /users:
+    get:
+      summary: List users
+      produces:
+        - application/json
+      parameters:
+        - name: q
+          in: query
+          type: string
+          required: true
+    post:
+      summary: Create user
+      consumes:
+        - application/json
+      parameters:
+        - name: body
+          in: body
+          schema:
+            type: object
+            properties:
+              name:
+                type: string
+                example: Nixman
+  /upload:
+    post:
+      summary: Upload avatar
+      consumes:
+        - multipart/form-data
+      parameters:
+        - name: file
+          in: formData
+          type: file
+        - name: note
+          in: formData
+          type: string
+          default: hello

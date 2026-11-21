@@ -1,9 +1,13 @@
 import {
   autocompletion,
+  closeBrackets,
+  closeBracketsKeymap,
   type CompletionContext,
   type CompletionResult,
 } from "@codemirror/autocomplete";
 import { defaultKeymap } from "@codemirror/commands";
+import { foldAll, unfoldAll } from "@codemirror/language";
+import { openSearchPanel } from "@codemirror/search";
 import {
   EditorState,
   RangeSetBuilder,
@@ -21,8 +25,19 @@ import {
   tooltips,
 } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
-import { useEffect, useRef, type RefObject } from "react";
+import {
+  forwardRef,
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  type RefObject,
+} from "react";
 
+import {
+  codeExtensions,
+  type CodeLanguage,
+} from "@/lib/codeMirrorExtensions";
+import { scriptCompletion } from "@/lib/codeCompletions";
 import {
   DYNAMIC_VARIABLES,
   isDynamicVariable,
@@ -37,10 +52,19 @@ type TemplateEditorProps = {
   onChange: (value: string) => void;
   variables: ScopeVariable[];
   onVariableClick: (token: string) => void;
+  onPaste?: (text: string) => boolean;
   placeholder?: string;
   ariaLabel: string;
   variant?: TemplateVariant;
+  language?: CodeLanguage;
   className?: string;
+};
+
+export type TemplateEditorHandle = {
+  openSearch: () => void;
+  foldAll: () => void;
+  unfoldAll: () => void;
+  focus: () => void;
 };
 
 const setVariablesEffect = StateEffect.define<ScopeVariable[]>();
@@ -65,7 +89,7 @@ function findTokenAt(text: string, position: number): TokenInfo | null {
   for (const match of text.matchAll(tokenPattern)) {
     const start = match.index ?? 0;
     const end = start + match[0].length;
-    if (position >= start && position <= end) {
+    if (position >= start && position < end) {
       const key = match[1]?.trim();
       if (key) {
         return { key, start, end };
@@ -213,12 +237,12 @@ function variableCompletion(context: CompletionContext): CompletionResult | null
 
 function themeFor(variant: TemplateVariant): Extension {
   const fontSize = variant === "body" ? "11px" : variant === "compact" ? "11px" : "12px";
-  const lineHeight = variant === "body" ? "20px" : variant === "compact" ? "28px" : "32px";
-  const padding = variant === "body" ? "12px" : variant === "compact" ? "0" : "0 10px";
+  const lineHeight = variant === "body" ? "20px" : variant === "compact" ? "28px" : "18px";
+  const padding = variant === "body" ? "12px" : variant === "compact" ? "0" : "6px 10px";
 
   return EditorView.theme({
     "&": {
-      height: "100%",
+      height: variant === "url" ? "auto" : "100%",
       backgroundColor: "transparent",
       color: "var(--text)",
       fontSize,
@@ -226,7 +250,12 @@ function themeFor(variant: TemplateVariant): Extension {
     ".cm-scroller": {
       fontFamily: "var(--font-code)",
       lineHeight,
-      overflow: "auto",
+      overflow: variant === "url" ? "hidden" : "auto",
+      scrollbarWidth: "none",
+    },
+    ".cm-scroller::-webkit-scrollbar": {
+      width: "0",
+      height: "0",
     },
     ".cm-content": {
       padding,
@@ -256,14 +285,24 @@ function themeFor(variant: TemplateVariant): Extension {
 
 function extensionsFor(input: {
   variant: TemplateVariant;
+  language: CodeLanguage;
   ariaLabel: string;
   placeholder?: string;
   onVariableClickRef: RefObject<(token: string) => void>;
+  onPasteRef: RefObject<((text: string) => boolean) | undefined>;
   onChangeRef: RefObject<(value: string) => void>;
   syncingRef: RefObject<boolean>;
 }): Extension[] {
-  const { variant, ariaLabel, placeholder, onVariableClickRef, onChangeRef, syncingRef } =
-    input;
+  const {
+    variant,
+    language,
+    ariaLabel,
+    placeholder,
+    onVariableClickRef,
+    onPasteRef,
+    onChangeRef,
+    syncingRef,
+  } = input;
 
   const extensions: Extension[] = [
     variablesField,
@@ -271,10 +310,16 @@ function extensionsFor(input: {
     variableHover,
     tooltips({ parent: document.body }),
     autocompletion({
-      override: [variableCompletion],
+      override:
+        language === "javascript"
+          ? [variableCompletion, scriptCompletion]
+          : [variableCompletion],
       icons: false,
       activateOnTyping: true,
     }),
+    ...(language === "javascript"
+      ? [closeBrackets(), keymap.of(closeBracketsKeymap)]
+      : []),
     placeholderExtension(placeholder ?? ""),
     themeFor(variant),
     EditorView.contentAttributes.of({
@@ -290,6 +335,18 @@ function extensionsFor(input: {
     }),
     keymap.of(defaultKeymap),
     EditorView.domEventHandlers({
+      paste(event) {
+        const handler = onPasteRef.current;
+        if (!handler) {
+          return false;
+        }
+        const text = event.clipboardData?.getData("text/plain") ?? "";
+        if (!text || !handler(text)) {
+          return false;
+        }
+        event.preventDefault();
+        return true;
+      },
       mousedown(event, view) {
         if (event.button !== 0) {
           return false;
@@ -311,6 +368,11 @@ function extensionsFor(input: {
 
   if (variant === "body") {
     extensions.push(
+      ...codeExtensions({
+        language,
+        lineNumbers: true,
+        wrap: true,
+      }),
       EditorView.lineWrapping,
       keymap.of([
         {
@@ -326,6 +388,13 @@ function extensionsFor(input: {
         },
       ]),
     );
+  } else if (variant === "url") {
+    extensions.push(
+      EditorView.lineWrapping,
+      EditorState.transactionFilter.of((transaction) =>
+        transaction.docChanged && transaction.newDoc.lines > 1 ? [] : transaction,
+      ),
+    );
   } else {
     extensions.push(
       EditorState.transactionFilter.of((transaction) =>
@@ -337,22 +406,61 @@ function extensionsFor(input: {
   return extensions;
 }
 
-export function TemplateEditor({
-  value,
-  onChange,
-  variables,
-  onVariableClick,
-  placeholder,
-  ariaLabel,
-  variant = "url",
-  className,
-}: TemplateEditorProps) {
+export const TemplateEditor = forwardRef<
+  TemplateEditorHandle,
+  TemplateEditorProps
+>(function TemplateEditor(
+  {
+    value,
+    onChange,
+    variables,
+    onVariableClick,
+    onPaste,
+    placeholder,
+    ariaLabel,
+    variant = "url",
+    language = "text",
+    className,
+  },
+  ref,
+) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const syncingRef = useRef(false);
   const onChangeRef = useRef(onChange);
   const onVariableClickRef = useRef(onVariableClick);
-  const initialRef = useRef({ value, variables, variant, ariaLabel, placeholder });
+  const onPasteRef = useRef(onPaste);
+  const initialRef = useRef({
+    value,
+    variables,
+    variant,
+    language,
+    ariaLabel,
+    placeholder,
+  });
+
+  useImperativeHandle(ref, () => ({
+    openSearch: () => {
+      const view = viewRef.current;
+      if (view) {
+        view.focus();
+        openSearchPanel(view);
+      }
+    },
+    foldAll: () => {
+      const view = viewRef.current;
+      if (view) {
+        foldAll(view);
+      }
+    },
+    unfoldAll: () => {
+      const view = viewRef.current;
+      if (view) {
+        unfoldAll(view);
+      }
+    },
+    focus: () => viewRef.current?.focus(),
+  }));
 
   useEffect(() => {
     onChangeRef.current = onChange;
@@ -361,6 +469,10 @@ export function TemplateEditor({
   useEffect(() => {
     onVariableClickRef.current = onVariableClick;
   }, [onVariableClick]);
+
+  useEffect(() => {
+    onPasteRef.current = onPaste;
+  }, [onPaste]);
 
   useEffect(() => {
     if (!containerRef.current) {
@@ -372,9 +484,11 @@ export function TemplateEditor({
       doc: initial.value,
       extensions: extensionsFor({
         variant: initial.variant,
+        language: initial.language,
         ariaLabel: initial.ariaLabel,
         placeholder: initial.placeholder,
         onVariableClickRef,
+        onPasteRef,
         onChangeRef,
         syncingRef,
       }),
@@ -409,4 +523,4 @@ export function TemplateEditor({
   }, [variables]);
 
   return <div ref={containerRef} className={className} />;
-}
+});

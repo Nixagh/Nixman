@@ -4,10 +4,11 @@ A fast, local-first HTTP client built with Rust and Tauri. No accounts, no cloud
 no telemetry — collections live as JSON files you can read, diff, and commit.
 
 > Status: v1.0.0 — HTTP client, collections/environments, auth/body/cookies/history,
-> Postman v2.1 import/export, Boa scripting/tests, global search, keyboard-first
-> tree navigation and release packaging are implemented. Dogfood/QA sign-off is
-> the final step before tagging. See [docs/README.md](docs/README.md) for the plan
-> and [docs/09-user-guide.md](docs/09-user-guide.md) for usage.
+> Postman + OpenAPI/Swagger import, Boa scripting/tests, global search, JSON
+> viewer/filter, keyboard-first tree navigation and release packaging are
+> implemented. Dogfood/QA sign-off is the final step before tagging. See
+> [docs/README.md](docs/README.md) for the plan and
+> [docs/09-user-guide.md](docs/09-user-guide.md) for usage.
 >
 > Installers are **unsigned**; see the user guide for SmartScreen/Gatekeeper steps.
 

@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Code2,
+  Copy,
   Download,
   FilePlus2,
   Folder,
@@ -24,6 +25,7 @@ import {
   collectRequestIds,
   collectionRequestIds,
   countRequests,
+  duplicateItem,
   findItem,
   newFolderItem,
   newRequestItem,
@@ -868,6 +870,11 @@ function FolderMenu({
               .open(collection.id, folderId, `Scripts · ${name}`),
         },
         {
+          label: "Duplicate",
+          icon: <Copy size={12} />,
+          onSelect: () => void duplicateNode(collection, folderId, "folder"),
+        },
+        {
           label: "Rename",
           icon: <Pencil size={12} />,
           onSelect: () => void renameFolder(collection, folderId, name),
@@ -900,6 +907,11 @@ function RequestMenu({
           label: "Open",
           onSelect: () =>
             useRequestStore.getState().openRequest(collection.id, requestId),
+        },
+        {
+          label: "Duplicate",
+          icon: <Copy size={12} />,
+          onSelect: () => void duplicateNode(collection, requestId, "request"),
         },
         {
           label: "Rename",
@@ -1085,6 +1097,38 @@ async function renameRequest(
       .getState()
       .syncRequestName(collection.id, requestId, name.trim());
   }
+}
+
+async function duplicateNode(
+  collection: Collection,
+  itemId: string,
+  kind: "request" | "folder",
+): Promise<void> {
+  let duplicatedId = "";
+  const ok = await useLibraryStore.getState().updateCollection(
+    collection.id,
+    (current) => {
+      const result = duplicateItem(current, itemId);
+      if (!result) {
+        return current;
+      }
+      duplicatedId = result.duplicatedId;
+      return result.collection;
+    },
+  );
+  if (!ok || !duplicatedId) {
+    return;
+  }
+  const expanded = useLibraryStore.getState().expandedIds;
+  useLibraryStore
+    .getState()
+    .setExpandedIds([...new Set([...expanded, collection.id])]);
+  if (kind === "request") {
+    useRequestStore.getState().openRequest(collection.id, duplicatedId);
+  }
+  useToastStore
+    .getState()
+    .push(kind === "request" ? "Request duplicated" : "Folder duplicated", "success");
 }
 
 async function deleteItem(

@@ -44,6 +44,7 @@
 | 08 | [08-protocols.md](08-protocols.md) | Đề xuất GraphQL, WebSocket, gRPC/proto: phân pha, model v2, IPC, UI, test |
 | 09 | [09-user-guide.md](09-user-guide.md) | Hướng dẫn cài đặt, sử dụng, shortcut, backup và troubleshooting |
 | 10 | [10-qa-checklist.md](10-qa-checklist.md) | QA checklist, performance measurements và release checklist v1.0.0 |
+| 11 | [11-openapi-import.md](11-openapi-import.md) | Mapping và giới hạn import OpenAPI 3 / Swagger 2 (JSON/YAML) |
 
 **Thứ tự đọc đề xuất:** 00 → 01 → 02 → 03 → 04 → 05 → 06 → 07. Nếu chỉ đọc một file,
 đọc [06-roadmap.md](06-roadmap.md) để nắm thứ tự làm việc.

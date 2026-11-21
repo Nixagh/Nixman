@@ -8,6 +8,7 @@
 pub mod error;
 pub mod http;
 pub mod model;
+pub mod openapi;
 pub mod postman;
 pub mod script;
 pub mod storage;

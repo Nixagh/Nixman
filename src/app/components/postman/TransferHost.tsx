@@ -29,8 +29,10 @@ function ImportDialog() {
   const chooseFile = async () => {
     const selected = await open({
       multiple: false,
-      title: "Choose Postman collection or environment",
-      filters: [{ name: "Postman JSON", extensions: ["json"] }],
+      title: "Choose a collection, environment or API spec",
+      filters: [
+        { name: "Postman / OpenAPI", extensions: ["json", "yaml", "yml"] },
+      ],
     });
     if (typeof selected === "string") {
       setPath(selected);
@@ -39,7 +41,7 @@ function ImportDialog() {
 
   return (
     <Modal
-      title="Import from Postman"
+      title="Import collection or API spec"
       onClose={close}
       widthClass="max-w-[540px]"
       footer={
@@ -66,8 +68,9 @@ function ImportDialog() {
     >
       <div className="flex flex-col gap-3 p-4">
         <p className="text-[11px] leading-5 text-[var(--text-muted)]">
-          Supports Postman Collection v2.1/v2.0 and environment files. Collection
-          v1 and globals are rejected with an explanation.
+          Supports Postman Collection v2.1/v2.0, environments, OpenAPI 3.x and
+          Swagger 2.0. Files can be JSON or YAML. Postman v1 and globals are
+          rejected with an explanation; unsupported spec features are reported.
         </p>
         <div className="flex items-center gap-2">
           <input
@@ -78,9 +81,9 @@ function ImportDialog() {
                 void runImport();
               }
             }}
-            placeholder="Choose a Postman JSON file or drop it anywhere"
+            placeholder="Choose a JSON/YAML file or drop it anywhere"
             spellCheck={false}
-            aria-label="Postman import path"
+            aria-label="Import file path"
             className="h-[32px] min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2.5 font-mono text-[10px] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)]"
           />
           <button

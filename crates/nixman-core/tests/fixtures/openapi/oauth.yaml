@@ -1,0 +1,22 @@
+openapi: 3.0.1
+info:
+  title: OAuth API
+  version: "1"
+servers:
+  - url: https://oauth.test
+security:
+  - oauth:
+      - read
+components:
+  securitySchemes:
+    oauth:
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: https://oauth.test/token
+          scopes:
+            read: Read
+paths:
+  /me:
+    get:
+      summary: Me

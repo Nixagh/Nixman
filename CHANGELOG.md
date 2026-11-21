@@ -28,6 +28,17 @@ All notable changes to Nixman are documented here. Format follows
   environments, settings and sidebar; collections tree supports arrow keys,
   type-ahead, F2 rename and Delete.
 - Resizable request/response splitter with persisted layout and keyboard resizing.
+- Right-side request inspector with inline variable editing and generated cURL copy.
+- Auto-wrapping URL bar (no horizontal scrollbar) and pasting a cURL command into
+  the URL field to populate method, URL, headers, body and auth.
+- JSON/code viewers with line numbers, search, syntax highlighting, fold/unfold and
+  line-ending-safe token clicks for request bodies and responses.
+- JSON filter paths (for example `data.items[0].name`, `data.items[*].id`).
+- Duplicate actions for requests and folders, including nested folder copies.
+- Default download folder plus save-without-prompt mode with timestamped filenames.
+- Postman **and** OpenAPI 3.x / Swagger 2.0 import (JSON/YAML) with mapping,
+  refs/body examples, auth detection and compatibility warnings.
+- Sticky body/script option bars and `pm.*` code completions in script editors.
 - Lazy-loaded request workspace, search palette, settings and secondary modals.
 - Release packaging: NSIS/MSI, DMG and AppImage/DEB/RPM metadata, checksum script
   and cross-platform release workflow.
@@ -43,10 +54,14 @@ All notable changes to Nixman are documented here. Format follows
 
 - Installers are unsigned; Windows SmartScreen and macOS Gatekeeper warnings are
   expected. Code signing/notarization is planned after v1.0.
+- OpenAPI import covers a pragmatic subset: OAuth2/OpenID, external `$ref`,
+  callbacks, webhooks and per-operation security are reported as warnings rather
+  than mapped. Generated credentials are empty placeholders.
 - `pm.request.body` mutation, `pm.cookies`, async `pm.sendRequest` and automatic
   persistence of environment variables changed by scripts are not supported.
 - Script timeout uses a loop-instruction budget plus remaining-time checks rather
   than a hard wall-clock interrupt.
-- Response-body search highlighting and tree virtualization for very large
-  collections are deferred to v1.x.
+- JSON filter is a path/wildcard subset rather than full JSONPath/JMESPath.
+- Response bodies are rendered with CodeMirror for search/folding; extremely large
+  collections and body virtualization remain deferred to v1.x.
 - WebSocket, gRPC and SSE clients are planned for separate milestones.

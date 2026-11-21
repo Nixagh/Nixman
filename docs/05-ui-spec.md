@@ -39,6 +39,8 @@
 
 - Sidebar và response pane đều resizable; kích thước response split lưu cùng layout
   preferences (`localStorage`), tabs/drafts/sidebar expanded lưu trong `ui-state.json`.
+- Inspector bên phải (thu gọn thành rail icon hoặc mở rộng 240–520px) chứa
+  Variables của request hiện tại và cURL sinh sẵn; trạng thái được lưu.
 - Request pane / response pane chia dọc, mặc định 55/45, min 160px mỗi pane; có nút collapse.
 - Window mặc định **1280×720**, tối thiểu **800×600**; layout tối ưu desktop, không thiết kế cho mobile.
 - Dùng titlebar native của OS ở v1 (không custom titlebar) để giảm rủi ro platform.
@@ -91,7 +93,7 @@
 | `ScriptEditor` | CM6 JS + snippet + lint-lite | |
 | `RequestSettingsForm` | Timeout/redirect/TLS/HTTP2 | |
 | `ResponsePane` | Status row + tabs + nội dung | |
-| `ResponseBodyView` | Pretty/Raw/Preview, search, copy, save | |
+| `ResponseBodyView` | Pretty/Raw, line numbers, search, JSON folding/filter, copy, save | |
 | `HeadersTable`, `CookiesTable` | Bảng read-only | |
 | `TestResultsList` | Summary + list theo source | |
 | `ConsoleList` | Log levels, copy/clear | |
@@ -172,8 +174,10 @@ Dùng cho: Query Params, Headers, Urlencoded, Form-data.
 ### URL bar
 
 - Method select (màu theo method, uppercase). Click mở menu; gõ chữ để chọn nhanh.
-- URL input monospace; Enter (không modifier) không gửi (tránh gửi nhầm khi nhập), chỉ
-  `Ctrl+Enter` gửi. `Ctrl+L` focus URL.
+- URL input monospace; URL dài tự wrap tối đa 3 dòng (không tạo horizontal scrollbar).
+  Enter (không modifier) không gửi (tránh gửi nhầm khi nhập), chỉ `Ctrl+Enter` gửi.
+  `Ctrl+L` focus URL. Paste một lệnh `curl ...` vào field sẽ parse method, URL, headers,
+  body và auth thành request hiện tại.
 - Variable autocomplete khi gõ `{{`; token tô nền theo scope ngay trong field (CodeMirror
   decoration nên khớp chính xác vị trí ký tự); token unresolved màu đỏ, hover hiện trạng thái.
 - Nút Send là split button:
@@ -187,7 +191,8 @@ Dùng cho: Query Params, Headers, Urlencoded, Form-data.
 - **Biến trong mọi field:** URL, Params, Headers và Body đều dùng CodeMirror template field:
   autocomplete `{{`, token decoration màu theo scope, hover/click trực tiếp trên token.
 - **Token interaction:** hover token hiện scope + giá trị (secret bị mask) + gợi ý
-  "Click to edit/create"; click mở dialog sửa nhanh hoặc tạo biến với scope chọn được.
+  "Click to edit/create"; click trong token mở dialog sửa nhanh hoặc tạo biến với scope
+  chọn được. Click ở cuối dòng/ngoài token không mở dialog để vẫn đặt được caret.
   Dynamic variable (`$uuid`, …) hiện thông tin là sinh lúc gửi. Không còn hàng chips tổng
   dưới URL bar để tránh lặp lại danh sách biến.
 - **Quick edit/create:** dialog cho phép đổi scope, key/value, secret; lưu thẳng vào
@@ -214,16 +219,23 @@ Dùng cho: Query Params, Headers, Urlencoded, Form-data.
 
 - Các tab dùng chung KeyValueTable (trừ Scripts/Settings).
 - **Body:** mode None / Raw / URL encoded / Form data / Binary / GraphQL. Raw có language
-  selector + Format JSON; form-data có text/file row, chọn file hoặc paste path; binary chọn
-  hoặc paste path; GraphQL có operationName, query và variables JSON kèm cảnh báo JSON lỗi.
+  selector + Format JSON; editor có line numbers, find panel, JSON fold gutter và
+  nút Fold/Unfold all; header mode sticky khi cuộn. Form-data có text/file row, chọn
+  file hoặc paste path; binary chọn hoặc paste path; GraphQL có operationName, query
+  và variables JSON kèm cảnh báo JSON lỗi.
 - **Auth:** dropdown Inherit / No auth / Basic / Bearer / API key; khi `inherit` hiện
   "Inherited from Folder X / Collection", nút "Edit source", và cảnh báo khi header
   `Authorization`/API key thủ công đè auth.
 - **Scripts:** hai sub-tab Pre-request / Tests (badge nếu có nội dung); snippet
-  (pm.test, env.set, JSON, console); banner nếu phát hiện API không hỗ trợ. Bật/tắt toàn bộ
-  scripts và `pm.sendRequest` trong Settings → Scripts (không có toggle riêng theo request).
+  (pm.test, env.set, JSON, console); banner nếu phát hiện API không hỗ trợ; header
+  sub-tab và snippet sticky khi cuộn. Editor JS có line numbers, syntax highlight,
+  find panel và autocomplete cho `pm.*`, `pm.response.*`, `console.*`,
+  `pm.sendRequest`. Bật/tắt toàn bộ scripts và `pm.sendRequest` trong Settings →
+  Scripts (không có toggle riêng theo request).
 - **Settings:** timeout, follow redirects/max, verify TLS (warning đỏ khi tắt), HTTP/2,
   "Use app defaults"; lưu cùng request.
+- **Downloads (Settings):** default save folder + "Save responses without asking";
+  tên file tự thêm timestamp để tránh ghi đè.
 - Mọi tab giữ trạng thái scroll/selection khi chuyển qua lại trong cùng tab request.
 
 ## 8. Response pane
@@ -234,7 +246,7 @@ body lưu exact bytes kể cả binary).
 
 | Tab | Nội dung |
 |---|---|
-| Body | Pretty/Raw/Preview; JSON syntax + fold; search (Ctrl+F); wrap; copy; save; thông báo truncated; ảnh/HTML preview có kiểm soát |
+| Body | Pretty/Raw; line numbers; search; JSON fold/collapse + Fold all/Unfold all; JSON filter path (`data.items[0].name`, wildcard `[*]`); copy/save; truncated banner; ảnh/HTML preview có kiểm soát |
 | Headers | Bảng key/value read-only + copy all; header nhạy cảm hiển thị mask? (response header không phải secret của user — hiển thị bình thường, trừ Set-Cookie mask value) |
 | Cookies | Danh sách cookie response này set (name/value/domain/path/flags); quản lý toàn bộ jar ở Settings → Data → Manage cookies |
 | Tests | Summary `2 passed / 1 failed`; nhóm theo source; lỗi mở rộng được |
@@ -265,7 +277,18 @@ Trạng thái:
 
 - Context menu → "Edit scripts…" mở modal với 2 editor (Pre-request, Tests) + mô tả thứ tự
   chạy và cảnh báo script áp dụng cho mọi request con.
+- Context menu request/folder có "Duplicate" (nhân bản sâu, ID mới, tên `<name> copy`).
 - Badge `{}` nhỏ cạnh collection/folder có script.
+
+## 10.1 Right inspector
+
+- Rail thu gọn bên phải với 2 icon **Variables** và **cURL**; click để mở panel
+  240–520px, kéo cạnh trái để resize, nút collapse để thu gọn. Trạng thái và width lưu lại.
+- **Variables:** liệt kê biến đã resolve của request hiện tại (globals/collection/folder/
+  environment), dot màu theo scope, input sửa value trực tiếp (Enter/blur lưu, Esc hủy),
+  secret có nút reveal, icon bút mở dialog đầy đủ để đổi key/scope/secret.
+- **cURL:** sinh lệnh từ request hiện tại (variables đã resolve, auth hiệu lực, body mode,
+  redirect/TLS/timeout); chỉ hiện icon copy ở header. Không persist lệnh.
 
 ## 11. Import / Export
 
@@ -273,7 +296,8 @@ Trạng thái:
 
 - Entry: nút Upload trên TopBar, nút "Import from Postman" ở empty workspace, hoặc kéo file
   JSON vào window (drop overlay toàn cửa sổ).
-- Dialog: chọn file hoặc paste path → Import. Hỗ trợ collection v2.1/v2.0 và environment.
+- Dialog: chọn file hoặc paste path → Import. Hỗ trợ Postman collection v2.1/v2.0,
+  environment, OpenAPI 3.x và Swagger 2.0 (JSON/YAML).
 - Sau import: report modal hiển thị counts, thời gian, danh sách warning (code + path + message),
   cảnh báo secret, nút Copy JSON; collection mới xuất hiện và được expand trong tree. Collection
   có script sinh warning `SCRIPTS_PRESENT`: script chỉ chạy khi user bấm Send.
@@ -349,8 +373,8 @@ Thay đổi áp dụng ngay (debounce) trừ các thao tác có confirm (đổi 
 | `Ctrl+,` | Mở Settings |
 
 Phím tắt hiển thị trong tooltip/menu; không override shortcut hệ thống nguy hiểm.
-`Ctrl+F` hiện dùng tìm kiếm native của editor đang focus; search/highlight trong
-response body được đưa sang v1.x.
+`Ctrl+F` mở find panel trong body, response body và script editor đang focus.
+JSON filter/fold không áp dụng cho response binary.
 
 ## 15. Feedback & trạng thái
 

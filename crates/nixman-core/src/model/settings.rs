@@ -20,6 +20,8 @@ pub struct AppSettings {
     pub script_timeout_ms: u32,
     pub allow_send_request_in_scripts: bool,
     pub scripts_enabled: bool,
+    pub default_save_path: String,
+    pub save_without_prompt: bool,
 }
 
 impl Default for AppSettings {
@@ -42,6 +44,8 @@ impl Default for AppSettings {
             script_timeout_ms: 5_000,
             allow_send_request_in_scripts: true,
             scripts_enabled: true,
+            default_save_path: String::new(),
+            save_without_prompt: false,
         }
     }
 }
