@@ -7,6 +7,7 @@ use std::{
 use nixman_core::{
     http::HttpEngine,
     model::{BodyKind, ResponseEnvelope},
+    storage::Library,
 };
 use tauri::Manager;
 use tokio::sync::Semaphore;
@@ -34,13 +35,16 @@ pub struct AppState {
     pub cancellations: Arc<Mutex<HashMap<String, CancellationToken>>>,
     cache: Arc<Mutex<ResponseCache>>,
     pub responses_dir: PathBuf,
+    pub library: Mutex<Library>,
 }
 
 impl AppState {
     pub fn new(app: &tauri::AppHandle) -> Result<Self, Box<dyn std::error::Error>> {
-        let responses_dir = app.path().app_data_dir()?.join("temp").join("responses");
+        let app_data_dir = app.path().app_data_dir()?;
+        let responses_dir = app_data_dir.join("temp").join("responses");
         std::fs::create_dir_all(&responses_dir)?;
         clean_response_dir(&responses_dir);
+        let library = Library::load(&app_data_dir)?;
 
         Ok(Self {
             engine: Arc::new(HttpEngine::with_defaults()?),
@@ -48,6 +52,7 @@ impl AppState {
             cancellations: Arc::new(Mutex::new(HashMap::new())),
             cache: Arc::new(Mutex::new(ResponseCache::default())),
             responses_dir,
+            library: Mutex::new(library),
         })
     }
 

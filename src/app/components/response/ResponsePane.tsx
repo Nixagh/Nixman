@@ -8,15 +8,16 @@ import {
 import { useState } from "react";
 
 import { formatBytes, formatMs, prettyBody } from "@/lib/format";
-import { useRequestStore } from "@/stores/request";
+import { useActiveTab, useRequestStore } from "@/stores/request";
 import { useToastStore } from "@/stores/toast";
 
 type Panel = "body" | "headers";
 type View = "pretty" | "raw";
 
 export function ResponsePane() {
-  const response = useRequestStore((state) => state.response);
-  const collapsed = useRequestStore((state) => state.responseCollapsed);
+  const tab = useActiveTab();
+  const response = tab?.response;
+  const collapsed = tab?.responseCollapsed ?? false;
   const toggleCollapsed = useRequestStore(
     (state) => state.toggleResponseCollapsed,
   );
@@ -24,6 +25,10 @@ export function ResponsePane() {
   const loadFullBody = useRequestStore((state) => state.loadFullBody);
   const [panel, setPanel] = useState<Panel>("body");
   const [view, setView] = useState<View>("pretty");
+
+  if (!tab || !response) {
+    return null;
+  }
 
   const envelope = response.envelope;
 

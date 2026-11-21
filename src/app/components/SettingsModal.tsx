@@ -1,0 +1,150 @@
+import { FolderOpen, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { open } from "@tauri-apps/plugin-dialog";
+import { openPath } from "@tauri-apps/plugin-opener";
+
+import { useLibraryStore } from "@/stores/library";
+import { useToastStore } from "@/stores/toast";
+
+import { Modal } from "./ui/Modal";
+
+export function SettingsModal({ onClose }: { onClose: () => void }) {
+  const root = useLibraryStore((state) => state.root);
+  const appDataDir = useLibraryStore((state) => state.appDataDir);
+  const environments = useLibraryStore((state) => state.environments);
+  const activeEnvironmentId = useLibraryStore(
+    (state) => state.activeEnvironmentId,
+  );
+  const warnings = useLibraryStore((state) => state.warnings);
+  const changeLibraryLocation = useLibraryStore(
+    (state) => state.changeLibraryLocation,
+  );
+  const [moving, setMoving] = useState(false);
+
+  const activeEnvironment =
+    environments.find((environment) => environment.id === activeEnvironmentId) ??
+    null;
+
+  const openFolder = async (path: string) => {
+    try {
+      await openPath(path);
+    } catch (error) {
+      useToastStore
+        .getState()
+        .push(error instanceof Error ? error.message : String(error), "error");
+    }
+  };
+
+  const changeLocation = async () => {
+    const selected = await open({
+      directory: true,
+      multiple: false,
+      title: "Choose library folder",
+    });
+    if (typeof selected !== "string") {
+      return;
+    }
+
+    setMoving(true);
+    const moved = await changeLibraryLocation(selected);
+    setMoving(false);
+    if (moved) {
+      useToastStore.getState().push("Library location updated", "success");
+    }
+  };
+
+  return (
+    <Modal
+      title="Settings"
+      onClose={onClose}
+      widthClass="max-w-[560px]"
+    >
+      <div className="flex flex-col gap-5 p-4">
+        <section>
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-faint)]">
+            Library
+          </h3>
+          <p className="mt-1 text-[11px] leading-5 text-[var(--text-muted)]">
+            Collections and environments are plain JSON files in this folder.
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <code className="min-w-0 flex-1 truncate rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 font-mono text-[10px] text-[var(--text-muted)]">
+              {root || "Not loaded"}
+            </code>
+            <button
+              type="button"
+              onClick={() => void openFolder(root)}
+              disabled={!root}
+              title="Open library folder"
+              className="flex h-[28px] items-center gap-1.5 rounded-md border border-[var(--border)] px-2 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
+            >
+              <FolderOpen size={12} />
+              Open
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => void changeLocation()}
+            disabled={moving}
+            className="mt-2 flex h-[28px] items-center gap-1.5 rounded-md border border-[var(--border)] px-2.5 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
+          >
+            <RefreshCw size={11} className={moving ? "animate-spin" : ""} />
+            {moving ? "Copying library…" : "Change location (copy existing data)"}
+          </button>
+        </section>
+
+        <section>
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-faint)]">
+            Application data
+          </h3>
+          <p className="mt-1 text-[11px] leading-5 text-[var(--text-muted)]">
+            Settings, drafts, responses and warnings live here (never in git).
+          </p>
+          <div className="mt-2 flex items-center gap-2">
+            <code className="min-w-0 flex-1 truncate rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2.5 py-1.5 font-mono text-[10px] text-[var(--text-muted)]">
+              {appDataDir || "Not loaded"}
+            </code>
+            <button
+              type="button"
+              onClick={() => void openFolder(appDataDir)}
+              disabled={!appDataDir}
+              title="Open data folder"
+              className="flex h-[28px] items-center gap-1.5 rounded-md border border-[var(--border)] px-2 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)] disabled:opacity-50"
+            >
+              <FolderOpen size={12} />
+              Open
+            </button>
+          </div>
+        </section>
+
+        <section>
+          <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-faint)]">
+            Active environment
+          </h3>
+          <p className="mt-1 text-[11px] text-[var(--text-muted)]">
+            {activeEnvironment?.name ?? "No environment selected"}
+          </p>
+        </section>
+
+        {warnings.length > 0 ? (
+          <section>
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--warning)]">
+              Library warnings
+            </h3>
+            <ul className="mt-1 flex list-disc flex-col gap-1 pl-4 text-[10px] text-[var(--text-muted)]">
+              {warnings.map((warning) => (
+                <li key={warning} className="break-all">
+                  {warning}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
+
+        <section className="border-t border-[var(--border)] pt-3 text-[10px] text-[var(--text-faint)]">
+          Local-only · No AI · No telemetry · Nixman 0.1.0
+        </section>
+      </div>
+    </Modal>
+  );
+}

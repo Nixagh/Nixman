@@ -1,6 +1,62 @@
-import { FolderOpen, Plus, SlidersHorizontal } from "lucide-react";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import {
+  ChevronDown,
+  ChevronRight,
+  FilePlus2,
+  Folder,
+  FolderOpen,
+  FolderPlus,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+} from "lucide-react";
+import type { ReactNode } from "react";
+
+import {
+  addItem,
+  collectRequestIds,
+  collectionRequestIds,
+  countRequests,
+  findItem,
+  newFolderItem,
+  newRequestItem,
+  removeItem,
+  renameItem,
+} from "@/lib/collection";
+import type {
+  Collection_Serialize as Collection,
+  Item_Serialize as Item,
+} from "@/lib/ipc/bindings";
+import { methodColor } from "@/lib/method";
+import { useDialogStore } from "@/stores/dialog";
+import { useLibraryStore } from "@/stores/library";
+import { useRequestStore } from "@/stores/request";
 
 export function Sidebar() {
+  const collections = useLibraryStore((state) => state.collections);
+  const expandedIds = useLibraryStore((state) => state.expandedIds);
+  const filter = useLibraryStore((state) => state.filter);
+  const ready = useLibraryStore((state) => state.ready);
+  const root = useLibraryStore((state) => state.root);
+  const setFilter = useLibraryStore((state) => state.setFilter);
+  const toggleExpanded = useLibraryStore((state) => state.toggleExpanded);
+
+  const query = filter.trim().toLowerCase();
+
+  const createCollection = async () => {
+    const name = await useDialogStore.getState().prompt({
+      title: "New collection",
+      label: "Collection name",
+      initialValue: "My API",
+      confirmLabel: "Create",
+    });
+    if (name?.trim()) {
+      await useLibraryStore.getState().createCollection(name.trim());
+    }
+  };
+
   return (
     <aside className="flex w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] transition-colors duration-200 xl:w-[280px]">
       <div className="flex h-[38px] items-center border-b border-[var(--border)] px-2">
@@ -20,36 +76,565 @@ export function Sidebar() {
       <div className="flex items-center gap-1.5 border-b border-[var(--border)] px-2 py-1.5">
         <button
           type="button"
-          disabled
-          title="Collections arrive in M2"
-          className="flex h-[26px] cursor-not-allowed items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[11px] text-[var(--text-muted)]"
+          onClick={() => void createCollection()}
+          title="New collection"
+          className="flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[11px] text-[var(--text-muted)] hover:text-[var(--text)]"
         >
           <Plus size={13} />
           New
         </button>
-        <button
-          type="button"
-          disabled
-          aria-label="Filter collections"
-          title="Filter arrives in M2"
-          className="flex h-[26px] w-[26px] cursor-not-allowed items-center justify-center rounded-md border border-transparent text-[var(--text-faint)]"
-        >
-          <SlidersHorizontal size={13} />
-        </button>
+        <div className="flex h-[26px] min-w-0 flex-1 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[var(--text-faint)] focus-within:border-[var(--accent)]">
+          <Search size={12} />
+          <input
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            placeholder="Filter…"
+            aria-label="Filter collections"
+            className="min-w-0 flex-1 border-0 bg-transparent text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
+          />
+        </div>
       </div>
 
-      <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center">
-        <FolderOpen size={22} className="text-[var(--text-faint)]" />
-        <p className="text-[12px] font-medium text-[var(--text-muted)]">No collections yet</p>
-        <p className="text-[11px] leading-4 text-[var(--text-faint)]">
-          Create a collection or import a Postman file. Collections are plain JSON files you can
-          commit.
-        </p>
+      <div className="min-h-0 flex-1 overflow-auto px-1 py-1">
+        {!ready ? (
+          <div className="flex flex-col gap-2 p-3">
+            <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--surface-2)]" />
+            <div className="h-3 w-2/3 animate-pulse rounded bg-[var(--surface-2)]" />
+            <div className="h-3 w-4/5 animate-pulse rounded bg-[var(--surface-2)]" />
+          </div>
+        ) : collections.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
+            <FolderOpen size={22} className="text-[var(--text-faint)]" />
+            <p className="text-[12px] font-medium text-[var(--text-muted)]">
+              No collections yet
+            </p>
+            <p className="text-[11px] leading-4 text-[var(--text-faint)]">
+              Collections are plain JSON files you can commit. Create one to get
+              started.
+            </p>
+            <button
+              type="button"
+              onClick={() => void createCollection()}
+              className="mt-1 flex h-[26px] items-center gap-1 rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-2.5 text-[11px] text-[var(--text)] hover:bg-[var(--accent)]/15"
+            >
+              <Plus size={12} />
+              New collection
+            </button>
+          </div>
+        ) : (
+          collections.map((collection) => (
+            <CollectionNode
+              key={collection.id}
+              collection={collection}
+              expanded={query !== "" || expandedIds.includes(collection.id)}
+              forceExpanded={query !== ""}
+              expandedIds={expandedIds}
+              query={query}
+              onToggle={() => toggleExpanded(collection.id)}
+            />
+          ))
+        )}
       </div>
 
-      <div className="border-t border-[var(--border)] px-3 py-2 text-[10px] text-[var(--text-faint)]">
-        Local library · arrives in M2
+      <div className="truncate border-t border-[var(--border)] px-3 py-2 text-[10px] text-[var(--text-faint)]" title={root}>
+        Local library
       </div>
     </aside>
   );
+}
+
+type CollectionNodeProps = {
+  collection: Collection;
+  expanded: boolean;
+  forceExpanded: boolean;
+  expandedIds: string[];
+  query: string;
+  onToggle: () => void;
+};
+
+function CollectionNode({
+  collection,
+  expanded,
+  forceExpanded,
+  expandedIds,
+  query,
+  onToggle,
+}: CollectionNodeProps) {
+  const items = filterItems(collection.items, query);
+  const nameMatches = matchesText(collection.name, query);
+
+  if (query && !nameMatches && items.length === 0) {
+    return null;
+  }
+
+  const visibleItems = nameMatches && query ? collection.items : items;
+  const total = countRequests(collection);
+
+  return (
+    <div>
+      <div
+        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] text-[var(--text)] hover:bg-[var(--surface-2)]"
+        onClick={onToggle}
+      >
+        <button
+          type="button"
+          aria-label={expanded ? "Collapse collection" : "Expand collection"}
+          className="flex h-5 w-5 items-center justify-center text-[var(--text-faint)]"
+        >
+          {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        </button>
+        {expanded ? (
+          <FolderOpen size={14} className="text-[var(--text-muted)]" />
+        ) : (
+          <Folder size={14} className="text-[var(--text-muted)]" />
+        )}
+        <span className="min-w-0 flex-1 truncate font-medium">{collection.name}</span>
+        <span className="text-[9px] text-[var(--text-faint)]">{total}</span>
+        <CollectionMenu collection={collection} />
+      </div>
+
+      {expanded ? (
+        <div className="ml-3 border-l border-[var(--border)] pl-1">
+          {visibleItems.map((item) => (
+            <TreeItem
+              key={item.id}
+              collectionId={collection.id}
+              collection={collection}
+              item={item}
+              depth={1}
+              expandedIds={expandedIds}
+              forceExpanded={forceExpanded}
+              query={query}
+            />
+          ))}
+          {visibleItems.length === 0 ? (
+            <p className="px-3 py-2 text-[10px] text-[var(--text-faint)]">
+              Empty collection
+            </p>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+type TreeItemProps = {
+  collectionId: string;
+  collection: Collection;
+  item: Item;
+  depth: number;
+  expandedIds: string[];
+  forceExpanded: boolean;
+  query: string;
+};
+
+function TreeItem({
+  collectionId,
+  collection,
+  item,
+  depth,
+  expandedIds,
+  forceExpanded,
+  query,
+}: TreeItemProps) {
+  if (item.type === "request") {
+    return (
+      <div
+        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] hover:bg-[var(--surface-2)]"
+        style={{ paddingLeft: depth * 10 }}
+        onClick={() =>
+          useRequestStore.getState().openRequest(collectionId, item.id)
+        }
+      >
+        <span
+          className="w-[30px] shrink-0 font-mono text-[9px] font-bold"
+          style={{ color: methodColor(item.method) }}
+        >
+          {item.method}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[var(--text)]">{item.name}</span>
+        <RequestMenu collection={collection} requestId={item.id} name={item.name} />
+      </div>
+    );
+  }
+
+  const expanded = forceExpanded || expandedIds.includes(item.id);
+  const visibleChildren = query
+    ? filterItems(item.items, query)
+    : item.items;
+
+  return (
+    <div>
+      <div
+        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] text-[var(--text)] hover:bg-[var(--surface-2)]"
+        style={{ paddingLeft: depth * 10 }}
+        onClick={() => useLibraryStore.getState().toggleExpanded(item.id)}
+      >
+        <span className="flex h-5 w-5 items-center justify-center text-[var(--text-faint)]">
+          {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+        </span>
+        {expanded ? (
+          <FolderOpen size={14} className="text-[var(--text-muted)]" />
+        ) : (
+          <Folder size={14} className="text-[var(--text-muted)]" />
+        )}
+        <span className="min-w-0 flex-1 truncate">{item.name}</span>
+        <FolderMenu collection={collection} folderId={item.id} name={item.name} />
+      </div>
+
+      {expanded ? (
+        <div className="ml-3 border-l border-[var(--border)] pl-1">
+          {visibleChildren.map((child) => (
+            <TreeItem
+              key={child.id}
+              collectionId={collectionId}
+              collection={collection}
+              item={child}
+              depth={depth + 1}
+              expandedIds={expandedIds}
+              forceExpanded={forceExpanded}
+              query={query}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function CollectionMenu({ collection }: { collection: Collection }) {
+  return (
+    <NodeMenu
+      label={`Actions for ${collection.name}`}
+      actions={[
+        {
+          label: "New request",
+          icon: <FilePlus2 size={12} />,
+          onSelect: () => void createRequest(collection, null),
+        },
+        {
+          label: "New folder",
+          icon: <FolderPlus size={12} />,
+          onSelect: () => void createFolder(collection, null),
+        },
+        {
+          label: "Rename",
+          icon: <Pencil size={12} />,
+          onSelect: () => void renameCollection(collection),
+        },
+        {
+          label: "Delete",
+          icon: <Trash2 size={12} />,
+          danger: true,
+          onSelect: () => void deleteCollection(collection),
+        },
+      ]}
+    />
+  );
+}
+
+function FolderMenu({
+  collection,
+  folderId,
+  name,
+}: {
+  collection: Collection;
+  folderId: string;
+  name: string;
+}) {
+  return (
+    <NodeMenu
+      label={`Actions for folder ${name}`}
+      actions={[
+        {
+          label: "New request",
+          icon: <FilePlus2 size={12} />,
+          onSelect: () => void createRequest(collection, folderId),
+        },
+        {
+          label: "New folder",
+          icon: <FolderPlus size={12} />,
+          onSelect: () => void createFolder(collection, folderId),
+        },
+        {
+          label: "Rename",
+          icon: <Pencil size={12} />,
+          onSelect: () => void renameFolder(collection, folderId, name),
+        },
+        {
+          label: "Delete",
+          icon: <Trash2 size={12} />,
+          danger: true,
+          onSelect: () => void deleteItem(collection, folderId, name),
+        },
+      ]}
+    />
+  );
+}
+
+function RequestMenu({
+  collection,
+  requestId,
+  name,
+}: {
+  collection: Collection;
+  requestId: string;
+  name: string;
+}) {
+  return (
+    <NodeMenu
+      label={`Actions for request ${name}`}
+      actions={[
+        {
+          label: "Open",
+          onSelect: () =>
+            useRequestStore.getState().openRequest(collection.id, requestId),
+        },
+        {
+          label: "Rename",
+          icon: <Pencil size={12} />,
+          onSelect: () => void renameRequest(collection, requestId, name),
+        },
+        {
+          label: "Delete",
+          icon: <Trash2 size={12} />,
+          danger: true,
+          onSelect: () => void deleteItem(collection, requestId, name),
+        },
+      ]}
+    />
+  );
+}
+
+type MenuAction = {
+  label: string;
+  icon?: ReactNode;
+  danger?: boolean;
+  onSelect: () => void;
+};
+
+function NodeMenu({ label, actions }: { label: string; actions: MenuAction[] }) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          aria-label={label}
+          onClick={(event) => event.stopPropagation()}
+          className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-faint)] opacity-0 hover:bg-[var(--surface)] hover:text-[var(--text)] group-hover:opacity-100 data-[state=open]:opacity-100"
+        >
+          <MoreHorizontal size={13} />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="start"
+          sideOffset={4}
+          onClick={(event) => event.stopPropagation()}
+          className="z-50 min-w-[160px] rounded-md border border-[var(--border-strong)] bg-[var(--surface-2)] p-1 shadow-[0_12px_32px_rgba(0,0,0,0.35)]"
+        >
+          {actions.map((action) => (
+            <DropdownMenu.Item
+              key={action.label}
+              onSelect={action.onSelect}
+              className={`flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[11px] outline-none data-[highlighted]:bg-[var(--surface)] ${
+                action.danger ? "text-[var(--danger)]" : "text-[var(--text)]"
+              }`}
+            >
+              {action.icon}
+              <span className="flex-1">{action.label}</span>
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
+async function createFolder(
+  collection: Collection,
+  parentId: string | null,
+): Promise<void> {
+  const name = await useDialogStore.getState().prompt({
+    title: "New folder",
+    label: "Folder name",
+    initialValue: "New folder",
+    confirmLabel: "Create",
+  });
+  if (!name?.trim()) {
+    return;
+  }
+
+  const folder = newFolderItem(name.trim());
+  const ok = await useLibraryStore
+    .getState()
+    .updateCollection(collection.id, (current) =>
+      addItem(current, parentId, folder),
+    );
+  if (ok) {
+    const expanded = useLibraryStore.getState().expandedIds;
+    useLibraryStore.getState().setExpandedIds([
+      ...new Set(
+        [collection.id, folder.id, parentId].filter(
+          (value): value is string => Boolean(value),
+        ),
+      ),
+      ...expanded,
+    ]);
+  }
+}
+
+async function createRequest(
+  collection: Collection,
+  parentId: string | null,
+): Promise<void> {
+  const request = newRequestItem("New Request", "GET", "");
+  const ok = await useLibraryStore
+    .getState()
+    .updateCollection(collection.id, (current) =>
+      addItem(current, parentId, request),
+    );
+  if (ok) {
+    const expanded = useLibraryStore.getState().expandedIds;
+    useLibraryStore.getState().setExpandedIds([
+      ...new Set(
+        [collection.id, parentId].filter(
+          (value): value is string => Boolean(value),
+        ),
+      ),
+      ...expanded,
+    ]);
+    useRequestStore.getState().openRequest(collection.id, request.id);
+  }
+}
+
+async function renameCollection(collection: Collection): Promise<void> {
+  const name = await useDialogStore.getState().prompt({
+    title: "Rename collection",
+    label: "Collection name",
+    initialValue: collection.name,
+    confirmLabel: "Rename",
+  });
+  if (!name?.trim()) {
+    return;
+  }
+  await useLibraryStore.getState().updateCollection(collection.id, (current) => ({
+    ...current,
+    name: name.trim(),
+  }));
+}
+
+async function renameFolder(
+  collection: Collection,
+  folderId: string,
+  currentName: string,
+): Promise<void> {
+  const name = await useDialogStore.getState().prompt({
+    title: "Rename folder",
+    label: "Folder name",
+    initialValue: currentName,
+    confirmLabel: "Rename",
+  });
+  if (!name?.trim()) {
+    return;
+  }
+  await useLibraryStore
+    .getState()
+    .updateCollection(collection.id, (current) =>
+      renameItem(current, folderId, name.trim()),
+    );
+}
+
+async function renameRequest(
+  collection: Collection,
+  requestId: string,
+  currentName: string,
+): Promise<void> {
+  const name = await useDialogStore.getState().prompt({
+    title: "Rename request",
+    label: "Request name",
+    initialValue: currentName,
+    confirmLabel: "Rename",
+  });
+  if (!name?.trim()) {
+    return;
+  }
+  await useLibraryStore
+    .getState()
+    .updateCollection(collection.id, (current) =>
+      renameItem(current, requestId, name.trim()),
+    );
+}
+
+async function deleteItem(
+  collection: Collection,
+  itemId: string,
+  name: string,
+): Promise<void> {
+  const item = findItem(collection, itemId);
+  if (!item) {
+    return;
+  }
+
+  const isFolder = item.type === "folder";
+  const ids = collectRequestIds(item);
+  const confirmed = await useDialogStore.getState().confirm({
+    title: isFolder ? "Delete folder?" : "Delete request?",
+    message: isFolder
+      ? `"${name}" and ${ids.length} request(s) will be deleted. This cannot be undone.`
+      : `"${name}" will be deleted from the collection. This cannot be undone.`,
+    confirmLabel: "Delete",
+  });
+  if (!confirmed) {
+    return;
+  }
+
+  const ok = await useLibraryStore
+    .getState()
+    .updateCollection(collection.id, (current) => removeItem(current, itemId));
+  if (ok) {
+    useRequestStore.getState().closeTabsForRequests(ids);
+  }
+}
+
+async function deleteCollection(collection: Collection): Promise<void> {
+  const ids = collectionRequestIds(collection);
+  const confirmed = await useDialogStore.getState().confirm({
+    title: "Delete collection?",
+    message: `"${collection.name}" with ${ids.length} request(s) will be deleted. This cannot be undone.`,
+    confirmLabel: "Delete collection",
+  });
+  if (!confirmed) {
+    return;
+  }
+  const ok = await useLibraryStore.getState().deleteCollection(collection.id);
+  if (ok) {
+    useRequestStore.getState().closeTabsForRequests(ids);
+  }
+}
+
+function matchesText(value: string, query: string): boolean {
+  return query === "" || value.toLowerCase().includes(query);
+}
+
+function filterItems(items: Item[], query: string): Item[] {
+  if (!query) {
+    return items;
+  }
+
+  return items.flatMap((item): Item[] => {
+    if (item.type === "request") {
+      return matchesText(item.name, query) ||
+        matchesText(item.url.raw, query) ||
+        matchesText(item.method, query)
+        ? [item]
+        : [];
+    }
+
+    const children = filterItems(item.items, query);
+    if (matchesText(item.name, query)) {
+      return [item];
+    }
+    return children.length > 0 ? [{ ...item, items: children }] : [];
+  });
 }

@@ -3,7 +3,7 @@ use std::sync::Arc;
 use nixman_core::{
     error::CoreError,
     http::{self, HttpEvent},
-    model::{BodyKind, BodyTextResponse, RequestSpec, ResponseEnvelope},
+    model::{BodyKind, BodyTextResponse, HeaderEntry, RequestSpec, ResponseEnvelope},
 };
 use tauri::{State, ipc::Channel};
 use tokio::io::AsyncReadExt;
@@ -29,9 +29,14 @@ pub async fn send_request(
     state: State<'_, AppState>,
     request_id: String,
     spec: RequestSpec,
+    variables: Vec<HeaderEntry>,
     on_event: Channel<HttpEvent>,
 ) -> Result<ResponseEnvelope, IpcError> {
     http::validate_request_id(&request_id)?;
+    let (spec, missing) = nixman_core::vars::resolve_spec(spec, &variables);
+    if !missing.is_empty() {
+        tracing::debug!(?missing, "request contains unresolved variables");
+    }
 
     let cancel = CancellationToken::new();
     state

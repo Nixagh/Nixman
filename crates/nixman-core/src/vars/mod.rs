@@ -1,3 +1,218 @@
-//! Variable resolution: scopes, `{{var}}` substitution and dynamic variables.
-//!
-//! Implemented in M2 per `docs/02-data-model.md` §4.
+//! Variable resolution: `{{var}}` substitution, dynamic variables and scopes.
+
+use std::{
+    collections::{HashMap, HashSet},
+    time::{SystemTime, UNIX_EPOCH},
+};
+
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use uuid::Uuid;
+
+use crate::model::{HeaderEntry, RequestBody, RequestSpec};
+
+/// Resolve a template using the supplied variables and dynamic `{{$...}}` values.
+///
+/// Unknown tokens are left untouched and returned once in the missing list.
+pub fn resolve_template(
+    template: &str,
+    variables: &HashMap<String, String>,
+) -> (String, Vec<String>) {
+    let mut output = String::with_capacity(template.len());
+    let mut missing = Vec::new();
+    let mut seen_missing = HashSet::new();
+    let mut cursor = 0usize;
+
+    while let Some(start) = template[cursor..].find("{{") {
+        let start = cursor + start;
+        output.push_str(&template[cursor..start]);
+
+        let Some(end) = template[start + 2..].find("}}") else {
+            output.push_str(&template[start..]);
+            return (output, missing);
+        };
+        let end = start + 2 + end;
+        let token = template[start + 2..end].trim();
+
+        if token.is_empty() {
+            output.push_str(&template[start..end + 2]);
+            cursor = end + 2;
+            continue;
+        }
+
+        if let Some(value) = dynamic_value(token) {
+            output.push_str(&value);
+        } else if let Some(value) = variables.get(token) {
+            output.push_str(value);
+        } else {
+            output.push_str(&template[start..end + 2]);
+            if seen_missing.insert(token.to_owned()) {
+                missing.push(token.to_owned());
+            }
+        }
+
+        cursor = end + 2;
+    }
+
+    output.push_str(&template[cursor..]);
+    (output, missing)
+}
+
+/// Resolve every templated field of a request; returns the missing variable names.
+pub fn resolve_spec(
+    mut spec: RequestSpec,
+    variables: &[HeaderEntry],
+) -> (RequestSpec, Vec<String>) {
+    let values: HashMap<String, String> = variables
+        .iter()
+        .filter(|entry| entry.enabled && !entry.key.trim().is_empty())
+        .map(|entry| (entry.key.trim().to_owned(), entry.value.clone()))
+        .collect();
+
+    let mut missing = Vec::new();
+    let mut record = |tokens: Vec<String>| {
+        for token in tokens {
+            if !missing.contains(&token) {
+                missing.push(token);
+            }
+        }
+    };
+
+    let (url, tokens) = resolve_template(&spec.url, &values);
+    spec.url = url;
+    record(tokens);
+
+    for header in spec.headers.iter_mut().filter(|header| header.enabled) {
+        let (key, tokens) = resolve_template(&header.key, &values);
+        header.key = key;
+        record(tokens);
+        let (value, tokens) = resolve_template(&header.value, &values);
+        header.value = value;
+        record(tokens);
+    }
+
+    if let RequestBody::Raw { content } = &mut spec.body {
+        let (resolved, tokens) = resolve_template(content, &values);
+        *content = resolved;
+        record(tokens);
+    }
+
+    (spec, missing)
+}
+
+fn dynamic_value(token: &str) -> Option<String> {
+    match token {
+        "$uuid" | "$guid" => Some(Uuid::new_v4().to_string()),
+        "$timestamp" => SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .map(|duration| duration.as_secs().to_string()),
+        "$isoTimestamp" => Some(
+            OffsetDateTime::now_utc()
+                .format(&Rfc3339)
+                .unwrap_or_else(|_| OffsetDateTime::now_utc().to_string()),
+        ),
+        "$randomInt" => Some((Uuid::new_v4().as_u128() % 1_000).to_string()),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::{HeaderEntry, RequestBody, RequestSpec};
+
+    fn vars(pairs: &[(&str, &str)]) -> Vec<HeaderEntry> {
+        pairs
+            .iter()
+            .map(|(key, value)| HeaderEntry {
+                key: (*key).to_owned(),
+                value: (*value).to_owned(),
+                enabled: true,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn substitutes_values_and_reports_missing_tokens() {
+        let values = HashMap::from([
+            ("baseUrl".to_owned(), "https://api.test".to_owned()),
+            ("token".to_owned(), "abc".to_owned()),
+        ]);
+
+        let (resolved, missing) =
+            resolve_template("{{baseUrl}}/users/{{id}}?t={{token}}&again={{id}}", &values);
+
+        assert_eq!(resolved, "https://api.test/users/{{id}}?t=abc&again={{id}}");
+        assert_eq!(missing, vec!["id".to_owned()]);
+    }
+
+    #[test]
+    fn resolves_dynamic_variables() {
+        let values = HashMap::new();
+        let (resolved, missing) = resolve_template(
+            "{{$uuid}}|{{$timestamp}}|{{$isoTimestamp}}|{{$randomInt}}",
+            &values,
+        );
+        assert!(missing.is_empty());
+
+        let parts: Vec<&str> = resolved.split('|').collect();
+        assert!(Uuid::parse_str(parts[0]).is_ok());
+        assert!(parts[1].parse::<u64>().is_ok());
+        assert!(parts[2].contains('T'));
+        assert!(parts[3].parse::<u32>().is_ok());
+    }
+
+    #[test]
+    fn resolves_url_headers_and_body() {
+        let spec = RequestSpec {
+            method: "POST".to_owned(),
+            url: "{{baseUrl}}/users".to_owned(),
+            headers: vec![HeaderEntry {
+                key: "Authorization".to_owned(),
+                value: "Bearer {{token}}".to_owned(),
+                enabled: true,
+            }],
+            body: RequestBody::Raw {
+                content: r#"{"tenant":"{{tenant}}"}"#.to_owned(),
+            },
+            timeout_ms: 30_000,
+        };
+
+        let (resolved, missing) = resolve_spec(
+            spec,
+            &vars(&[
+                ("baseUrl", "https://api.test"),
+                ("token", "abc"),
+                ("tenant", "acme"),
+            ]),
+        );
+
+        assert!(missing.is_empty());
+        assert_eq!(resolved.url, "https://api.test/users");
+        assert_eq!(resolved.headers[0].value, "Bearer abc");
+        assert_eq!(
+            resolved.body,
+            RequestBody::Raw {
+                content: r#"{"tenant":"acme"}"#.to_owned()
+            }
+        );
+    }
+
+    #[test]
+    fn disabled_variables_are_ignored() {
+        let mut entries = vars(&[("token", "abc")]);
+        entries[0].enabled = false;
+        let (resolved, missing) = resolve_spec(
+            RequestSpec {
+                method: "GET".to_owned(),
+                url: "https://x/{{token}}".to_owned(),
+                headers: Vec::new(),
+                body: RequestBody::None,
+                timeout_ms: 30_000,
+            },
+            &entries,
+        );
+        assert_eq!(resolved.url, "https://x/{{token}}");
+        assert_eq!(missing, vec!["token".to_owned()]);
+    }
+}

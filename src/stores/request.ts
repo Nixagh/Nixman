@@ -1,5 +1,21 @@
 import { create } from "zustand";
 
+import {
+  addItem,
+  collectionRequestIds,
+  draftFromRequest,
+  findCollection,
+  findRequest,
+  requestFromDraft,
+  updateRequestItem,
+} from "@/lib/collection";
+import type {
+  HeaderEntry_Deserialize,
+  HttpEvent,
+  IpcError,
+  RequestSpec_Deserialize,
+  ResponseEnvelope_Serialize,
+} from "@/lib/ipc/bindings";
 import { isTauriRuntime } from "@/lib/ipc/commands";
 import {
   cancelHttpRequest,
@@ -7,29 +23,21 @@ import {
   getResponseBodyText,
   sendHttpRequest,
 } from "@/lib/ipc/http";
-import type {
-  HttpEvent,
-  IpcError,
-  RequestSpec_Deserialize,
-  ResponseEnvelope_Serialize,
-} from "@/lib/ipc/bindings";
 import { newId } from "@/lib/id";
+import type {
+  BodyMode,
+  Draft,
+  PersistedUiState,
+  RequestTab,
+} from "@/lib/requestTypes";
 import { createRow, ensureTrailingRow, type KeyValueRow } from "@/lib/rows";
 import { buildUrlWithParams, normalizeUrl, parseQueryParams } from "@/lib/url";
+import { mergeVariables, toHeaderEntries } from "@/lib/variables";
 
+import { useLibraryStore } from "./library";
 import { useToastStore } from "./toast";
 
-export type RequestTab = "params" | "headers" | "body";
-export type BodyMode = "none" | "raw";
-
-export type Draft = {
-  method: string;
-  url: string;
-  params: KeyValueRow[];
-  headers: KeyValueRow[];
-  bodyMode: BodyMode;
-  bodyText: string;
-};
+export type { BodyMode, Draft, RequestTab } from "@/lib/requestTypes";
 
 export type ResponsePhase = "idle" | "loading" | "success" | "error";
 
@@ -48,34 +56,54 @@ export type ResponseState = {
   loadingFullBody: boolean;
 };
 
-type RequestState = {
-  isOpen: boolean;
-  activeTab: RequestTab;
-  responseCollapsed: boolean;
+export type RequestTabState = {
+  id: string;
+  collectionId: string | null;
+  requestId: string | null;
+  name: string;
+  dirty: boolean;
+  activeEditorTab: RequestTab;
   draft: Draft;
   response: ResponseState;
   activeRequestId: string | null;
-  newRequest: () => void;
-  close: () => void;
+  responseCollapsed: boolean;
+};
+
+type RequestState = {
+  tabs: RequestTabState[];
+  activeTabId: string | null;
+  newTab: () => void;
+  openRequest: (collectionId: string, requestId: string) => void;
+  closeTab: (id: string) => void;
+  closeTabsForRequests: (requestIds: string[]) => void;
+  activateTab: (id: string) => void;
+  setActiveEditorTab: (tab: RequestTab) => void;
   setMethod: (method: string) => void;
   setUrl: (url: string) => void;
   setParams: (rows: KeyValueRow[]) => void;
   setHeaders: (rows: KeyValueRow[]) => void;
   setBodyMode: (mode: BodyMode) => void;
   setBodyText: (text: string) => void;
-  setActiveTab: (tab: RequestTab) => void;
   toggleResponseCollapsed: () => void;
   send: () => Promise<void>;
   cancel: () => void;
   loadFullBody: () => Promise<void>;
+  saveActive: () => Promise<boolean>;
+  saveNewActive: (input: {
+    collectionId: string;
+    folderId: string | null;
+    name: string;
+  }) => Promise<boolean>;
+  restore: (ui: PersistedUiState | null) => void;
 };
 
-let elapsedTimer: ReturnType<typeof setInterval> | null = null;
+const timers = new Map<string, ReturnType<typeof setInterval>>();
 
-function stopElapsedTimer(): void {
-  if (elapsedTimer !== null) {
-    window.clearInterval(elapsedTimer);
-    elapsedTimer = null;
+function stopTimer(tabId: string): void {
+  const timer = timers.get(tabId);
+  if (timer !== undefined) {
+    window.clearInterval(timer);
+    timers.delete(tabId);
   }
 }
 
@@ -107,13 +135,54 @@ function idleResponse(): ResponseState {
   };
 }
 
+function makeTab(input: {
+  collectionId: string | null;
+  requestId: string | null;
+  name: string;
+  draft: Draft;
+  dirty: boolean;
+  activeEditorTab?: RequestTab;
+}): RequestTabState {
+  return {
+    id: newId(),
+    collectionId: input.collectionId,
+    requestId: input.requestId,
+    name: input.name,
+    dirty: input.dirty,
+    activeEditorTab: input.activeEditorTab ?? "params",
+    draft: input.draft,
+    response: idleResponse(),
+    activeRequestId: null,
+    responseCollapsed: false,
+  };
+}
+
+function activeTab(state: RequestState): RequestTabState | null {
+  return state.tabs.find((tab) => tab.id === state.activeTabId) ?? null;
+}
+
+function updateTab(
+  tabs: RequestTabState[],
+  tabId: string,
+  updater: (tab: RequestTabState) => RequestTabState,
+): RequestTabState[] {
+  return tabs.map((tab) => (tab.id === tabId ? updater(tab) : tab));
+}
+
+function nextActiveId(tabs: RequestTabState[], closedId: string): string | null {
+  const index = tabs.findIndex((tab) => tab.id === closedId);
+  const remaining = tabs.filter((tab) => tab.id !== closedId);
+  if (remaining.length === 0) {
+    return null;
+  }
+  const next = remaining[Math.min(index, remaining.length - 1)];
+  return next?.id ?? null;
+}
+
 function normalizeIpcError(error: unknown): IpcError {
   if (error && typeof error === "object") {
     const candidate = error as Record<string, unknown>;
-    if (
-      typeof candidate.code === "string" &&
-      typeof candidate.message === "string"
-    ) {
+    if (typeof candidate.code === "string" && typeof candidate.message === "string") {
       return {
         code: candidate.code,
         message: candidate.message,
@@ -121,7 +190,6 @@ function normalizeIpcError(error: unknown): IpcError {
       };
     }
   }
-
   return {
     code: "IPC",
     message: error instanceof Error ? error.message : String(error),
@@ -129,94 +197,174 @@ function normalizeIpcError(error: unknown): IpcError {
   };
 }
 
-function cancelActiveRequest(requestId: string | null): void {
-  if (!requestId) {
-    return;
-  }
-  void cancelHttpRequest(requestId).catch(() => undefined);
+function variablesForTab(tab: RequestTabState): HeaderEntry_Deserialize[] {
+  const library = useLibraryStore.getState();
+  const collection = findCollection(library.collections, tab.collectionId);
+  const environment =
+    library.environments.find(
+      (value) => value.id === library.activeEnvironmentId,
+    ) ?? null;
+
+  return toHeaderEntries(
+    mergeVariables({
+      globals: library.globals,
+      collection: collection?.variables ?? [],
+      environment: environment?.values ?? [],
+    }),
+  );
 }
 
 export const useRequestStore = create<RequestState>((set, get) => ({
-  isOpen: false,
-  activeTab: "params",
-  responseCollapsed: false,
-  draft: defaultDraft(),
-  response: idleResponse(),
-  activeRequestId: null,
+  tabs: [],
+  activeTabId: null,
 
-  newRequest: () => {
-    stopElapsedTimer();
-    cancelActiveRequest(get().activeRequestId);
+  newTab: () =>
+    set((state) => {
+      const tab = makeTab({
+        collectionId: null,
+        requestId: null,
+        name: "Untitled request",
+        draft: defaultDraft(),
+        dirty: false,
+      });
+      return { tabs: [...state.tabs, tab], activeTabId: tab.id };
+    }),
+
+  openRequest: (collectionId, requestId) =>
+    set((state) => {
+      const existing = state.tabs.find(
+        (tab) =>
+          tab.collectionId === collectionId && tab.requestId === requestId,
+      );
+      if (existing) {
+        return { activeTabId: existing.id };
+      }
+
+      const collection = findCollection(
+        useLibraryStore.getState().collections,
+        collectionId,
+      );
+      const request = collection ? findRequest(collection, requestId) : null;
+      if (!request) {
+        return {};
+      }
+
+      const tab = makeTab({
+        collectionId,
+        requestId,
+        name: request.name,
+        draft: draftFromRequest(request),
+        dirty: false,
+      });
+      return { tabs: [...state.tabs, tab], activeTabId: tab.id };
+    }),
+
+  closeTab: (id) =>
+    set((state) => {
+      const closing = state.tabs.find((tab) => tab.id === id);
+      if (!closing) {
+        return {};
+      }
+      if (closing.activeRequestId) {
+        void cancelHttpRequest(closing.activeRequestId).catch(() => undefined);
+      }
+      stopTimer(id);
+      return {
+        tabs: state.tabs.filter((tab) => tab.id !== id),
+        activeTabId:
+          state.activeTabId === id
+            ? nextActiveId(state.tabs, id)
+            : state.activeTabId,
+      };
+    }),
+
+  closeTabsForRequests: (requestIds) =>
+    set((state) => {
+      const ids = new Set(requestIds);
+      const closing = state.tabs.filter(
+        (tab) => tab.requestId !== null && ids.has(tab.requestId),
+      );
+      for (const tab of closing) {
+        if (tab.activeRequestId) {
+          void cancelHttpRequest(tab.activeRequestId).catch(() => undefined);
+        }
+        stopTimer(tab.id);
+      }
+      const tabs = state.tabs.filter(
+        (tab) => tab.requestId === null || !ids.has(tab.requestId),
+      );
+      return {
+        tabs,
+        activeTabId: tabs.some((tab) => tab.id === state.activeTabId)
+          ? state.activeTabId
+          : tabs[0]?.id ?? null,
+      };
+    }),
+
+  activateTab: (id) => set({ activeTabId: id }),
+
+  setActiveEditorTab: (editorTab) => {
+    const state = get();
+    const current = activeTab(state);
+    if (!current) {
+      return;
+    }
     set({
-      isOpen: true,
-      activeTab: "params",
-      responseCollapsed: false,
-      draft: defaultDraft(),
-      response: idleResponse(),
-      activeRequestId: null,
+      tabs: updateTab(state.tabs, current.id, (tab) => ({
+        ...tab,
+        activeEditorTab: editorTab,
+      })),
     });
   },
 
-  close: () => {
-    stopElapsedTimer();
-    cancelActiveRequest(get().activeRequestId);
-    set({
-      isOpen: false,
-      activeTab: "params",
-      responseCollapsed: false,
-      draft: defaultDraft(),
-      response: idleResponse(),
-      activeRequestId: null,
-    });
-  },
-
-  setMethod: (method) =>
-    set((state) => ({ draft: { ...state.draft, method } })),
+  setMethod: (method) => updateDraftAction(set, get, (draft) => ({ ...draft, method })),
 
   setUrl: (url) => {
     const params = ensureTrailingRow(
       parseQueryParams(url).map((param) => createRow(param)),
     );
-    set((state) => ({ draft: { ...state.draft, url, params } }));
+    updateDraftAction(set, get, (draft) => ({ ...draft, url, params }));
   },
 
-  setParams: (rows) => {
-    set((state) => ({
-      draft: {
-        ...state.draft,
-        params: rows,
-        url: state.draft.url.trim()
-          ? buildUrlWithParams(state.draft.url, rows)
-          : state.draft.url,
-      },
-    }));
-  },
+  setParams: (rows) =>
+    updateDraftAction(set, get, (draft) => ({
+      ...draft,
+      params: rows,
+      url: draft.url.trim() ? buildUrlWithParams(draft.url, rows) : draft.url,
+    })),
 
   setHeaders: (rows) =>
-    set((state) => ({ draft: { ...state.draft, headers: rows } })),
+    updateDraftAction(set, get, (draft) => ({ ...draft, headers: rows })),
 
   setBodyMode: (mode) =>
-    set((state) => ({ draft: { ...state.draft, bodyMode: mode } })),
+    updateDraftAction(set, get, (draft) => ({ ...draft, bodyMode: mode })),
 
   setBodyText: (text) =>
-    set((state) => ({ draft: { ...state.draft, bodyText: text } })),
+    updateDraftAction(set, get, (draft) => ({ ...draft, bodyText: text })),
 
-  setActiveTab: (tab) => set({ activeTab: tab }),
-
-  toggleResponseCollapsed: () =>
-    set((state) => ({ responseCollapsed: !state.responseCollapsed })),
+  toggleResponseCollapsed: () => {
+    const state = get();
+    const current = activeTab(state);
+    if (!current) {
+      return;
+    }
+    set({
+      tabs: updateTab(state.tabs, current.id, (tab) => ({
+        ...tab,
+        responseCollapsed: !tab.responseCollapsed,
+      })),
+    });
+  },
 
   send: async () => {
-    const { draft, response, activeRequestId } = get();
-    if (response.phase === "loading") {
+    const state = get();
+    const tab = activeTab(state);
+    if (!tab || tab.response.phase === "loading") {
       return;
     }
 
-    stopElapsedTimer();
-    cancelActiveRequest(activeRequestId);
-
     const toast = useToastStore.getState().push;
-    const normalized = normalizeUrl(draft.url);
+    const normalized = normalizeUrl(tab.draft.url);
 
     if (!normalized) {
       const error: IpcError = {
@@ -224,7 +372,12 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         message: "Enter a URL before sending",
         retryable: false,
       };
-      set({ response: { ...idleResponse(), phase: "error", error } });
+      set({
+        tabs: updateTab(state.tabs, tab.id, (current) => ({
+          ...current,
+          response: { ...idleResponse(), phase: "error", error },
+        })),
+      });
       toast(error.message, "error");
       return;
     }
@@ -235,7 +388,12 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         message: "Run the desktop app (npm run tauri dev) to send requests",
         retryable: false,
       };
-      set({ response: { ...idleResponse(), phase: "error", error } });
+      set({
+        tabs: updateTab(state.tabs, tab.id, (current) => ({
+          ...current,
+          response: { ...idleResponse(), phase: "error", error },
+        })),
+      });
       toast(error.message, "error");
       return;
     }
@@ -243,9 +401,9 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     const requestId = newId();
     const startedAt = Date.now();
     const spec: RequestSpec_Deserialize = {
-      method: draft.method,
-      url: buildUrlWithParams(normalized, draft.params),
-      headers: draft.headers
+      method: tab.draft.method,
+      url: buildUrlWithParams(normalized, tab.draft.params),
+      headers: tab.draft.headers
         .filter((row) => row.enabled && row.key.trim() !== "")
         .map((row) => ({
           key: row.key.trim(),
@@ -253,103 +411,121 @@ export const useRequestStore = create<RequestState>((set, get) => ({
           enabled: true,
         })),
       body:
-        draft.bodyMode === "raw"
-          ? { mode: "raw", content: draft.bodyText }
+        tab.draft.bodyMode === "raw"
+          ? { mode: "raw", content: tab.draft.bodyText }
           : { mode: "none" },
       timeoutMs: 30_000,
     };
+    const variables = variablesForTab(tab);
 
     set({
-      activeRequestId: requestId,
-      responseCollapsed: false,
-      response: {
-        ...idleResponse(),
-        phase: "loading",
-        startedAt,
-      },
+      tabs: updateTab(state.tabs, tab.id, (current) => ({
+        ...current,
+        responseCollapsed: false,
+        activeRequestId: requestId,
+        response: { ...idleResponse(), phase: "loading", startedAt },
+      })),
     });
 
-    elapsedTimer = window.setInterval(() => {
-      const current = get();
-      if (
-        current.activeRequestId !== requestId ||
-        current.response.phase !== "loading"
-      ) {
-        stopElapsedTimer();
-        return;
-      }
-      set({
-        response: {
-          ...current.response,
-          elapsedMs: Date.now() - startedAt,
-        },
-      });
-    }, 100);
+    stopTimer(tab.id);
+    timers.set(
+      tab.id,
+      window.setInterval(() => {
+        const current = get().tabs.find((value) => value.id === tab.id);
+        if (!current || current.activeRequestId !== requestId) {
+          stopTimer(tab.id);
+          return;
+        }
+        set({
+          tabs: updateTab(get().tabs, tab.id, (value) => ({
+            ...value,
+            response: {
+              ...value.response,
+              elapsedMs: Date.now() - startedAt,
+            },
+          })),
+        });
+      }, 100),
+    );
 
     const channel = createRequestChannel((event: HttpEvent) => {
-      const current = get();
-      if (current.activeRequestId !== requestId) {
+      const current = get().tabs.find((value) => value.id === tab.id);
+      if (!current || current.activeRequestId !== requestId) {
         return;
       }
 
       if (event.type === "progress") {
         set({
-          response: {
-            ...current.response,
-            downloadedBytes: event.downloadedBytes,
-            elapsedMs: Math.max(current.response.elapsedMs, event.elapsedMs),
-          },
+          tabs: updateTab(get().tabs, tab.id, (value) => ({
+            ...value,
+            response: {
+              ...value.response,
+              downloadedBytes: event.downloadedBytes,
+              elapsedMs: Math.max(value.response.elapsedMs, event.elapsedMs),
+            },
+          })),
         });
       } else if (event.type === "responseHeaders") {
         set({
-          response: {
-            ...current.response,
-            status: event.status,
-            statusText: event.statusText,
-            ttfbMs: event.ttfbMs,
-          },
+          tabs: updateTab(get().tabs, tab.id, (value) => ({
+            ...value,
+            response: {
+              ...value.response,
+              status: event.status,
+              statusText: event.statusText,
+              ttfbMs: event.ttfbMs,
+            },
+          })),
         });
       }
     });
 
     try {
-      const envelope = await sendHttpRequest(requestId, spec, channel);
-      if (get().activeRequestId !== requestId) {
+      const envelope = await sendHttpRequest(requestId, spec, variables, channel);
+      const current = get().tabs.find((value) => value.id === tab.id);
+      if (!current || current.activeRequestId !== requestId) {
         return;
       }
-      stopElapsedTimer();
+      stopTimer(tab.id);
       set({
-        activeRequestId: null,
-        response: {
-          phase: "success",
-          envelope,
-          error: null,
-          startedAt,
-          elapsedMs: envelope.timings.totalMs,
-          downloadedBytes: envelope.body.sizeBytes,
-          status: envelope.status,
-          statusText: envelope.statusText,
-          ttfbMs: envelope.timings.ttfbMs,
-          cancelling: false,
-          fullBody: null,
-          loadingFullBody: false,
-        },
+        tabs: updateTab(get().tabs, tab.id, (value) => ({
+          ...value,
+          activeRequestId: null,
+          response: {
+            phase: "success",
+            envelope,
+            error: null,
+            startedAt,
+            elapsedMs: envelope.timings.totalMs,
+            downloadedBytes: envelope.body.sizeBytes,
+            status: envelope.status,
+            statusText: envelope.statusText,
+            ttfbMs: envelope.timings.ttfbMs,
+            cancelling: false,
+            fullBody: null,
+            loadingFullBody: false,
+          },
+        })),
       });
     } catch (caught) {
-      if (get().activeRequestId !== requestId) {
+      const current = get().tabs.find((value) => value.id === tab.id);
+      if (!current || current.activeRequestId !== requestId) {
         return;
       }
-      stopElapsedTimer();
+      stopTimer(tab.id);
       const error = normalizeIpcError(caught);
       set({
-        activeRequestId: null,
-        response: {
-          ...get().response,
-          phase: "error",
-          error,
-          elapsedMs: Date.now() - startedAt,
-          cancelling: false,
-        },
+        tabs: updateTab(get().tabs, tab.id, (value) => ({
+          ...value,
+          activeRequestId: null,
+          response: {
+            ...value.response,
+            phase: "error",
+            error,
+            elapsedMs: Date.now() - startedAt,
+            cancelling: false,
+          },
+        })),
       });
       if (error.code !== "CANCELLED") {
         toast(`${error.code}: ${error.message}`, "error");
@@ -358,43 +534,246 @@ export const useRequestStore = create<RequestState>((set, get) => ({
   },
 
   cancel: () => {
-    const { activeRequestId, response } = get();
-    if (!activeRequestId || response.phase !== "loading") {
+    const state = get();
+    const tab = activeTab(state);
+    if (!tab?.activeRequestId || tab.response.phase !== "loading") {
       return;
     }
-
-    set({ response: { ...response, cancelling: true } });
-    void cancelHttpRequest(activeRequestId).catch((caught) => {
+    set({
+      tabs: updateTab(state.tabs, tab.id, (current) => ({
+        ...current,
+        response: { ...current.response, cancelling: true },
+      })),
+    });
+    void cancelHttpRequest(tab.activeRequestId).catch((caught) => {
       useToastStore.getState().push(normalizeIpcError(caught).message, "error");
     });
   },
 
   loadFullBody: async () => {
-    const { response } = get();
-    const envelope = response.envelope;
+    const state = get();
+    const tab = activeTab(state);
+    const envelope = tab?.response.envelope;
     if (
+      !tab ||
       !envelope ||
       envelope.body.kind !== "text" ||
-      response.loadingFullBody ||
+      tab.response.loadingFullBody ||
       envelope.body.previewBytes >= envelope.body.sizeBytes
     ) {
       return;
     }
 
-    set({ response: { ...response, loadingFullBody: true } });
+    set({
+      tabs: updateTab(state.tabs, tab.id, (current) => ({
+        ...current,
+        response: { ...current.response, loadingFullBody: true },
+      })),
+    });
+
     try {
       const body = await getResponseBodyText(envelope.requestId, null);
-      if (get().response.envelope?.requestId !== envelope.requestId) {
+      const current = get().tabs.find((value) => value.id === tab.id);
+      if (!current || current.response.envelope?.requestId !== envelope.requestId) {
         return;
       }
       set({
-        response: { ...get().response, loadingFullBody: false, fullBody: body },
+        tabs: updateTab(get().tabs, tab.id, (value) => ({
+          ...value,
+          response: { ...value.response, loadingFullBody: false, fullBody: body },
+        })),
       });
     } catch (caught) {
-      set({ response: { ...get().response, loadingFullBody: false } });
-      useToastStore
-        .getState()
-        .push(normalizeIpcError(caught).message, "error");
+      const current = get().tabs.find((value) => value.id === tab.id);
+      if (!current) {
+        return;
+      }
+      set({
+        tabs: updateTab(get().tabs, tab.id, (value) => ({
+          ...value,
+          response: { ...value.response, loadingFullBody: false },
+        })),
+      });
+      useToastStore.getState().push(normalizeIpcError(caught).message, "error");
     }
   },
+
+  saveActive: async () => {
+    const state = get();
+    const tab = activeTab(state);
+    if (!tab?.collectionId || !tab.requestId) {
+      return false;
+    }
+
+    const library = useLibraryStore.getState();
+    const collection = findCollection(library.collections, tab.collectionId);
+    if (!collection) {
+      library.setError("The collection for this request no longer exists");
+      return false;
+    }
+    const existing = findRequest(collection, tab.requestId);
+    if (!existing) {
+      set({
+        tabs: updateTab(state.tabs, tab.id, (current) => ({
+          ...current,
+          requestId: null,
+          dirty: true,
+        })),
+      });
+      useToastStore
+        .getState()
+        .push("Request no longer exists — save it as a new request", "error");
+      return false;
+    }
+
+    const request = requestFromDraft({
+      requestId: tab.requestId,
+      name: tab.name,
+      draft: tab.draft,
+      existing,
+    });
+    const updated = updateRequestItem(collection, request.id, request);
+    const saved = await library.saveCollection(updated);
+    if (!saved) {
+      return false;
+    }
+
+    set((current) => ({
+      tabs: updateTab(current.tabs, tab.id, (value) => ({
+        ...value,
+        name: request.name,
+        dirty: false,
+      })),
+    }));
+    useToastStore.getState().push("Request saved", "success");
+    return true;
+  },
+
+  saveNewActive: async ({ collectionId, folderId, name }) => {
+    const state = get();
+    const tab = activeTab(state);
+    if (!tab) {
+      return false;
+    }
+    const trimmedName = name.trim();
+    if (!trimmedName) {
+      return false;
+    }
+
+    const library = useLibraryStore.getState();
+    const collection = findCollection(library.collections, collectionId);
+    if (!collection) {
+      library.setError("Select a valid collection");
+      return false;
+    }
+
+    const requestId = newId();
+    const request = requestFromDraft({
+      requestId,
+      name: trimmedName,
+      draft: tab.draft,
+    });
+    const withItem = addItem(collection, folderId, {
+      type: "request",
+      ...request,
+    });
+    const saved = await library.saveCollection(withItem);
+    if (!saved) {
+      return false;
+    }
+
+    set((current) => ({
+      tabs: updateTab(current.tabs, tab.id, (value) => ({
+        ...value,
+        collectionId,
+        requestId,
+        name: trimmedName,
+        dirty: false,
+      })),
+    }));
+    useToastStore.getState().push("Request saved", "success");
+    return true;
+  },
+
+  restore: (ui) => {
+    if (!ui) {
+      return;
+    }
+    const library = useLibraryStore.getState();
+    const tabs = ui.tabs.map((persisted) => {
+      let collectionId = persisted.collectionId;
+      let requestId = persisted.requestId;
+      let dirty = persisted.dirty;
+
+      if (collectionId) {
+        const collection = findCollection(library.collections, collectionId);
+        if (!collection) {
+          collectionId = null;
+          requestId = null;
+          dirty = true;
+        } else if (requestId && !findRequest(collection, requestId)) {
+          requestId = null;
+          dirty = true;
+        }
+      }
+
+      return {
+        id: persisted.id,
+        collectionId,
+        requestId,
+        name: persisted.name,
+        dirty,
+        activeEditorTab: persisted.activeEditorTab,
+        draft: persisted.draft,
+        response: idleResponse(),
+        activeRequestId: null,
+        responseCollapsed: false,
+      } satisfies RequestTabState;
+    });
+
+    const activeTabId =
+      ui.activeTabId && tabs.some((tab) => tab.id === ui.activeTabId)
+        ? ui.activeTabId
+        : tabs[0]?.id ?? null;
+
+    set({ tabs, activeTabId });
+  },
 }));
+
+function updateDraftAction(
+  set: (
+    partial:
+      | Partial<RequestState>
+      | ((state: RequestState) => Partial<RequestState>),
+  ) => void,
+  get: () => RequestState,
+  updater: (draft: Draft) => Draft,
+): void {
+  const state = get();
+  const tab = activeTab(state);
+  if (!tab) {
+    return;
+  }
+  set({
+    tabs: updateTab(state.tabs, tab.id, (current) => ({
+      ...current,
+      draft: updater(current.draft),
+      dirty: true,
+    })),
+  });
+}
+
+export function useActiveTab(): RequestTabState | null {
+  return useRequestStore(
+    (state) => state.tabs.find((tab) => tab.id === state.activeTabId) ?? null,
+  );
+}
+
+/** Request ids belonging to a collection, used when deleting a collection. */
+export function requestIdsForCollection(collectionId: string): string[] {
+  const collection = findCollection(
+    useLibraryStore.getState().collections,
+    collectionId,
+  );
+  return collection ? collectionRequestIds(collection) : [];
+}

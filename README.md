@@ -3,8 +3,8 @@
 A fast, local-first HTTP client built with Rust and Tauri. No accounts, no cloud, no AI,
 no telemetry — collections live as JSON files you can read, diff, and commit.
 
-> Status: M1 complete — HTTP request builder, response viewer, cancel and error
-> states work end-to-end. Collections and environments (M2) are next.
+> Status: M2 complete — collections, environments, variables, multi-tab drafts
+> and restart restore work end-to-end. Auth/body modes/history (M3) are next.
 > See [docs/README.md](docs/README.md) for the plan.
 
 ## Requirements

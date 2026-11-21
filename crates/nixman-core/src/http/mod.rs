@@ -46,6 +46,9 @@ impl HttpEngine {
         let client = reqwest::Client::builder()
             .user_agent(format!("Nixman/{}", crate::VERSION))
             .redirect(Policy::limited(10))
+            // M2 has no proxy settings yet; ignore system proxy env so local
+            // requests are not routed through an unrelated corporate proxy.
+            .no_proxy()
             .build()
             .map_err(|err| CoreError::Internal(format!("failed to build HTTP client: {err}")))?;
 

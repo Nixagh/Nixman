@@ -66,6 +66,11 @@ export function normalizeUrl(rawUrl: string): string {
   if (!trimmed) {
     return "";
   }
+  if (trimmed.startsWith("{{")) {
+    // The variable may expand to a full URL (including its scheme); core resolves
+    // templates before parsing, so do not blindly prepend http://.
+    return trimmed;
+  }
   if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
     return trimmed;
   }

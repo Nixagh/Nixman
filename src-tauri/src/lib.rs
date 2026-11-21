@@ -11,7 +11,21 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::app::app_info,
         commands::http::send_request,
         commands::http::cancel_request,
-        commands::http::response_body_text
+        commands::http::response_body_text,
+        commands::library::library_snapshot,
+        commands::library::collection_create,
+        commands::library::collection_save,
+        commands::library::collection_delete,
+        commands::library::environment_create,
+        commands::library::environment_save,
+        commands::library::environment_delete,
+        commands::library::environment_activate,
+        commands::library::globals_save,
+        commands::library::settings_get,
+        commands::library::settings_save,
+        commands::library::library_change_location,
+        commands::library::ui_state_load,
+        commands::library::ui_state_save
     ])
 }
 

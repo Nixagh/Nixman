@@ -4,7 +4,7 @@
 > toàn bộ tính năng AI, tài khoản, cloud sync và telemetry. Rust làm toàn bộ phần
 > lõi; UI web chạy trong Tauri webview.
 
-- **Trạng thái:** M0 và M1 hoàn tất (2026-11-21); M2 (collections/environments) là bước tiếp theo
+- **Trạng thái:** M0–M2 hoàn tất (2026-11-21); M3 (auth, body modes, cookies, history) là bước tiếp theo
 - **Tên tạm:** Nixman (đổi được trước khi phát hành; mọi chỗ trong docs dùng tên này)
 - **Nền tảng:** Windows (ưu tiên phát triển), macOS, Linux
 - **Ngôn ngữ docs:** tiếng Việt; identifier/code/commit message dùng tiếng Anh

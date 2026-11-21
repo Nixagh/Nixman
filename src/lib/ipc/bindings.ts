@@ -6,9 +6,23 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
-	sendRequest: (requestId: string, spec: RequestSpec_Deserialize, onEvent: Channel<HttpEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ResponseEnvelope_Serialize>("send_request", { requestId, spec, onEvent }, options),
+	sendRequest: (requestId: string, spec: RequestSpec_Deserialize, variables: HeaderEntry_Deserialize[], onEvent: Channel<HttpEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ResponseEnvelope_Serialize>("send_request", { requestId, spec, variables, onEvent }, options),
 	cancelRequest: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_request", { requestId }, options),
 	responseBodyText: (requestId: string, maxBytes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<BodyTextResponse>("response_body_text", { requestId, maxBytes }, options),
+	librarySnapshot: (options?: InvokeOptions) => __TAURI_INVOKE<LibrarySnapshot_Serialize>("library_snapshot", undefined, options),
+	collectionCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize>("collection_create", { name }, options),
+	collectionSave: (collection: Collection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("collection_save", { collection }, options),
+	collectionDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("collection_delete", { id }, options),
+	environmentCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Environment_Serialize>("environment_create", { name }, options),
+	environmentSave: (environment: Environment_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("environment_save", { environment }, options),
+	environmentDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("environment_delete", { id }, options),
+	environmentActivate: (id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("environment_activate", { id }, options),
+	globalsSave: (values: Variable_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<null>("globals_save", { values }, options),
+	settingsGet: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("settings_get", undefined, options),
+	settingsSave: (settings: AppSettings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("settings_save", { settings }, options),
+	libraryChangeLocation: (path: string, copy: boolean, options?: InvokeOptions) => __TAURI_INVOKE<LibrarySnapshot_Serialize>("library_change_location", { path, copy }, options),
+	uiStateLoad: (options?: InvokeOptions) => __TAURI_INVOKE<string | null>("ui_state_load", undefined, options),
+	uiStateSave: (stateJson: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("ui_state_save", { stateJson }, options),
 };
 
 /* Types */
@@ -21,11 +35,137 @@ export type AppInfo = {
 	arch: string,
 };
 
+export type AppSettings = AppSettings_Serialize | AppSettings_Deserialize;
+
+export type AppSettings_Deserialize = {
+	libraryPath?: string,
+	activeEnvironmentId?: string | null,
+	recordHistory?: boolean,
+	historyMaxEntries?: number,
+	maxResponseBytes?: number,
+	defaultTimeoutMs?: number,
+	followRedirects?: boolean,
+	maxRedirects?: number,
+	verifyTls?: boolean,
+	http2?: boolean,
+	theme?: string,
+	proxyMode?: string,
+	proxyUrl?: string,
+	noProxy?: string,
+	scriptTimeoutMs?: number,
+	allowSendRequestInScripts?: boolean,
+};
+
+export type AppSettings_Serialize = {
+	libraryPath: string,
+	activeEnvironmentId: string | null,
+	recordHistory: boolean,
+	historyMaxEntries: number,
+	maxResponseBytes: number,
+	defaultTimeoutMs: number,
+	followRedirects: boolean,
+	maxRedirects: number,
+	verifyTls: boolean,
+	http2: boolean,
+	theme: string,
+	proxyMode: string,
+	proxyUrl: string,
+	noProxy: string,
+	scriptTimeoutMs: number,
+	allowSendRequestInScripts: boolean,
+};
+
+export type Auth = Auth_Serialize | Auth_Deserialize;
+
+export type Auth_Deserialize = {
+	type?: string,
+	username?: string | null,
+	password?: string | null,
+	token?: string | null,
+	key?: string | null,
+	value?: string | null,
+	in?: string | null,
+};
+
+export type Auth_Serialize = {
+	type: string,
+	username?: string,
+	password?: string,
+	token?: string,
+	key?: string,
+	value?: string,
+	in?: string,
+};
+
 export type BodyKind = "text" | "binary" | "empty";
 
 export type BodyTextResponse = {
 	text: string,
 	truncated: boolean,
+};
+
+export type Collection = Collection_Serialize | Collection_Deserialize;
+
+export type Collection_Deserialize = {
+	schemaVersion?: number,
+	kind?: string,
+	id: string,
+	name: string,
+	description?: string,
+	variables?: Variable_Deserialize[],
+	auth?: Auth_Deserialize,
+	scripts?: Scripts_Deserialize,
+	items?: Item_Deserialize[],
+};
+
+export type Collection_Serialize = {
+	schemaVersion: number,
+	kind: string,
+	id: string,
+	name: string,
+	description: string,
+	variables: Variable_Serialize[],
+	auth: Auth_Serialize,
+	scripts: Scripts_Serialize,
+	items: Item_Serialize[],
+};
+
+export type Environment = Environment_Serialize | Environment_Deserialize;
+
+export type Environment_Deserialize = {
+	schemaVersion?: number,
+	kind?: string,
+	id: string,
+	name: string,
+	values?: Variable_Deserialize[],
+};
+
+export type Environment_Serialize = {
+	schemaVersion: number,
+	kind: string,
+	id: string,
+	name: string,
+	values: Variable_Serialize[],
+};
+
+export type Folder = Folder_Serialize | Folder_Deserialize;
+
+export type Folder_Deserialize = {
+	id: string,
+	name: string,
+	description?: string,
+	auth?: Auth_Deserialize,
+	scripts?: Scripts_Deserialize,
+	items?: Item_Deserialize[],
+};
+
+export type Folder_Serialize = {
+	id: string,
+	name: string,
+	description: string,
+	auth: Auth_Serialize,
+	scripts: Scripts_Serialize,
+	items: Item_Serialize[],
 };
 
 export type HeaderEntry = HeaderEntry_Serialize | HeaderEntry_Deserialize;
@@ -52,7 +192,77 @@ export type IpcError = {
 	retryable: boolean,
 };
 
+export type Item = Item_Serialize | Item_Deserialize;
+
+export type Item_Deserialize = {
+	type: "folder",
+} & Folder_Deserialize | {
+	type: "request",
+} & Request_Deserialize;
+
+export type Item_Serialize = {
+	type: "folder",
+} & Folder_Serialize | {
+	type: "request",
+} & Request_Serialize;
+
+export type LibrarySnapshot = LibrarySnapshot_Serialize | LibrarySnapshot_Deserialize;
+
+export type LibrarySnapshot_Deserialize = {
+	root: string,
+	appDataDir: string,
+	collections: Collection_Deserialize[],
+	environments: Environment_Deserialize[],
+	globals: Variable_Deserialize[],
+	activeEnvironmentId?: string | null,
+	warnings: string[],
+};
+
+export type LibrarySnapshot_Serialize = {
+	root: string,
+	appDataDir: string,
+	collections: Collection_Serialize[],
+	environments: Environment_Serialize[],
+	globals: Variable_Serialize[],
+	activeEnvironmentId: string | null,
+	warnings: string[],
+};
+
+export type PathVariable = PathVariable_Serialize | PathVariable_Deserialize;
+
+export type PathVariable_Deserialize = {
+	key: string,
+	value?: string,
+	enabled?: boolean,
+};
+
+export type PathVariable_Serialize = {
+	key: string,
+	value: string,
+	enabled: boolean,
+};
+
+export type Request = Request_Serialize | Request_Deserialize;
+
 export type RequestBody = { mode: "none" } | { mode: "raw"; content: string };
+
+export type RequestSettings = RequestSettings_Serialize | RequestSettings_Deserialize;
+
+export type RequestSettings_Deserialize = {
+	followRedirects?: boolean,
+	maxRedirects?: number,
+	timeoutMs?: number,
+	verifyTls?: boolean,
+	http2?: boolean,
+};
+
+export type RequestSettings_Serialize = {
+	followRedirects: boolean,
+	maxRedirects: number,
+	timeoutMs: number,
+	verifyTls: boolean,
+	http2: boolean,
+};
 
 /**  HTTP request as sent by the UI. */
 export type RequestSpec = RequestSpec_Serialize | RequestSpec_Deserialize;
@@ -73,6 +283,32 @@ export type RequestSpec_Serialize = {
 	headers: HeaderEntry_Serialize[],
 	body: RequestBody,
 	timeoutMs: number,
+};
+
+export type Request_Deserialize = {
+	id: string,
+	name: string,
+	description?: string,
+	method?: string,
+	url?: UrlSpec_Deserialize,
+	headers?: HeaderEntry_Deserialize[],
+	body?: RequestBody,
+	auth?: Auth_Deserialize,
+	scripts?: Scripts_Deserialize,
+	settings?: RequestSettings_Deserialize,
+};
+
+export type Request_Serialize = {
+	id: string,
+	name: string,
+	description: string,
+	method: string,
+	url: UrlSpec_Serialize,
+	headers: HeaderEntry_Serialize[],
+	body: RequestBody,
+	auth: Auth_Serialize,
+	scripts: Scripts_Serialize,
+	settings: RequestSettings_Serialize,
 };
 
 export type ResponseBody = ResponseBody_Serialize | ResponseBody_Deserialize;
@@ -128,8 +364,50 @@ export type ResponseHeader = {
 	value: string,
 };
 
+export type Scripts = Scripts_Serialize | Scripts_Deserialize;
+
+export type Scripts_Deserialize = {
+	preRequest?: string,
+	tests?: string,
+};
+
+export type Scripts_Serialize = {
+	preRequest: string,
+	tests: string,
+};
+
 export type Timings = {
 	ttfbMs: number,
 	downloadMs: number,
 	totalMs: number,
+};
+
+export type UrlSpec = UrlSpec_Serialize | UrlSpec_Deserialize;
+
+export type UrlSpec_Deserialize = {
+	raw?: string,
+	query?: HeaderEntry_Deserialize[],
+	pathVariables?: PathVariable_Deserialize[],
+};
+
+export type UrlSpec_Serialize = {
+	raw: string,
+	query: HeaderEntry_Serialize[],
+	pathVariables: PathVariable_Serialize[],
+};
+
+export type Variable = Variable_Serialize | Variable_Deserialize;
+
+export type Variable_Deserialize = {
+	key: string,
+	value?: string,
+	enabled?: boolean,
+	secret?: boolean,
+};
+
+export type Variable_Serialize = {
+	key: string,
+	value: string,
+	enabled: boolean,
+	secret: boolean,
 };

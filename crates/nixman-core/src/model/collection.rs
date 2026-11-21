@@ -1,0 +1,254 @@
+use serde::{Deserialize, Serialize};
+
+use super::request::{HeaderEntry, RequestBody};
+
+pub const SCHEMA_VERSION: u32 = 1;
+
+pub(crate) fn default_schema_version() -> u32 {
+    SCHEMA_VERSION
+}
+
+pub(crate) fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Collection {
+    #[serde(default = "default_schema_version")]
+    pub schema_version: u32,
+    #[serde(default = "collection_kind")]
+    pub kind: String,
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub variables: Vec<Variable>,
+    #[serde(default)]
+    pub auth: Auth,
+    #[serde(default)]
+    pub scripts: Scripts,
+    #[serde(default)]
+    pub items: Vec<Item>,
+}
+
+fn collection_kind() -> String {
+    "collection".to_owned()
+}
+
+impl Collection {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            schema_version: SCHEMA_VERSION,
+            kind: collection_kind(),
+            id: super::new_id(),
+            name: name.into(),
+            description: String::new(),
+            variables: Vec::new(),
+            auth: Auth::default(),
+            scripts: Scripts::default(),
+            items: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "type", rename_all = "camelCase")]
+pub enum Item {
+    Folder(Folder),
+    Request(Request),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Folder {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub auth: Auth,
+    #[serde(default)]
+    pub scripts: Scripts,
+    #[serde(default)]
+    pub items: Vec<Item>,
+}
+
+impl Folder {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            id: super::new_id(),
+            name: name.into(),
+            description: String::new(),
+            auth: Auth::default(),
+            scripts: Scripts::default(),
+            items: Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Request {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default = "default_method")]
+    pub method: String,
+    #[serde(default)]
+    pub url: UrlSpec,
+    #[serde(default)]
+    pub headers: Vec<HeaderEntry>,
+    #[serde(default)]
+    pub body: RequestBody,
+    #[serde(default)]
+    pub auth: Auth,
+    #[serde(default)]
+    pub scripts: Scripts,
+    #[serde(default)]
+    pub settings: RequestSettings,
+}
+
+fn default_method() -> String {
+    "GET".to_owned()
+}
+
+impl Request {
+    pub fn new(
+        name: impl Into<String>,
+        method: impl Into<String>,
+        raw_url: impl Into<String>,
+    ) -> Self {
+        Self {
+            id: super::new_id(),
+            name: name.into(),
+            description: String::new(),
+            method: method.into(),
+            url: UrlSpec {
+                raw: raw_url.into(),
+                ..UrlSpec::default()
+            },
+            headers: Vec::new(),
+            body: RequestBody::None,
+            auth: Auth::default(),
+            scripts: Scripts::default(),
+            settings: RequestSettings::default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct UrlSpec {
+    #[serde(default)]
+    pub raw: String,
+    #[serde(default)]
+    pub query: Vec<HeaderEntry>,
+    #[serde(default)]
+    pub path_variables: Vec<PathVariable>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PathVariable {
+    pub key: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Scripts {
+    #[serde(default)]
+    pub pre_request: String,
+    #[serde(default)]
+    pub tests: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Variable {
+    pub key: String,
+    #[serde(default)]
+    pub value: String,
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    #[serde(default)]
+    pub secret: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct Auth {
+    #[serde(rename = "type", default = "default_auth_kind")]
+    pub kind: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+    #[serde(rename = "in", default, skip_serializing_if = "Option::is_none")]
+    pub location: Option<String>,
+}
+
+fn default_auth_kind() -> String {
+    "inherit".to_owned()
+}
+
+impl Default for Auth {
+    fn default() -> Self {
+        Self {
+            kind: default_auth_kind(),
+            username: None,
+            password: None,
+            token: None,
+            key: None,
+            value: None,
+            location: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RequestSettings {
+    #[serde(default = "default_true")]
+    pub follow_redirects: bool,
+    #[serde(default = "default_max_redirects")]
+    pub max_redirects: u32,
+    #[serde(default = "default_timeout_ms")]
+    pub timeout_ms: u32,
+    #[serde(default = "default_true")]
+    pub verify_tls: bool,
+    #[serde(default = "default_true")]
+    pub http2: bool,
+}
+
+fn default_max_redirects() -> u32 {
+    10
+}
+
+fn default_timeout_ms() -> u32 {
+    30_000
+}
+
+impl Default for RequestSettings {
+    fn default() -> Self {
+        Self {
+            follow_redirects: true,
+            max_redirects: default_max_redirects(),
+            timeout_ms: default_timeout_ms(),
+            verify_tls: true,
+            http2: true,
+        }
+    }
+}

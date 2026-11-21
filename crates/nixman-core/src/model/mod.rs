@@ -1,9 +1,22 @@
-//! Domain model: request/response DTOs shared by the HTTP engine and IPC.
+//! Domain model: collections, folders, requests, environments and variables.
 
+pub mod collection;
+pub mod environment;
 pub mod request;
 pub mod response;
+pub mod settings;
 
+pub use collection::{
+    Auth, Collection, Folder, Item, PathVariable, Request, RequestSettings, Scripts, UrlSpec,
+    Variable,
+};
+pub use environment::{Environment, LibrarySnapshot};
 pub use request::{HeaderEntry, RequestBody, RequestSpec};
 pub use response::{
     BodyKind, BodyTextResponse, ResponseBody, ResponseEnvelope, ResponseHeader, Timings,
 };
+pub use settings::AppSettings;
+
+pub fn new_id() -> String {
+    uuid::Uuid::now_v7().to_string()
+}

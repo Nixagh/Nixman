@@ -23,9 +23,11 @@ serde.workspace = true
 serde_json.workspace = true
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 thiserror.workspace = true
+time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
 tokio-util = { version = "0.7", features = ["rt"] }
 tracing.workspace = true
+uuid = { version = "1", features = ["v4", "v7"] }
 
 [dev-dependencies]
 httpmock = "0.9"

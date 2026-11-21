@@ -46,4 +46,8 @@ describe("normalizeUrl", () => {
   it("adds http:// for bare hosts", () => {
     expect(normalizeUrl("localhost:8787/health")).toBe("http://localhost:8787/health");
   });
+
+  it("does not prefix URLs that start with a variable", () => {
+    expect(normalizeUrl("{{baseUrl}}/health")).toBe("{{baseUrl}}/health");
+  });
 });

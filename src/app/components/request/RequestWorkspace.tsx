@@ -1,8 +1,13 @@
-import { ChevronDown, Plus, Send, X } from "lucide-react";
-import { useEffect } from "react";
+import { ChevronDown, Plus, Save, Send, X } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 
+import { findCollection } from "@/lib/collection";
 import { methodColor, HTTP_METHODS } from "@/lib/method";
+import { missingTokens, mergeVariables } from "@/lib/variables";
+import { useDialogStore } from "@/stores/dialog";
+import { useLibraryStore } from "@/stores/library";
 import {
+  useActiveTab,
   useRequestStore,
   type BodyMode,
   type RequestTab,
@@ -10,6 +15,8 @@ import {
 
 import { ResponsePane } from "../response/ResponsePane";
 import { KeyValueEditor } from "./KeyValueEditor";
+import { SaveRequestDialog } from "./SaveRequestDialog";
+import { VariableInput } from "./VariableInput";
 
 const TABS: Array<{ id: RequestTab; label: string }> = [
   { id: "params", label: "Params" },
@@ -24,9 +31,13 @@ const LOCKED_TABS = [
 ];
 
 export function RequestWorkspace() {
-  const draft = useRequestStore((state) => state.draft);
-  const activeTab = useRequestStore((state) => state.activeTab);
-  const setActiveTab = useRequestStore((state) => state.setActiveTab);
+  const tabs = useRequestStore((state) => state.tabs);
+  const activeTabId = useRequestStore((state) => state.activeTabId);
+  const tab = useActiveTab();
+  const newTab = useRequestStore((state) => state.newTab);
+  const activateTab = useRequestStore((state) => state.activateTab);
+  const closeTab = useRequestStore((state) => state.closeTab);
+  const setActiveEditorTab = useRequestStore((state) => state.setActiveEditorTab);
   const setMethod = useRequestStore((state) => state.setMethod);
   const setUrl = useRequestStore((state) => state.setUrl);
   const setParams = useRequestStore((state) => state.setParams);
@@ -35,69 +46,155 @@ export function RequestWorkspace() {
   const setBodyText = useRequestStore((state) => state.setBodyText);
   const send = useRequestStore((state) => state.send);
   const cancel = useRequestStore((state) => state.cancel);
-  const close = useRequestStore((state) => state.close);
-  const newRequest = useRequestStore((state) => state.newRequest);
-  const phase = useRequestStore((state) => state.response.phase);
-  const cancelling = useRequestStore((state) => state.response.cancelling);
+  const saveActive = useRequestStore((state) => state.saveActive);
+
+  const collections = useLibraryStore((state) => state.collections);
+  const environments = useLibraryStore((state) => state.environments);
+  const activeEnvironmentId = useLibraryStore(
+    (state) => state.activeEnvironmentId,
+  );
+  const globals = useLibraryStore((state) => state.globals);
+
+  const [saveOpen, setSaveOpen] = useState(false);
+
+  const handleSave = useCallback(async () => {
+    const current = useRequestStore
+      .getState()
+      .tabs.find((value) => value.id === useRequestStore.getState().activeTabId);
+    if (!current) {
+      return;
+    }
+    if (current.collectionId && current.requestId) {
+      await saveActive();
+    } else {
+      setSaveOpen(true);
+    }
+  }, [saveActive]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      if (!(event.ctrlKey || event.metaKey)) {
+        return;
+      }
+      if (event.key === "Enter") {
         event.preventDefault();
         void send();
+      } else if (event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void handleSave();
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [send]);
+  }, [send, handleSave]);
 
-  const enabledParams = draft.params.filter(
+  if (!tab) {
+    return null;
+  }
+
+  const collection = findCollection(collections, tab.collectionId);
+  const environment =
+    environments.find((value) => value.id === activeEnvironmentId) ?? null;
+  const variables = mergeVariables({
+    globals,
+    collection: collection?.variables ?? [],
+    environment: environment?.values ?? [],
+  });
+  const missing = missingTokens(
+    [
+      tab.draft.url,
+      ...tab.draft.headers.map((row) => `${row.key} ${row.value}`),
+      ...(tab.draft.bodyMode === "raw" ? [tab.draft.bodyText] : []),
+    ],
+    variables,
+  );
+
+  const closeWithConfirm = async (id: string, dirty: boolean, isNew: boolean) => {
+    if (dirty || isNew) {
+      const confirmed = await useDialogStore.getState().confirm({
+        title: "Close tab?",
+        message: "This tab has unsaved changes. Closing it will discard the draft.",
+        confirmLabel: "Close tab",
+      });
+      if (!confirmed) {
+        return;
+      }
+    }
+    closeTab(id);
+  };
+
+  const enabledParams = tab.draft.params.filter(
     (row) => row.enabled && row.key.trim() !== "",
   ).length;
-  const enabledHeaders = draft.headers.filter(
+  const enabledHeaders = tab.draft.headers.filter(
     (row) => row.enabled && row.key.trim() !== "",
   ).length;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 shrink-0 items-end gap-1 border-b border-[var(--border)] bg-[var(--bg)] px-2">
-        <div className="flex h-[30px] items-center gap-2 rounded-t-md border border-b-0 border-[var(--border)] bg-[var(--surface)] px-3 text-[11px] text-[var(--text)]">
-          <span
-            className="font-mono text-[9px] font-bold"
-            style={{ color: methodColor(draft.method) }}
-          >
-            {draft.method}
-          </span>
-          <span>New Request</span>
+        <div className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto">
+          {tabs.map((value) => {
+            const active = value.id === activeTabId;
+            return (
+              <div
+                key={value.id}
+                className={`flex h-[30px] shrink-0 items-center gap-1.5 rounded-t-md border border-b-0 px-2.5 text-[11px] ${
+                  active
+                    ? "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
+                    : "border-transparent text-[var(--text-muted)] hover:bg-[var(--surface)]/60"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => activateTab(value.id)}
+                  className="flex items-center gap-1.5"
+                >
+                  <span
+                    className="font-mono text-[9px] font-bold"
+                    style={{ color: methodColor(value.draft.method) }}
+                  >
+                    {value.draft.method}
+                  </span>
+                  <span className="max-w-[140px] truncate">{value.name}</span>
+                  {value.dirty ? (
+                    <span className="h-1 w-1 rounded-full bg-[var(--warning)]" />
+                  ) : null}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    void closeWithConfirm(value.id, value.dirty, !value.requestId)
+                  }
+                  aria-label={`Close ${value.name}`}
+                  className="flex h-4 w-4 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                >
+                  <X size={11} />
+                </button>
+              </div>
+            );
+          })}
           <button
             type="button"
-            onClick={close}
-            aria-label="Close request"
-            className="ml-1 flex h-5 w-5 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+            onClick={newTab}
+            aria-label="New request"
+            title="New request (Ctrl+N)"
+            className="mb-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
           >
-            <X size={12} />
+            <Plus size={14} />
           </button>
         </div>
-        <button
-          type="button"
-          onClick={newRequest}
-          aria-label="New request"
-          title="New request (single tab in M1)"
-          className="mb-1 flex h-6 w-6 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
-        >
-          <Plus size={14} />
-        </button>
       </div>
 
       <div className="flex h-[52px] shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3">
         <div className="relative">
           <select
-            value={draft.method}
+            value={tab.draft.method}
             onChange={(event) => setMethod(event.target.value)}
             aria-label="HTTP method"
             className="h-[32px] appearance-none rounded-md border border-[var(--border)] bg-[var(--surface-2)] pl-2 pr-6 font-mono text-[11px] font-bold outline-none hover:border-[var(--border-strong)]"
-            style={{ color: methodColor(draft.method) }}
+            style={{ color: methodColor(tab.draft.method) }}
           >
             {HTTP_METHODS.map((method) => (
               <option key={method} value={method} className="text-[var(--text)]">
@@ -111,24 +208,38 @@ export function RequestWorkspace() {
           />
         </div>
 
-        <input
-          value={draft.url}
-          onChange={(event) => setUrl(event.target.value)}
+        <VariableInput
+          value={tab.draft.url}
+          onChange={setUrl}
+          variables={variables}
           placeholder="https://api.example.com/users"
-          spellCheck={false}
-          autoComplete="off"
-          aria-label="Request URL"
-          className="h-[32px] min-w-0 flex-1 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2.5 font-mono text-[12px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)]"
+          ariaLabel="Request URL"
+          containerClassName="min-w-0 flex-1"
+          inputClassName="h-[32px] w-full rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2.5 font-mono text-[12px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)]"
         />
 
-        {phase === "loading" ? (
+        <button
+          type="button"
+          onClick={() => void handleSave()}
+          title="Save request (Ctrl+S)"
+          aria-label="Save request"
+          className={`flex h-[32px] w-[32px] items-center justify-center rounded-md border ${
+            tab.dirty
+              ? "border-[var(--warning)]/50 text-[var(--warning)]"
+              : "border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]"
+          }`}
+        >
+          <Save size={13} />
+        </button>
+
+        {tab.response.phase === "loading" ? (
           <button
             type="button"
             onClick={cancel}
-            disabled={cancelling}
+            disabled={tab.response.cancelling}
             className="h-[32px] min-w-[80px] rounded-md border border-[var(--danger)]/50 px-3 text-[11px] font-medium text-[var(--danger)] hover:bg-[var(--danger)]/10 disabled:opacity-60"
           >
-            {cancelling ? "Cancelling…" : "Cancel"}
+            {tab.response.cancelling ? "Cancelling…" : "Cancel"}
           </button>
         ) : (
           <button
@@ -143,37 +254,48 @@ export function RequestWorkspace() {
         )}
       </div>
 
+      {missing.length > 0 ? (
+        <div className="flex shrink-0 items-center gap-2 border-b border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-1.5 text-[10px] text-[var(--warning)]">
+          <span>Unresolved variables:</span>
+          {missing.map((token) => (
+            <span key={token} className="rounded border border-[var(--warning)]/30 px-1 font-mono">
+              {`{{${token}}}`}
+            </span>
+          ))}
+        </div>
+      ) : null}
+
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1 flex-col bg-[var(--surface)]">
           <div className="flex h-9 shrink-0 items-stretch gap-0.5 border-b border-[var(--border)] px-2">
-            {TABS.map((tab) => {
-              const active = tab.id === activeTab;
+            {TABS.map((editorTab) => {
+              const active = editorTab.id === tab.activeEditorTab;
               const count =
-                tab.id === "params"
+                editorTab.id === "params"
                   ? enabledParams
-                  : tab.id === "headers"
+                  : editorTab.id === "headers"
                     ? enabledHeaders
                     : 0;
               return (
                 <button
-                  key={tab.id}
+                  key={editorTab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => setActiveEditorTab(editorTab.id)}
                   className={`relative flex items-center gap-1.5 px-3 text-[11px] transition-colors ${
                     active
                       ? "text-[var(--text)]"
                       : "text-[var(--text-muted)] hover:text-[var(--text)]"
                   }`}
                 >
-                  {tab.label}
+                  {editorTab.label}
                   {count > 0 ? (
                     <span className="rounded-full bg-[var(--surface-2)] px-1.5 py-px text-[9px] text-[var(--text-muted)]">
                       {count}
                     </span>
                   ) : null}
-                  {tab.id === "body" &&
-                  draft.bodyMode === "raw" &&
-                  draft.bodyText.trim() !== "" ? (
+                  {editorTab.id === "body" &&
+                  tab.draft.bodyMode === "raw" &&
+                  tab.draft.bodyText.trim() !== "" ? (
                     <span className="h-1 w-1 rounded-full bg-[var(--accent)]" />
                   ) : null}
                   {active ? (
@@ -185,30 +307,30 @@ export function RequestWorkspace() {
 
             <div className="mx-1 my-2 w-px bg-[var(--border)]" />
 
-            {LOCKED_TABS.map((tab) => (
+            {LOCKED_TABS.map((item) => (
               <button
-                key={tab.label}
+                key={item.label}
                 type="button"
                 disabled
-                title={`${tab.label} arrives in ${tab.milestone}`}
+                title={`${item.label} arrives in ${item.milestone}`}
                 className="flex cursor-not-allowed items-center gap-1 px-2 text-[11px] text-[var(--text-faint)] opacity-70"
               >
-                {tab.label}
+                {item.label}
                 <span className="rounded border border-[var(--border)] px-1 text-[8px]">
-                  {tab.milestone}
+                  {item.milestone}
                 </span>
               </button>
             ))}
           </div>
 
           <div className="min-h-0 flex-1 overflow-auto p-3">
-            {activeTab === "params" ? (
+            {tab.activeEditorTab === "params" ? (
               <div className="flex flex-col gap-2">
                 <p className="text-[10px] text-[var(--text-faint)]">
                   Query params stay in sync with the URL.
                 </p>
                 <KeyValueEditor
-                  rows={draft.params}
+                  rows={tab.draft.params}
                   onChange={setParams}
                   keyPlaceholder="param"
                   valuePlaceholder="value"
@@ -216,13 +338,13 @@ export function RequestWorkspace() {
               </div>
             ) : null}
 
-            {activeTab === "headers" ? (
+            {tab.activeEditorTab === "headers" ? (
               <div className="flex flex-col gap-2">
                 <p className="text-[10px] text-[var(--text-faint)]">
                   Disabled rows are kept but not sent.
                 </p>
                 <KeyValueEditor
-                  rows={draft.headers}
+                  rows={tab.draft.headers}
                   onChange={setHeaders}
                   keyPlaceholder="Header"
                   valuePlaceholder="Value"
@@ -230,10 +352,10 @@ export function RequestWorkspace() {
               </div>
             ) : null}
 
-            {activeTab === "body" ? (
+            {tab.activeEditorTab === "body" ? (
               <BodyEditor
-                mode={draft.bodyMode}
-                body={draft.bodyText}
+                mode={tab.draft.bodyMode}
+                body={tab.draft.bodyText}
                 onMode={setBodyMode}
                 onBody={setBodyText}
               />
@@ -243,6 +365,15 @@ export function RequestWorkspace() {
 
         <ResponsePane />
       </div>
+
+      {saveOpen ? (
+        <SaveRequestDialog
+          initialName={tab.name}
+          initialCollectionId={tab.collectionId}
+          collections={collections}
+          onClose={() => setSaveOpen(false)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -84,6 +84,8 @@ lỗi timeout/DNS hiển thị đúng code; gõ URL không giật; CI chạy int
   thay DNS để CI ổn định.
 - Client pool theo fingerprint (TLS/proxy/redirect) sẽ làm ở M3 khi per-request settings
   xuất hiện; M1 dùng một `reqwest::Client` có connection pool nội bộ.
+- M2 tạm tắt proxy môi trường (`no_proxy`) vì chưa có UI proxy; M3 sẽ bật proxy theo settings
+  (system/manual/no_proxy).
 
 ### M2 — Collections, environments, storage (7 ngày)
 
@@ -105,6 +107,16 @@ lỗi timeout/DNS hiển thị đúng code; gõ URL không giật; CI chạy int
 **Acceptance:** tạo collection/folder/request, restart app khôi phục tab + draft; đổi env đổi
 URL gửi đi; file JSON diff sạch, không timestamp; ghi file lỗi (read-only dir) hiện banner +
 không mất draft; Boa spike kết luận rõ ràng.
+
+**Trạng thái (2026-11-21):** Hoàn tất phần cốt lõi — model + storage atomic/backup, CRUD
+collection/folder/request qua menu, multi-tab + draft restore, environment/globals + resolver
+biến, autocomplete URL, Save/Save As, settings library path/change copy. Deferred:
+
+- Boa spike chuyển sang đầu M5 (cùng lúc bắt đầu script engine) để tránh block UI M2.
+- Drag-drop reorder/move item và editor collection variables dời sang M3/M6; CRUD qua menu
+  đã cover create/rename/delete.
+- Autocomplete hiện có ở URL; headers/body mới có warning unresolved (autocomplete đầy đủ M3).
+- Proxy hệ thống tạm tắt (`no_proxy`) đến khi có UI proxy ở M3.
 
 ### M3 — Request features, history & GraphQL (9 ngày)
 

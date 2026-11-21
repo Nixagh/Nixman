@@ -1,4 +1,4 @@
-import { Braces, FolderPlus, History, Plus, Upload } from "lucide-react";
+import { Braces, History, Plus, Upload } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { useRequestStore } from "@/stores/request";
@@ -6,7 +6,7 @@ import { useRequestStore } from "@/stores/request";
 import { Logo } from "./Logo";
 
 export function EmptyWorkspace() {
-  const newRequest = useRequestStore((state) => state.newRequest);
+  const newTab = useRequestStore((state) => state.newTab);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -16,7 +16,7 @@ export function EmptyWorkspace() {
         </div>
         <button
           type="button"
-          onClick={newRequest}
+          onClick={newTab}
           aria-label="New request"
           title="New request (Ctrl+N)"
           className="mb-1 flex h-6 w-6 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
@@ -38,14 +38,14 @@ export function EmptyWorkspace() {
           </div>
 
           <p className="mt-5 text-[12px] leading-5 text-[var(--text-muted)]">
-            Send requests, inspect responses, and keep everything on your machine.
-            Collections and environments arrive next.
+            Organise requests in file-based collections, switch environments and
+            use variables like {"{{baseUrl}}"}. Everything stays on your machine.
           </p>
 
           <div className="mt-5 grid gap-2">
             <button
               type="button"
-              onClick={newRequest}
+              onClick={newTab}
               className="flex h-[34px] w-full items-center gap-2 rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 text-[12px] text-[var(--text)] transition-colors hover:bg-[var(--accent)]/15"
             >
               <Braces size={15} className="text-[var(--accent)]" />
@@ -53,7 +53,6 @@ export function EmptyWorkspace() {
               <kbd>Ctrl N</kbd>
             </button>
             <DisabledAction icon={<Upload size={15} />} title="Import from Postman" milestone="M4" />
-            <DisabledAction icon={<FolderPlus size={15} />} title="Create collection" milestone="M2" />
             <DisabledAction icon={<History size={15} />} title="Browse history" milestone="M3" />
           </div>
 
