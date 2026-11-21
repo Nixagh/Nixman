@@ -63,6 +63,19 @@ signing/notarization is planned after v1.0. Release notes and QA checklist live 
 [docs/releases/v1.0.0.md](docs/releases/v1.0.0.md) and
 [docs/10-qa-checklist.md](docs/10-qa-checklist.md).
 
+## Branching and releases
+
+- `master` — development branch.
+- `production` — release-ready source. Every push runs the **Release** workflow
+  (validation plus unsigned bundles uploaded as GitHub Actions artifacts for 14
+  days).
+- Publishing: merge `master` into `production`, push it, then create and push an
+  annotated tag `vX.Y.Z` from `production`. The tagged run builds Windows, macOS
+  and Linux installers and creates a GitHub Release with the artifacts and
+  `SHA256SUMS.txt`.
+
+Installers are never committed to git; `release/` and `target/` stay ignored.
+
 Rust checks:
 
 ```bash

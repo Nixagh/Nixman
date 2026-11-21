@@ -3,15 +3,39 @@ name: Release
 on:
   workflow_dispatch:
   push:
+    branches:
+      - production
     tags:
       - "v*"
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
   bundle:
     name: Bundle (${{ matrix.os }})
+    needs: validate
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -49,3 +73,55 @@ jobs:
           path: target/release/bundle/**
           if-no-files-found: error
           retention-days: 14
+
+  publish:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: bundle
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nixman-*
+          path: artifacts
+
+      - name: Combine SHA-256 checksums
+        run: |
+          find artifacts -type f \
+            \( -iname '*.msi' -o -iname '*.exe' -o -iname '*.dmg' \
+            -o -iname '*.AppImage' -o -iname '*.deb' -o -iname '*.rpm' \
+            -o -iname '*.tar.gz' \) \
+            -exec sha256sum {} \; \
+            | sed 's#  artifacts/.*/##' \
+            | sort -k2 \
+            > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Prepare release notes
+        run: |
+          notes="docs/releases/${GITHUB_REF_NAME}.md"
+          if [ -f "$notes" ]; then
+            cp "$notes" RELEASE_BODY.md
+          else
+            printf '# Nixman %s\n\nUnsigned installers. Verify `SHA256SUMS.txt` before installing.\n' \
+              "$GITHUB_REF_NAME" > RELEASE_BODY.md
+          fi
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: Nixman ${{ github.ref_name }}
+          body_path: RELEASE_BODY.md
+          fail_on_unmatched_files: true
+          files: |
+            artifacts/**/*.msi
+            artifacts/**/*.exe
+            artifacts/**/*.dmg
+            artifacts/**/*.AppImage
+            artifacts/**/*.deb
+            artifacts/**/*.rpm
+            artifacts/**/*.tar.gz
+            SHA256SUMS.txt

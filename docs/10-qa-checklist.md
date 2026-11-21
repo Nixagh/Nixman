@@ -71,7 +71,7 @@ before publishing. Mark each item with date, OS and result.
 | Simple script (5 assertions) | ≤ 50ms | 49ms dev | Release bench M6/M7 |
 | Import 500 requests | ≤ 2s | ~0.1s | M4 fixture |
 | Search 10,000 history entries | ≤ 100ms | TBD | Palette fetches 1,000 recent |
-| Windows installer size | ≤ 15MB | NSIS 8.22 MiB; MSI 11.60 MiB | `target/release/bundle`, v1.0.0 |
+| Windows installer size | ≤ 15MB | NSIS 8.23 MiB; MSI 11.60 MiB | `target/release/bundle`, v1.0.0 |
 | RAM with 10MB response | ≤ 250MB | TBD | Task Manager |
 | P0/P1 bugs | 0 | TBD | After dogfood |
 
@@ -79,7 +79,12 @@ before publishing. Mark each item with date, OS and result.
 
 - [x] Version `1.0.0` in `package.json`, `Cargo.toml`, `tauri.conf.json`
 - [x] CHANGELOG and release notes updated
+- [x] Release build (CSP active): line numbers render left of code, variable colors
+      and dark editor surfaces are visible, and the tab right-click menu opens
+      (verified 2026-11-21 with isolated `dev.nixman.qa1` binary)
 - [x] Artifacts built locally: NSIS/MSI; release workflow configured for DMG/AppImage/DEB
+- [ ] `production` branch updated and tag pushed from it; GitHub Release contains
+      installers and `SHA256SUMS.txt`
 - [x] `SHA256SUMS.txt` generated next to local artifacts
 - [ ] Tag `v1.0.0` after dogfood sign-off
 - [ ] Release marked unsigned with install instructions
