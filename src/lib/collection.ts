@@ -5,6 +5,7 @@ import type {
   Request_Serialize as Request,
   RequestSettings_Serialize,
   Scripts_Serialize,
+  Variable_Serialize,
 } from "./ipc/bindings";
 import { newId } from "./id";
 import type { Draft } from "./requestTypes";
@@ -242,10 +243,68 @@ export function newFolderItem(name: string): Item {
     id: newId(),
     name,
     description: "",
+    variables: [],
     auth: { type: "inherit" },
     scripts: { ...DEFAULT_SCRIPTS },
     items: [],
   };
+}
+
+export function folderChainForRequest(
+  collection: Collection,
+  requestId: string | null,
+): Folder[] {
+  if (!requestId) {
+    return [];
+  }
+
+  const walk = (items: Item[], chain: Folder[]): Folder[] | null => {
+    for (const item of items) {
+      if (item.type === "request" && item.id === requestId) {
+        return chain;
+      }
+      if (item.type === "folder") {
+        const found = walk(item.items, [...chain, item]);
+        if (found) {
+          return found;
+        }
+      }
+    }
+    return null;
+  };
+
+  return walk(collection.items, []) ?? [];
+}
+
+export function updateFolderVariables(
+  collection: Collection,
+  folderId: string,
+  variables: Variable_Serialize[],
+): Collection {
+  const next = structuredClone(collection) as Collection;
+  const update = (items: Item[]): boolean => {
+    for (const item of items) {
+      if (item.type === "folder") {
+        if (item.id === folderId) {
+          item.variables = variables;
+          return true;
+        }
+        if (update(item.items)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  update(next.items);
+  return next;
+}
+
+export function updateCollectionVariables(
+  collection: Collection,
+  variables: Variable_Serialize[],
+): Collection {
+  return { ...collection, variables };
 }
 
 export function draftFromRequest(request: Request): Draft {

@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
+import { Copy, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import type {
@@ -6,6 +6,7 @@ import type {
   Variable_Serialize,
 } from "@/lib/ipc/bindings";
 import { newId } from "@/lib/id";
+import { normalizeEnvironmentColor } from "@/lib/variables";
 import { useDialogStore } from "@/stores/dialog";
 import { useLibraryStore } from "@/stores/library";
 import { useToastStore } from "@/stores/toast";
@@ -13,6 +14,17 @@ import { useToastStore } from "@/stores/toast";
 import { Modal } from "../ui/Modal";
 
 type VariableRow = Variable_Serialize & { id: string };
+
+const ENVIRONMENT_COLORS = [
+  "#16a34a",
+  "#0891b2",
+  "#2563eb",
+  "#7c3aed",
+  "#db2777",
+  "#dc2626",
+  "#d97706",
+  "#64748b",
+];
 
 function rowsFrom(values: Variable_Serialize[]): VariableRow[] {
   const rows = values.map((value) => ({ ...value, id: newId() }));
@@ -115,6 +127,14 @@ export function EnvironmentModal({ onClose }: EnvironmentModalProps) {
                     : "text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
                 }`}
               >
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{
+                    backgroundColor:
+                      normalizeEnvironmentColor(environment.color) ??
+                      "var(--var-environment)",
+                  }}
+                />
                 <span className="min-w-0 flex-1 truncate">{environment.name}</span>
                 {activeEnvironmentId === environment.id ? (
                   <span className="rounded-full border border-[var(--success)]/40 px-1 text-[8px] text-[var(--success)]">
@@ -135,6 +155,7 @@ export function EnvironmentModal({ onClose }: EnvironmentModalProps) {
               environment={selected}
               active={activeEnvironmentId === selected.id}
               onDeleted={() => setSelectedId("globals")}
+              onDuplicated={(id) => setSelectedId(id)}
             />
           ) : (
             <div className="flex h-full items-center justify-center text-[11px] text-[var(--text-faint)]">
@@ -151,15 +172,23 @@ function EnvironmentEditor({
   environment,
   active,
   onDeleted,
+  onDuplicated,
 }: {
   environment: Environment_Serialize;
   active: boolean;
   onDeleted: () => void;
+  onDuplicated: (id: string) => void;
 }) {
   const [name, setName] = useState(environment.name);
+  const [color, setColor] = useState<string | null>(
+    () => normalizeEnvironmentColor(environment.color) ?? null,
+  );
   const [rows, setRows] = useState<VariableRow[]>(() => rowsFrom(environment.values));
   const [saving, setSaving] = useState(false);
   const saveEnvironment = useLibraryStore((state) => state.saveEnvironment);
+  const duplicateEnvironment = useLibraryStore(
+    (state) => state.duplicateEnvironment,
+  );
   const activateEnvironment = useLibraryStore((state) => state.activateEnvironment);
   const deleteEnvironment = useLibraryStore((state) => state.deleteEnvironment);
 
@@ -171,6 +200,7 @@ function EnvironmentEditor({
     const saved = await saveEnvironment({
       ...environment,
       name: name.trim(),
+      color,
       values: valuesFrom(rows),
     });
     setSaving(false);
@@ -191,6 +221,14 @@ function EnvironmentEditor({
     const deleted = await deleteEnvironment(environment.id);
     if (deleted) {
       onDeleted();
+    }
+  };
+
+  const duplicate = async () => {
+    const copy = await duplicateEnvironment(environment.id);
+    if (copy) {
+      useToastStore.getState().push("Environment duplicated", "success");
+      onDuplicated(copy.id);
     }
   };
 
@@ -218,6 +256,15 @@ function EnvironmentEditor({
         )}
         <button
           type="button"
+          onClick={() => void duplicate()}
+          aria-label="Duplicate environment"
+          title="Duplicate environment"
+          className="flex h-[24px] w-[24px] items-center justify-center rounded text-[var(--text-faint)] hover:text-[var(--text)]"
+        >
+          <Copy size={12} />
+        </button>
+        <button
+          type="button"
           onClick={() => void remove()}
           aria-label="Delete environment"
           className="flex h-[24px] w-[24px] items-center justify-center rounded text-[var(--text-faint)] hover:text-[var(--danger)]"
@@ -227,6 +274,58 @@ function EnvironmentEditor({
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto p-3">
+        <div className="mb-3 flex flex-wrap items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-2)]/50 px-2.5 py-2">
+          <span className="mr-1 text-[9px] uppercase tracking-[0.06em] text-[var(--text-faint)]">
+            Token color
+          </span>
+          {ENVIRONMENT_COLORS.map((value) => (
+            <button
+              key={value}
+              type="button"
+              onClick={() => setColor(value)}
+              aria-label={`Use color ${value}`}
+              aria-pressed={color === value}
+              title={value}
+              className={`h-4 w-4 rounded-full border border-black/10 transition-transform hover:scale-110 ${
+                color === value
+                  ? "ring-2 ring-[var(--text)] ring-offset-2 ring-offset-[var(--surface-2)]"
+                  : ""
+              }`}
+              style={{ backgroundColor: value }}
+            />
+          ))}
+          <label
+            className="relative ml-1 flex h-5 items-center gap-1.5 rounded px-1 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)]"
+            title="Custom color"
+          >
+            <input
+              type="color"
+              value={color ?? "#16a34a"}
+              onChange={(event) => setColor(event.target.value)}
+              aria-label="Custom environment color"
+              className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            />
+            <span
+              className="h-4 w-4 rounded-full border border-[var(--border-strong)]"
+              style={{
+                backgroundColor:
+                  color && !ENVIRONMENT_COLORS.includes(color)
+                    ? color
+                    : "conic-gradient(from 0deg, #ef4444, #f59e0b, #22c55e, #3b82f6, #a855f7, #ef4444)",
+              }}
+            />
+            Custom
+          </label>
+          {color ? (
+            <button
+              type="button"
+              onClick={() => setColor(null)}
+              className="ml-auto rounded px-1.5 py-0.5 text-[10px] text-[var(--text-faint)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
+            >
+              Clear
+            </button>
+          ) : null}
+        </div>
         <VariableTable rows={rows} onChange={setRows} />
       </div>
 

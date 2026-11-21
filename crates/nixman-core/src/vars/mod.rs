@@ -81,6 +81,15 @@ pub fn resolve_spec(
     spec.url = url;
     record(tokens);
 
+    for entry in spec.query.iter_mut().filter(|entry| entry.enabled) {
+        let (key, tokens) = resolve_template(&entry.key, &values);
+        entry.key = key;
+        record(tokens);
+        let (value, tokens) = resolve_template(&entry.value, &values);
+        entry.value = value;
+        record(tokens);
+    }
+
     for header in spec.headers.iter_mut().filter(|header| header.enabled) {
         let (key, tokens) = resolve_template(&header.key, &values);
         header.key = key;
@@ -167,6 +176,11 @@ mod tests {
         let spec = RequestSpec {
             method: "POST".to_owned(),
             url: "{{baseUrl}}/users".to_owned(),
+            query: vec![HeaderEntry {
+                key: "tenant".to_owned(),
+                value: "{{tenant}}".to_owned(),
+                enabled: true,
+            }],
             headers: vec![HeaderEntry {
                 key: "Authorization".to_owned(),
                 value: "Bearer {{token}}".to_owned(),
@@ -189,6 +203,8 @@ mod tests {
 
         assert!(missing.is_empty());
         assert_eq!(resolved.url, "https://api.test/users");
+        assert_eq!(resolved.query[0].key, "tenant");
+        assert_eq!(resolved.query[0].value, "acme");
         assert_eq!(resolved.headers[0].value, "Bearer abc");
         assert_eq!(
             resolved.body,
@@ -206,6 +222,7 @@ mod tests {
             RequestSpec {
                 method: "GET".to_owned(),
                 url: "https://x/{{token}}".to_owned(),
+                query: Vec::new(),
                 headers: Vec::new(),
                 body: RequestBody::None,
                 timeout_ms: 30_000,

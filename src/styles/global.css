@@ -20,6 +20,12 @@
   --method-put: #2563eb;
   --method-patch: #9333ea;
   --method-delete: #dc2626;
+  --var-global: #0891b2;
+  --var-collection: #2563eb;
+  --var-folder: #d97706;
+  --var-environment: #16a34a;
+  --var-dynamic: #7c3aed;
+  --var-missing: #dc2626;
   --font-ui: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
   --font-code: "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace;
 }
@@ -44,6 +50,12 @@
   --method-put: #3b82f6;
   --method-patch: #a855f7;
   --method-delete: #ef4444;
+  --var-global: #22d3ee;
+  --var-collection: #60a5fa;
+  --var-folder: #f59e0b;
+  --var-environment: #22c55e;
+  --var-dynamic: #a78bfa;
+  --var-missing: #f87171;
 }
 
 html,
@@ -140,6 +152,84 @@ kbd {
 
 *::-webkit-scrollbar-track {
   background: transparent;
+}
+
+.cm-editor {
+  height: 100%;
+  font-family: var(--font-code);
+}
+
+.cm-tooltip {
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--text);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 0.28);
+  font-family: var(--font-ui);
+}
+
+.cm-tooltip.cm-tooltip-autocomplete > ul {
+  max-height: 220px;
+  font-family: var(--font-code);
+  font-size: 11px;
+}
+
+.cm-tooltip-autocomplete ul li {
+  padding: 3px 8px;
+  color: var(--text-muted);
+}
+
+.cm-tooltip-autocomplete ul li[aria-selected] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text);
+}
+
+.cm-completionLabel {
+  color: var(--text);
+}
+
+.cm-completionDetail {
+  margin-left: 8px;
+  font-size: 9px;
+  font-style: normal;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.cm-var-hover {
+  min-width: 150px;
+  max-width: 340px;
+  padding: 7px 9px;
+  font-family: var(--font-ui);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.cm-var-hover-key {
+  font-family: var(--font-code);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.cm-var-hover-meta {
+  font-size: 9px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.cm-var-hover-value {
+  margin-top: 3px;
+  font-family: var(--font-code);
+  word-break: break-all;
+  color: var(--text-muted);
+}
+
+.cm-var-hover-hint {
+  margin-top: 5px;
+  font-size: 9px;
+  color: var(--text-faint);
 }
 
 @media (prefers-reduced-motion: reduce) {

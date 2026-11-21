@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildUrlWithParams, normalizeUrl, parseQueryParams } from "./url";
+import { buildUrlWithParams, normalizeUrl, parseQueryParams, stripQuery } from "./url";
 
 describe("parseQueryParams", () => {
   it("parses encoded keys, values and plus signs", () => {
@@ -36,6 +36,14 @@ describe("buildUrlWithParams", () => {
       ]),
     ).toBe("https://api.test/users");
   });
+
+  it("keeps variable tokens readable in the URL display", () => {
+    expect(
+      buildUrlWithParams("https://api.test/users", [
+        { key: "q", value: "{{token}}", enabled: true },
+      ]),
+    ).toBe("https://api.test/users?q={{token}}");
+  });
 });
 
 describe("normalizeUrl", () => {
@@ -49,5 +57,11 @@ describe("normalizeUrl", () => {
 
   it("does not prefix URLs that start with a variable", () => {
     expect(normalizeUrl("{{baseUrl}}/health")).toBe("{{baseUrl}}/health");
+  });
+});
+
+describe("stripQuery", () => {
+  it("removes the query and keeps the hash", () => {
+    expect(stripQuery("{{baseUrl}}/health?a=1#top")).toBe("{{baseUrl}}/health#top");
   });
 });

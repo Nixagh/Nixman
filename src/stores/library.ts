@@ -48,6 +48,7 @@ type LibraryState = {
   ) => Promise<boolean>;
   deleteCollection: (id: string) => Promise<boolean>;
   createEnvironment: (name: string) => Promise<Environment_Serialize | null>;
+  duplicateEnvironment: (id: string) => Promise<Environment_Serialize | null>;
   saveEnvironment: (environment: Environment_Serialize) => Promise<boolean>;
   deleteEnvironment: (id: string) => Promise<boolean>;
   activateEnvironment: (id: string | null) => Promise<boolean>;
@@ -222,6 +223,30 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       useToastStore.getState().push(errorMessage(error), "error");
       return null;
     }
+  },
+
+  duplicateEnvironment: async (id) => {
+    const source = get().environments.find((environment) => environment.id === id);
+    if (!source) {
+      return null;
+    }
+
+    const created = await get().createEnvironment(`${source.name} copy`);
+    if (!created) {
+      return null;
+    }
+
+    const duplicate = {
+      ...created,
+      color: source.color,
+      values: structuredClone(source.values),
+    };
+    const saved = await get().saveEnvironment(duplicate);
+    if (!saved) {
+      await get().deleteEnvironment(created.id);
+      return null;
+    }
+    return duplicate;
   },
 
   saveEnvironment: async (environment) => {

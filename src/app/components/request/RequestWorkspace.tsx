@@ -1,9 +1,13 @@
-import { ChevronDown, Plus, Save, Send, X } from "lucide-react";
+import { ChevronDown, Plus, Redo2, Save, Send, Undo2, X } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 
-import { findCollection } from "@/lib/collection";
+import { findCollection, folderChainForRequest } from "@/lib/collection";
 import { methodColor, HTTP_METHODS } from "@/lib/method";
-import { missingTokens, mergeVariables } from "@/lib/variables";
+import {
+  isDynamicVariable,
+  mergeVariables,
+  type ScopeVariable,
+} from "@/lib/variables";
 import { useDialogStore } from "@/stores/dialog";
 import { useLibraryStore } from "@/stores/library";
 import {
@@ -12,11 +16,13 @@ import {
   type BodyMode,
   type RequestTab,
 } from "@/stores/request";
+import { useToastStore } from "@/stores/toast";
 
 import { ResponsePane } from "../response/ResponsePane";
+import { VariableDialog, type VariableScopeOption } from "../variables/VariableDialog";
 import { KeyValueEditor } from "./KeyValueEditor";
 import { SaveRequestDialog } from "./SaveRequestDialog";
-import { VariableInput } from "./VariableInput";
+import { TemplateEditor } from "./TemplateEditor";
 
 const TABS: Array<{ id: RequestTab; label: string }> = [
   { id: "params", label: "Params" },
@@ -47,6 +53,8 @@ export function RequestWorkspace() {
   const send = useRequestStore((state) => state.send);
   const cancel = useRequestStore((state) => state.cancel);
   const saveActive = useRequestStore((state) => state.saveActive);
+  const undo = useRequestStore((state) => state.undo);
+  const redo = useRequestStore((state) => state.redo);
 
   const collections = useLibraryStore((state) => state.collections);
   const environments = useLibraryStore((state) => state.environments);
@@ -56,6 +64,10 @@ export function RequestWorkspace() {
   const globals = useLibraryStore((state) => state.globals);
 
   const [saveOpen, setSaveOpen] = useState(false);
+  const [variableDialog, setVariableDialog] = useState<{
+    token: string;
+    existing: ScopeVariable | null;
+  } | null>(null);
 
   const handleSave = useCallback(async () => {
     const current = useRequestStore
@@ -82,12 +94,28 @@ export function RequestWorkspace() {
       } else if (event.key.toLowerCase() === "s") {
         event.preventDefault();
         void handleSave();
+      } else if (event.key.toLowerCase() === "z") {
+        if (document.querySelector('[role="dialog"]')) {
+          return;
+        }
+        event.preventDefault();
+        if (event.shiftKey) {
+          redo();
+        } else {
+          undo();
+        }
+      } else if (event.key.toLowerCase() === "y") {
+        if (document.querySelector('[role="dialog"]')) {
+          return;
+        }
+        event.preventDefault();
+        redo();
       }
     };
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [send, handleSave]);
+  }, [send, handleSave, undo, redo]);
 
   if (!tab) {
     return null;
@@ -96,19 +124,66 @@ export function RequestWorkspace() {
   const collection = findCollection(collections, tab.collectionId);
   const environment =
     environments.find((value) => value.id === activeEnvironmentId) ?? null;
+  const folderChain = collection
+    ? folderChainForRequest(collection, tab.requestId)
+    : [];
   const variables = mergeVariables({
     globals,
     collection: collection?.variables ?? [],
+    folders: folderChain.map((folder) => ({
+      id: folder.id,
+      name: folder.name,
+      variables: folder.variables,
+    })),
     environment: environment?.values ?? [],
+    environmentColor: environment?.color ?? null,
   });
-  const missing = missingTokens(
-    [
-      tab.draft.url,
-      ...tab.draft.headers.map((row) => `${row.key} ${row.value}`),
-      ...(tab.draft.bodyMode === "raw" ? [tab.draft.bodyText] : []),
-    ],
-    variables,
-  );
+
+  const scopeOptions: VariableScopeOption[] = [
+    { id: "globals", kind: "globals", label: "Globals", variables: globals },
+    ...(collection
+      ? [
+          {
+            id: `collection:${collection.id}`,
+            kind: "collection" as const,
+            label: `Collection · ${collection.name}`,
+            collectionId: collection.id,
+            variables: collection.variables,
+          },
+        ]
+      : []),
+    ...folderChain.map((folder) => ({
+      id: `folder:${folder.id}`,
+      kind: "folder" as const,
+      label: `Folder · ${folder.name}`,
+      collectionId: collection?.id,
+      folderId: folder.id,
+      variables: folder.variables,
+    })),
+    ...(environment
+      ? [
+          {
+            id: `environment:${environment.id}`,
+            kind: "environment" as const,
+            label: `Environment · ${environment.name}`,
+            environmentId: environment.id,
+            color: environment.color,
+            variables: environment.values,
+          },
+        ]
+      : []),
+  ];
+
+  const openVariable = (token: string) => {
+    const existing = variables.find((variable) => variable.key === token) ?? null;
+    if (!existing && isDynamicVariable(token)) {
+      useToastStore
+        .getState()
+        .push(`{{${token}}} is generated when the request is sent.`, "info");
+      return;
+    }
+    setVariableDialog({ token, existing });
+  };
 
   const closeWithConfirm = async (id: string, dirty: boolean, isNew: boolean) => {
     if (dirty || isNew) {
@@ -208,15 +283,36 @@ export function RequestWorkspace() {
           />
         </div>
 
-        <VariableInput
+        <TemplateEditor
           value={tab.draft.url}
           onChange={setUrl}
           variables={variables}
+          onVariableClick={openVariable}
           placeholder="https://api.example.com/users"
           ariaLabel="Request URL"
-          containerClassName="min-w-0 flex-1"
-          inputClassName="h-[32px] w-full rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2.5 font-mono text-[12px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)]"
+          className="h-[32px] min-w-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
         />
+
+        <button
+          type="button"
+          onClick={undo}
+          disabled={tab.history.length === 0}
+          aria-label="Undo"
+          title="Undo (Ctrl+Z)"
+          className="flex h-[32px] w-[26px] items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:opacity-35"
+        >
+          <Undo2 size={13} />
+        </button>
+        <button
+          type="button"
+          onClick={redo}
+          disabled={tab.future.length === 0}
+          aria-label="Redo"
+          title="Redo (Ctrl+Shift+Z)"
+          className="flex h-[32px] w-[26px] items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:opacity-35"
+        >
+          <Redo2 size={13} />
+        </button>
 
         <button
           type="button"
@@ -253,17 +349,6 @@ export function RequestWorkspace() {
           </button>
         )}
       </div>
-
-      {missing.length > 0 ? (
-        <div className="flex shrink-0 items-center gap-2 border-b border-[var(--warning)]/30 bg-[var(--warning)]/10 px-3 py-1.5 text-[10px] text-[var(--warning)]">
-          <span>Unresolved variables:</span>
-          {missing.map((token) => (
-            <span key={token} className="rounded border border-[var(--warning)]/30 px-1 font-mono">
-              {`{{${token}}}`}
-            </span>
-          ))}
-        </div>
-      ) : null}
 
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="flex min-h-0 flex-1 flex-col bg-[var(--surface)]">
@@ -332,6 +417,9 @@ export function RequestWorkspace() {
                 <KeyValueEditor
                   rows={tab.draft.params}
                   onChange={setParams}
+                  variables={variables}
+                  onVariableClick={openVariable}
+                  rowLabel="Param"
                   keyPlaceholder="param"
                   valuePlaceholder="value"
                 />
@@ -346,6 +434,9 @@ export function RequestWorkspace() {
                 <KeyValueEditor
                   rows={tab.draft.headers}
                   onChange={setHeaders}
+                  variables={variables}
+                  onVariableClick={openVariable}
+                  rowLabel="Header"
                   keyPlaceholder="Header"
                   valuePlaceholder="Value"
                 />
@@ -356,8 +447,10 @@ export function RequestWorkspace() {
               <BodyEditor
                 mode={tab.draft.bodyMode}
                 body={tab.draft.bodyText}
+                variables={variables}
                 onMode={setBodyMode}
                 onBody={setBodyText}
+                onVariableClick={openVariable}
               />
             ) : null}
           </div>
@@ -374,6 +467,15 @@ export function RequestWorkspace() {
           onClose={() => setSaveOpen(false)}
         />
       ) : null}
+
+      {variableDialog ? (
+        <VariableDialog
+          token={variableDialog.token}
+          existing={variableDialog.existing}
+          options={scopeOptions}
+          onClose={() => setVariableDialog(null)}
+        />
+      ) : null}
     </div>
   );
 }
@@ -381,11 +483,20 @@ export function RequestWorkspace() {
 type BodyEditorProps = {
   mode: BodyMode;
   body: string;
+  variables: ReturnType<typeof mergeVariables>;
   onMode: (mode: BodyMode) => void;
   onBody: (body: string) => void;
+  onVariableClick: (token: string) => void;
 };
 
-function BodyEditor({ mode, body, onMode, onBody }: BodyEditorProps) {
+function BodyEditor({
+  mode,
+  body,
+  variables,
+  onMode,
+  onBody,
+  onVariableClick,
+}: BodyEditorProps) {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex items-center gap-1">
@@ -409,12 +520,15 @@ function BodyEditor({ mode, body, onMode, onBody }: BodyEditorProps) {
       </div>
 
       {mode === "raw" ? (
-        <textarea
+        <TemplateEditor
           value={body}
-          onChange={(event) => onBody(event.target.value)}
+          onChange={onBody}
+          variables={variables}
+          onVariableClick={onVariableClick}
           placeholder={'{\n  "name": "Nixman"\n}'}
-          spellCheck={false}
-          className="min-h-[120px] w-full flex-1 resize-none rounded-md border border-[var(--border)] bg-[var(--surface-2)] p-3 font-mono text-[11px] leading-5 text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)]"
+          ariaLabel="Request body"
+          variant="body"
+          className="min-h-[160px] flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
         />
       ) : (
         <div className="flex min-h-[120px] flex-1 items-center justify-center rounded-md border border-dashed border-[var(--border)] text-[11px] text-[var(--text-faint)]">

@@ -304,7 +304,7 @@ cache LRU 20 entry; temp file dọn khi bị evict hoặc khi app thoát.
 | Hạng mục | Ngân sách |
 |---|---|
 | Cold start → UI tương tác | ≤ 1.5s (Windows, SSD) |
-| JS bundle ban đầu | ≤ 700KB gzip; CodeMirror + màn hình phụ load lazy |
+| JS bundle ban đầu | ≤ 700KB gzip; CodeMirror core trong bundle, editor lớn/màn hình phụ lazy-load |
 | Typing trong URL/headers | Không block main thread > 16ms |
 | Response list > 1.000 dòng | Virtualized (`@tanstack/react-virtual`) |
 | Import 500 request | ≤ 2s (parse + write) |

@@ -265,7 +265,12 @@ export function ResponsePane() {
                   ) : null}
 
                   {envelope.body.kind === "text" ? (
-                    <pre className="min-h-0 flex-1 overflow-auto whitespace-pre p-3 font-mono text-[11px] leading-5 text-[var(--text)]">
+                    <pre
+                      key={envelope.requestId}
+                      aria-label="Response body"
+                      tabIndex={0}
+                      className="min-h-0 flex-1 overflow-auto whitespace-pre p-3 font-mono text-[11px] leading-5 text-[var(--text)] outline-none"
+                    >
                       {displayText}
                     </pre>
                   ) : envelope.body.kind === "empty" ? (

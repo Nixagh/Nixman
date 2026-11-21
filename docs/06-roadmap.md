@@ -110,12 +110,14 @@ không mất draft; Boa spike kết luận rõ ràng.
 
 **Trạng thái (2026-11-21):** Hoàn tất phần cốt lõi — model + storage atomic/backup, CRUD
 collection/folder/request qua menu, multi-tab + draft restore, environment/globals + resolver
-biến, autocomplete URL, Save/Save As, settings library path/change copy. Deferred:
+biến, autocomplete URL, Save/Save As, settings library path/change copy. Bổ sung sau M2 cùng
+ngày: folder variables + editor variables cho collection/folder, CodeMirror template fields
+ở URL/params/headers/body (màu token theo scope, hover xem giá trị, click sửa/tạo nhanh,
+autocomplete), environment token color (palette/custom + dot switcher), duplicate environment,
+undo/redo và Tab trong body. Deferred:
 
 - Boa spike chuyển sang đầu M5 (cùng lúc bắt đầu script engine) để tránh block UI M2.
-- Drag-drop reorder/move item và editor collection variables dời sang M3/M6; CRUD qua menu
-  đã cover create/rename/delete.
-- Autocomplete hiện có ở URL; headers/body mới có warning unresolved (autocomplete đầy đủ M3).
+- Drag-drop reorder/move item dời sang M6; CRUD qua menu đã cover create/rename/delete.
 - Proxy hệ thống tạm tắt (`no_proxy`) đến khi có UI proxy ở M3.
 
 ### M3 — Request features, history & GraphQL (9 ngày)
@@ -184,7 +186,7 @@ lỗi không làm mất response; `pm.sendRequest` hoạt động và bị chặ
 - [ ] Splitter/collapse cho request–response (sidebar collapse đã có từ M0), empty states,
       toasts, confirms, loading skeletons.
 - [ ] Global search (Ctrl+K) cơ bản trên tên/URL request + history (palette đầy đủ: Should).
-- [ ] Performance pass: lazy CodeMirror, virtualization, profile cold start; đạt budget.
+- [ ] Performance pass: lazy-load editor lớn/màn hình phụ, virtualization, profile cold start; đạt budget.
 - [ ] Packaging: icon, NSIS (+MSI nếu kịp), dmg, AppImage/deb, checksum, README cài đặt unsigned.
 - [ ] Docs: user guide ngắn, dev README (build/test), CHANGELOG, release notes.
 - [ ] QA checklist đầy đủ trên Windows; smoke macOS/Linux; test trên VM sạch.

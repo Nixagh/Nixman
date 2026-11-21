@@ -6,6 +6,7 @@ import {
   draftFromRequest,
   findCollection,
   findRequest,
+  folderChainForRequest,
   requestFromDraft,
   updateRequestItem,
 } from "@/lib/collection";
@@ -31,7 +32,7 @@ import type {
   RequestTab,
 } from "@/lib/requestTypes";
 import { createRow, ensureTrailingRow, type KeyValueRow } from "@/lib/rows";
-import { buildUrlWithParams, normalizeUrl, parseQueryParams } from "@/lib/url";
+import { buildUrlWithParams, normalizeUrl, parseQueryParams, stripQuery } from "@/lib/url";
 import { mergeVariables, toHeaderEntries } from "@/lib/variables";
 
 import { useLibraryStore } from "./library";
@@ -64,6 +65,8 @@ export type RequestTabState = {
   dirty: boolean;
   activeEditorTab: RequestTab;
   draft: Draft;
+  history: Draft[];
+  future: Draft[];
   response: ResponseState;
   activeRequestId: string | null;
   responseCollapsed: boolean;
@@ -76,6 +79,11 @@ type RequestState = {
   openRequest: (collectionId: string, requestId: string) => void;
   closeTab: (id: string) => void;
   closeTabsForRequests: (requestIds: string[]) => void;
+  syncRequestName: (
+    collectionId: string,
+    requestId: string,
+    name: string,
+  ) => void;
   activateTab: (id: string) => void;
   setActiveEditorTab: (tab: RequestTab) => void;
   setMethod: (method: string) => void;
@@ -84,6 +92,8 @@ type RequestState = {
   setHeaders: (rows: KeyValueRow[]) => void;
   setBodyMode: (mode: BodyMode) => void;
   setBodyText: (text: string) => void;
+  undo: () => void;
+  redo: () => void;
   toggleResponseCollapsed: () => void;
   send: () => Promise<void>;
   cancel: () => void;
@@ -151,6 +161,8 @@ function makeTab(input: {
     dirty: input.dirty,
     activeEditorTab: input.activeEditorTab ?? "params",
     draft: input.draft,
+    history: [],
+    future: [],
     response: idleResponse(),
     activeRequestId: null,
     responseCollapsed: false,
@@ -200,6 +212,13 @@ function normalizeIpcError(error: unknown): IpcError {
 function variablesForTab(tab: RequestTabState): HeaderEntry_Deserialize[] {
   const library = useLibraryStore.getState();
   const collection = findCollection(library.collections, tab.collectionId);
+  const folders = collection
+    ? folderChainForRequest(collection, tab.requestId).map((folder) => ({
+        id: folder.id,
+        name: folder.name,
+        variables: folder.variables,
+      }))
+    : [];
   const environment =
     library.environments.find(
       (value) => value.id === library.activeEnvironmentId,
@@ -209,6 +228,7 @@ function variablesForTab(tab: RequestTabState): HeaderEntry_Deserialize[] {
     mergeVariables({
       globals: library.globals,
       collection: collection?.variables ?? [],
+      folders,
       environment: environment?.values ?? [],
     }),
   );
@@ -301,6 +321,15 @@ export const useRequestStore = create<RequestState>((set, get) => ({
       };
     }),
 
+  syncRequestName: (collectionId, requestId, name) =>
+    set((state) => ({
+      tabs: state.tabs.map((tab) =>
+        tab.collectionId === collectionId && tab.requestId === requestId
+          ? { ...tab, name }
+          : tab,
+      ),
+    })),
+
   activateTab: (id) => set({ activeTabId: id }),
 
   setActiveEditorTab: (editorTab) => {
@@ -341,6 +370,42 @@ export const useRequestStore = create<RequestState>((set, get) => ({
 
   setBodyText: (text) =>
     updateDraftAction(set, get, (draft) => ({ ...draft, bodyText: text })),
+
+  undo: () =>
+    set((state) => {
+      const tab = activeTab(state);
+      const previous = tab?.history.at(-1);
+      if (!tab || !previous) {
+        return {};
+      }
+      return {
+        tabs: updateTab(state.tabs, tab.id, (current) => ({
+          ...current,
+          draft: previous,
+          history: current.history.slice(0, -1),
+          future: [current.draft, ...current.future].slice(0, 100),
+          dirty: true,
+        })),
+      };
+    }),
+
+  redo: () =>
+    set((state) => {
+      const tab = activeTab(state);
+      const next = tab?.future[0];
+      if (!tab || !next) {
+        return {};
+      }
+      return {
+        tabs: updateTab(state.tabs, tab.id, (current) => ({
+          ...current,
+          draft: next,
+          history: [...current.history, current.draft].slice(-100),
+          future: current.future.slice(1),
+          dirty: true,
+        })),
+      };
+    }),
 
   toggleResponseCollapsed: () => {
     const state = get();
@@ -402,7 +467,14 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     const startedAt = Date.now();
     const spec: RequestSpec_Deserialize = {
       method: tab.draft.method,
-      url: buildUrlWithParams(normalized, tab.draft.params),
+      url: stripQuery(normalized),
+      query: tab.draft.params
+        .filter((row) => row.enabled && row.key.trim() !== "")
+        .map((row) => ({
+          key: row.key.trim(),
+          value: row.value,
+          enabled: true,
+        })),
       headers: tab.draft.headers
         .filter((row) => row.enabled && row.key.trim() !== "")
         .map((row) => ({
@@ -725,6 +797,8 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         dirty,
         activeEditorTab: persisted.activeEditorTab,
         draft: persisted.draft,
+        history: [],
+        future: [],
         response: idleResponse(),
         activeRequestId: null,
         responseCollapsed: false,
@@ -758,6 +832,8 @@ function updateDraftAction(
     tabs: updateTab(state.tabs, tab.id, (current) => ({
       ...current,
       draft: updater(current.draft),
+      history: [...current.history, current.draft].slice(-100),
+      future: [],
       dirty: true,
     })),
   });

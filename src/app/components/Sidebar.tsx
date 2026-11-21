@@ -1,5 +1,6 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
+  Braces,
   ChevronDown,
   ChevronRight,
   FilePlus2,
@@ -33,6 +34,7 @@ import { methodColor } from "@/lib/method";
 import { useDialogStore } from "@/stores/dialog";
 import { useLibraryStore } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
+import { useScopeVariablesStore } from "@/stores/scopeVariables";
 
 export function Sidebar() {
   const collections = useLibraryStore((state) => state.collections);
@@ -318,6 +320,14 @@ function CollectionMenu({ collection }: { collection: Collection }) {
           onSelect: () => void createFolder(collection, null),
         },
         {
+          label: "Edit variables…",
+          icon: <Braces size={12} />,
+          onSelect: () =>
+            useScopeVariablesStore
+              .getState()
+              .open(collection.id, null, `${collection.name} variables`),
+        },
+        {
           label: "Rename",
           icon: <Pencil size={12} />,
           onSelect: () => void renameCollection(collection),
@@ -355,6 +365,14 @@ function FolderMenu({
           label: "New folder",
           icon: <FolderPlus size={12} />,
           onSelect: () => void createFolder(collection, folderId),
+        },
+        {
+          label: "Edit variables…",
+          icon: <Braces size={12} />,
+          onSelect: () =>
+            useScopeVariablesStore
+              .getState()
+              .open(collection.id, folderId, `${name} variables`),
         },
         {
           label: "Rename",
@@ -559,11 +577,16 @@ async function renameRequest(
   if (!name?.trim()) {
     return;
   }
-  await useLibraryStore
+  const updated = await useLibraryStore
     .getState()
     .updateCollection(collection.id, (current) =>
       renameItem(current, requestId, name.trim()),
     );
+  if (updated) {
+    useRequestStore
+      .getState()
+      .syncRequestName(collection.id, requestId, name.trim());
+  }
 }
 
 async function deleteItem(

@@ -12,6 +12,8 @@ pub struct Environment {
     pub id: String,
     pub name: String,
     #[serde(default)]
+    pub color: Option<String>,
+    #[serde(default)]
     pub values: Vec<Variable>,
 }
 
@@ -26,6 +28,7 @@ impl Environment {
             kind: environment_kind(),
             id: super::new_id(),
             name: name.into(),
+            color: None,
             values: Vec::new(),
         }
     }

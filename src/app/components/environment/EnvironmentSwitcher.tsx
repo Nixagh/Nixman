@@ -2,6 +2,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown, Settings2 } from "lucide-react";
 import { useState } from "react";
 
+import { normalizeEnvironmentColor } from "@/lib/variables";
 import { useLibraryStore } from "@/stores/library";
 
 import { EnvironmentModal } from "./EnvironmentModal";
@@ -32,8 +33,17 @@ export function EnvironmentSwitcher() {
           >
             <span
               className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                active ? "bg-[var(--success)]" : "bg-[var(--text-faint)]"
+                active ? "" : "bg-[var(--text-faint)]"
               }`}
+              style={
+                active
+                  ? {
+                      backgroundColor:
+                        normalizeEnvironmentColor(active.color) ??
+                        "var(--var-environment)",
+                    }
+                  : undefined
+              }
             />
             <span className="hidden truncate lg:inline">
               {active?.name ?? "No environment"}
@@ -65,6 +75,14 @@ export function EnvironmentSwitcher() {
                 onSelect={() => void activateEnvironment(environment.id)}
                 className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[11px] text-[var(--text)] outline-none data-[highlighted]:bg-[var(--surface)]"
               >
+                <span
+                  className="h-1.5 w-1.5 shrink-0 rounded-full"
+                  style={{
+                    backgroundColor:
+                      normalizeEnvironmentColor(environment.color) ??
+                      "var(--var-environment)",
+                  }}
+                />
                 <span className="flex-1 truncate">{environment.name}</span>
                 {activeEnvironmentId === environment.id ? (
                   <Check size={12} className="text-[var(--accent)]" />

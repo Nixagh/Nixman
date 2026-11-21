@@ -43,6 +43,17 @@ export function parseQueryParams(rawUrl: string): QueryParam[] {
     });
 }
 
+function encodePreservingTokens(value: string): string {
+  return value
+    .split(/(\{\{[^{}]*\}\})/g)
+    .map((part) =>
+      part.startsWith("{{") && part.endsWith("}}")
+        ? part
+        : encodeURIComponent(part),
+    )
+    .join("");
+}
+
 /** Rebuild a URL's query string from rows; disabled/blank rows are omitted. */
 export function buildUrlWithParams(rawUrl: string, params: QueryParam[]): string {
   const [withoutHash, hash] = splitHash(rawUrl);
@@ -53,11 +64,19 @@ export function buildUrlWithParams(rawUrl: string, params: QueryParam[]): string
     .filter((param) => param.enabled && param.key.trim() !== "")
     .map(
       (param) =>
-        `${encodeURIComponent(param.key.trim())}=${encodeURIComponent(param.value)}`,
+        `${encodePreservingTokens(param.key.trim())}=${encodePreservingTokens(param.value)}`,
     )
     .join("&");
 
   return `${base}${query ? `?${query}` : ""}${hash}`;
+}
+
+/** Remove the query string while preserving the path and hash. */
+export function stripQuery(rawUrl: string): string {
+  const [withoutHash, hash] = splitHash(rawUrl);
+  const queryIndex = withoutHash.indexOf("?");
+  const base = queryIndex === -1 ? withoutHash : withoutHash.slice(0, queryIndex);
+  return `${base}${hash}`;
 }
 
 /** Add a default scheme when the user types a bare host (Postman-style). */

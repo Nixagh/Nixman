@@ -140,6 +140,13 @@ impl Library {
     pub fn save_environment(&self, environment: &Environment) -> CoreResult<()> {
         validate_name(&environment.name, "environment")?;
         validate_file_id(&environment.id)?;
+        if let Some(color) = &environment.color
+            && !is_hex_color(color)
+        {
+            return Err(CoreError::Validation(
+                "environment color must be a #RRGGBB hex value".to_owned(),
+            ));
+        }
         if environment.values.len() > 500 {
             return Err(CoreError::Validation(
                 "environment exceeds the 500 variable limit".to_owned(),
@@ -437,6 +444,11 @@ fn validate_items(
             Item::Folder(folder) => {
                 validate_item_id(&folder.id, ids)?;
                 validate_name(&folder.name, "folder")?;
+                if folder.variables.len() > 500 {
+                    return Err(CoreError::Validation(
+                        "folder exceeds the 500 variable limit".to_owned(),
+                    ));
+                }
                 validate_items(&folder.items, depth + 1, count, ids)?;
             }
             Item::Request(request) => {
@@ -491,6 +503,11 @@ fn validate_file_id(id: &str) -> CoreResult<()> {
     } else {
         Err(validate_error_for_id(id))
     }
+}
+
+fn is_hex_color(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    bytes.len() == 7 && bytes[0] == b'#' && bytes[1..].iter().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn validate_item_id(id: &str, ids: &mut HashSet<String>) -> CoreResult<()> {
@@ -707,6 +724,20 @@ mod tests {
         let snapshot = library.snapshot().expect("snapshot");
         assert_eq!(snapshot.active_environment_id, Some(environment.id));
         assert_eq!(snapshot.globals.len(), 1);
+    }
+
+    #[test]
+    fn environment_color_roundtrip_and_validation() {
+        let (_dir, library) = library();
+        let mut environment = library.create_environment("Dev").expect("env");
+        environment.color = Some("#2563eb".to_owned());
+        library.save_environment(&environment).expect("save color");
+
+        let snapshot = library.snapshot().expect("snapshot");
+        assert_eq!(snapshot.environments[0].color.as_deref(), Some("#2563eb"));
+
+        environment.color = Some("blue".to_owned());
+        assert!(library.save_environment(&environment).is_err());
     }
 
     #[test]

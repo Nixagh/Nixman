@@ -68,6 +68,8 @@ pub struct Folder {
     #[serde(default)]
     pub description: String,
     #[serde(default)]
+    pub variables: Vec<Variable>,
+    #[serde(default)]
     pub auth: Auth,
     #[serde(default)]
     pub scripts: Scripts,
@@ -81,6 +83,7 @@ impl Folder {
             id: super::new_id(),
             name: name.into(),
             description: String::new(),
+            variables: Vec::new(),
             auth: Auth::default(),
             scripts: Scripts::default(),
             items: Vec::new(),

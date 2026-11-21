@@ -137,6 +137,7 @@ export type Environment_Deserialize = {
 	kind?: string,
 	id: string,
 	name: string,
+	color?: string | null,
 	values?: Variable_Deserialize[],
 };
 
@@ -145,6 +146,7 @@ export type Environment_Serialize = {
 	kind: string,
 	id: string,
 	name: string,
+	color: string | null,
 	values: Variable_Serialize[],
 };
 
@@ -154,6 +156,7 @@ export type Folder_Deserialize = {
 	id: string,
 	name: string,
 	description?: string,
+	variables?: Variable_Deserialize[],
 	auth?: Auth_Deserialize,
 	scripts?: Scripts_Deserialize,
 	items?: Item_Deserialize[],
@@ -163,6 +166,7 @@ export type Folder_Serialize = {
 	id: string,
 	name: string,
 	description: string,
+	variables: Variable_Serialize[],
 	auth: Auth_Serialize,
 	scripts: Scripts_Serialize,
 	items: Item_Serialize[],
@@ -271,6 +275,7 @@ export type RequestSpec = RequestSpec_Serialize | RequestSpec_Deserialize;
 export type RequestSpec_Deserialize = {
 	method: string,
 	url: string,
+	query?: HeaderEntry_Deserialize[],
 	headers?: HeaderEntry_Deserialize[],
 	body?: RequestBody,
 	timeoutMs?: number,
@@ -280,6 +285,7 @@ export type RequestSpec_Deserialize = {
 export type RequestSpec_Serialize = {
 	method: string,
 	url: string,
+	query: HeaderEntry_Serialize[],
 	headers: HeaderEntry_Serialize[],
 	body: RequestBody,
 	timeoutMs: number,

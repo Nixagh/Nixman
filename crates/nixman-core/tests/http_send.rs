@@ -20,6 +20,7 @@ fn request(url: &str) -> RequestSpec {
     RequestSpec {
         method: "GET".to_owned(),
         url: url.to_owned(),
+        query: Vec::new(),
         headers: Vec::new(),
         body: RequestBody::None,
         timeout_ms: 5_000,
@@ -85,6 +86,7 @@ async fn post_raw_json_sets_content_type() {
     let mock = server.mock(|when, then| {
         when.method(POST)
             .path("/echo")
+            .query_param("tenant", "acme")
             .header("content-type", "application/json")
             .body(r#"{"a":1}"#);
         then.status(201).body("created");
@@ -93,6 +95,11 @@ async fn post_raw_json_sets_content_type() {
     let engine = engine(1024 * 1024);
     let mut spec = request(&server.url("/echo"));
     spec.method = "POST".to_owned();
+    spec.query.push(HeaderEntry {
+        key: "tenant".to_owned(),
+        value: "acme".to_owned(),
+        enabled: true,
+    });
     spec.body = RequestBody::Raw {
         content: r#"{"a":1}"#.to_owned(),
     };

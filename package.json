@@ -21,6 +21,10 @@
     "gen:bindings": "cargo run --manifest-path src-tauri/Cargo.toml --bin export_bindings"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
     "@radix-ui/react-dropdown-menu": "^2.2.1",
     "@radix-ui/react-tooltip": "^1.4.1",
     "@tauri-apps/api": "^2.12.5",

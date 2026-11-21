@@ -3,13 +3,30 @@ import type {
   Variable_Serialize,
 } from "./ipc/bindings";
 
-export type VariableScope = "globals" | "collection" | "environment";
+export type VariableScope = "globals" | "collection" | "folder" | "environment";
 
 export type ScopeVariable = {
   key: string;
   value: string;
   secret: boolean;
   scope: VariableScope;
+  scopeId?: string;
+  scopeLabel: string;
+  color?: string;
+};
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+export function normalizeEnvironmentColor(
+  value: string | null | undefined,
+): string | undefined {
+  return value && HEX_COLOR.test(value) ? value.toLowerCase() : undefined;
+}
+
+export type FolderVariableScope = {
+  id: string;
+  name: string;
+  variables: Variable_Serialize[];
 };
 
 export const DYNAMIC_VARIABLES = [
@@ -23,16 +40,19 @@ export const DYNAMIC_VARIABLES = [
 export function mergeVariables(input: {
   globals?: Variable_Serialize[];
   collection?: Variable_Serialize[];
+  folders?: FolderVariableScope[];
   environment?: Variable_Serialize[];
+  environmentColor?: string | null;
 }): ScopeVariable[] {
   const merged = new Map<string, ScopeVariable>();
-  const scopes: Array<[VariableScope, Variable_Serialize[] | undefined]> = [
-    ["globals", input.globals],
-    ["collection", input.collection],
-    ["environment", input.environment],
-  ];
 
-  for (const [scope, values] of scopes) {
+  const add = (
+    scope: VariableScope,
+    values: Variable_Serialize[] | undefined,
+    scopeLabel: string,
+    scopeId?: string,
+    color?: string,
+  ) => {
     for (const variable of values ?? []) {
       const key = variable.key.trim();
       if (!variable.enabled || !key) {
@@ -43,11 +63,47 @@ export function mergeVariables(input: {
         value: variable.value,
         secret: variable.secret,
         scope,
+        scopeId,
+        scopeLabel,
+        color,
       });
     }
+  };
+
+  add("globals", input.globals, "Globals");
+  add("collection", input.collection, "Collection");
+  for (const folder of input.folders ?? []) {
+    add("folder", folder.variables, folder.name, folder.id);
   }
+  add(
+    "environment",
+    input.environment,
+    "Environment",
+    undefined,
+    normalizeEnvironmentColor(input.environmentColor),
+  );
 
   return [...merged.values()];
+}
+
+export function variableColor(variable?: ScopeVariable): string {
+  if (!variable) {
+    return "var(--var-missing)";
+  }
+  switch (variable.scope) {
+    case "globals":
+      return "var(--var-global)";
+    case "collection":
+      return "var(--var-collection)";
+    case "folder":
+      return "var(--var-folder)";
+    case "environment":
+      return variable.color ?? "var(--var-environment)";
+  }
+}
+
+export function isDynamicVariable(token: string): boolean {
+  return (DYNAMIC_VARIABLES as readonly string[]).includes(token);
 }
 
 export function toHeaderEntries(

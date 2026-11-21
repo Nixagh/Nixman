@@ -15,6 +15,7 @@ import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { Toaster } from "./components/Toaster";
 import { TopBar } from "./components/TopBar";
+import { ScopeVariablesModalHost } from "./components/variables/ScopeVariablesModal";
 import { useAppInfo } from "./useAppInfo";
 import { useUiStateSync } from "./useUiStateSync";
 
@@ -119,6 +120,7 @@ export function App() {
       </div>
       <StatusBar info={info} status={status} />
       <DialogHost />
+      <ScopeVariablesModalHost />
       <Toaster />
     </div>
   );

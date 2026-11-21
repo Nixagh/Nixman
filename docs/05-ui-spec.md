@@ -85,7 +85,7 @@
 | `TabBar` + `RequestTab` | Tab request/draft, dirty dot, close | |
 | `UrlBar` | Method select, URL input, Send split, Cancel | |
 | `KeyValueTable` | Bảng dùng chung cho params/headers/urlencoded | Xem §5 |
-| `BodyEditor` | Chọn mode + editor tương ứng | CodeMirror lazy load |
+| `BodyEditor` | Chọn mode + editor tương ứng | CodeMirror 6 (template tokens) |
 | `AuthEditor` | Chọn type + fields + trạng thái inherit | |
 | `ScriptEditor` | CM6 JS + snippet + lint-lite | |
 | `RequestSettingsForm` | Timeout/redirect/TLS/HTTP2 | |
@@ -95,8 +95,8 @@
 | `TestResultsList` | Summary + list theo source | |
 | `ConsoleList` | Log levels, copy/clear | |
 | `TimingView` | Bar ttfb/download + size | |
-| `EnvironmentSwitcher` | Dropdown chọn env + edit | |
-| `EnvironmentModal` | CRUD environment + values | |
+| `EnvironmentSwitcher` | Dropdown chọn env + edit; dot màu theo env | |
+| `EnvironmentModal` | CRUD environment + values + token color | |
 | `CollectionScriptsModal` | Sửa scripts cấp collection/folder | |
 | `ImportDialog` | Chọn file, preview report, confirm | |
 | `ExportDialog` | Chọn đích, cảnh báo secret | |
@@ -104,8 +104,8 @@
 | `ConfirmDialog`, `Toast`, `EmptyState` | Feedback chuẩn | Radix |
 
 Libraries: Radix primitives (Dialog, Dropdown, ContextMenu, Tooltip, Popover, Tabs),
-`@tanstack/react-virtual`, CodeMirror 6 (`@codemirror/lang-json`, `lang-javascript`,
-`@codemirror/search`), `lucide-react` icons.
+`@tanstack/react-virtual`, CodeMirror 6 (`@codemirror/state`, `view`, `autocomplete`,
+`commands`; language packages JSON/JS thêm khi cần), `lucide-react` icons.
 
 ## 4. Sidebar
 
@@ -172,12 +172,32 @@ Dùng cho: Query Params, Headers, Urlencoded, Form-data.
 - Method select (màu theo method, uppercase). Click mở menu; gõ chữ để chọn nhanh.
 - URL input monospace; Enter (không modifier) không gửi (tránh gửi nhầm khi nhập), chỉ
   `Ctrl+Enter` gửi. `Ctrl+L` focus URL.
-- Variable autocomplete khi gõ `{{`; token unresolved gạch chân vàng + banner nhỏ dưới bar.
+- Variable autocomplete khi gõ `{{`; token tô nền theo scope ngay trong field (CodeMirror
+  decoration nên khớp chính xác vị trí ký tự); token unresolved màu đỏ, hover hiện trạng thái.
 - Nút Send là split button:
   - Send (Ctrl+Enter).
   - Send and Download… (gửi và save body ngay).
   - Send without Scripts (chạy khi cần debug; vẫn dùng settings network).
 - Khi đang chạy: Send → Cancel; hiện timer `0.8s`; nếu queued hiện "Queued".
+
+### Variables UX (M2+)
+
+- **Biến trong mọi field:** URL, Params, Headers và Body đều dùng CodeMirror template field:
+  autocomplete `{{`, token decoration màu theo scope, hover/click trực tiếp trên token.
+- **Token interaction:** hover token hiện scope + giá trị (secret bị mask) + gợi ý
+  "Click to edit/create"; click mở dialog sửa nhanh hoặc tạo biến với scope chọn được.
+  Dynamic variable (`$uuid`, …) hiện thông tin là sinh lúc gửi. Không còn hàng chips tổng
+  dưới URL bar để tránh lặp lại danh sách biến.
+- **Quick edit/create:** dialog cho phép đổi scope, key/value, secret; lưu thẳng vào
+  globals/collection/folder/environment.
+- **Collection/folder variables:** menu `…` của collection/folder có "Edit variables…".
+- **Environment color:** environment editor có palette + custom color + Clear; dot màu hiện
+  ở switcher, danh sách environment và dùng làm màu token của environment đó. Duplicate
+  environment copy cả values lẫn color.
+- **Undo/redo:** `Ctrl+Z`, `Ctrl+Shift+Z`/`Ctrl+Y` hoặc nút Undo/Redo cạnh Save, áp dụng cho
+  URL/params/headers/body của tab hiện tại (history 100 bước, không persist).
+- **Tab trong Body:** chèn tab character thay vì chuyển focus; thao tác này undo được.
+- Scope ưu tiên: globals < collection < folder (outer → inner) < environment < runtime.
 
 **Đồng bộ URL ↔ Params:**
 
@@ -228,8 +248,9 @@ Trạng thái:
 
 - `EnvironmentSwitcher` ở TopBar: dropdown liệt kê environments, radio active, "No environment",
   "Manage environments…", "Edit current".
-- `EnvironmentModal`: danh sách trái, bảng values phải (key/value/secret toggle/delete),
-  Save/Cancel có dirty guard; Duplicate; Delete confirm.
+- `EnvironmentModal`: danh sách trái (dot màu theo environment), bảng values phải
+  (key/value/secret toggle/delete), palette + custom token color, Save/Cancel có dirty guard;
+  Duplicate (copy values + color); Delete confirm.
 - Biến `secret` hiển thị `••••••` với nút reveal tạm thời (giữ chuột/click con mắt).
 - Khi script set biến → badge "unsaved changes" trên switcher; user mở modal để Save.
 - Không có environment active → banner nhỏ trong request builder nếu phát hiện token chưa resolve.
@@ -281,6 +302,8 @@ Thay đổi áp dụng ngay (debounce) trừ các thao tác có confirm (đổi 
   --method-get: #22c55e; --method-post: #eab308; --method-put: #3b82f6;
   --method-patch: #a855f7; --method-delete: #ef4444;
   --method-head: #06b6d4; --method-options: #f97316;
+  --var-global: #0891b2; --var-collection: #2563eb; --var-folder: #d97706;
+  --var-environment: #16a34a; --var-dynamic: #7c3aed; --var-missing: #dc2626;
   --radius: 6px;         --radius-lg: 10px;
   --font-ui: "Inter", system-ui, sans-serif;
   --font-code: "JetBrains Mono", "Cascadia Code", monospace;
@@ -309,6 +332,7 @@ Thay đổi áp dụng ngay (debounce) trừ các thao tác có confirm (đổi 
 | `Ctrl+K` | Search / command palette (v1: global search; palette là Should) |
 | `Ctrl+E` | Mở environment switcher |
 | `Ctrl+B` | Ẩn/hiện sidebar |
+| `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` | Undo / redo chỉnh sửa draft |
 | `Ctrl+F` | Tìm trong editor/response đang focus |
 | `F2` | Rename item đang chọn trong tree |
 | `Delete` | Xóa item đang chọn (confirm) |

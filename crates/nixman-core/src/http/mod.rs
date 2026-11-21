@@ -22,7 +22,8 @@ use tokio_util::sync::CancellationToken;
 use crate::{
     error::{CoreError, CoreResult},
     model::{
-        BodyKind, RequestBody, RequestSpec, ResponseBody, ResponseEnvelope, ResponseHeader, Timings,
+        BodyKind, HeaderEntry, RequestBody, RequestSpec, ResponseBody, ResponseEnvelope,
+        ResponseHeader, Timings,
     },
 };
 
@@ -263,12 +264,25 @@ fn build_request(engine: &HttpEngine, spec: &RequestSpec) -> CoreResult<reqwest:
         )));
     }
 
-    let url = Url::parse(spec.url.trim())
+    let mut url = Url::parse(spec.url.trim())
         .map_err(|err| CoreError::Validation(format!("invalid URL: {err}")))?;
     if !matches!(url.scheme(), "http" | "https") {
         return Err(CoreError::Validation(
             "only http:// and https:// URLs are supported".to_owned(),
         ));
+    }
+
+    let query_entries: Vec<&HeaderEntry> = spec
+        .query
+        .iter()
+        .filter(|entry| entry.enabled && !entry.key.trim().is_empty())
+        .collect();
+    if !query_entries.is_empty() {
+        let mut pairs = url.query_pairs_mut();
+        for entry in query_entries {
+            pairs.append_pair(entry.key.trim(), &entry.value);
+        }
+        pairs.finish();
     }
 
     if spec.timeout_ms != 0 && !(1_000..=600_000).contains(&spec.timeout_ms) {

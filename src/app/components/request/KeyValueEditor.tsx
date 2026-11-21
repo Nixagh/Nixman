@@ -1,12 +1,18 @@
 import { Plus, X } from "lucide-react";
 
 import { createRow, ensureTrailingRow, type KeyValueRow } from "@/lib/rows";
+import type { ScopeVariable } from "@/lib/variables";
+
+import { TemplateEditor } from "./TemplateEditor";
 
 type KeyValueEditorProps = {
   rows: KeyValueRow[];
   onChange: (rows: KeyValueRow[]) => void;
   keyPlaceholder?: string;
   valuePlaceholder?: string;
+  variables: ScopeVariable[];
+  onVariableClick: (token: string) => void;
+  rowLabel?: string;
 };
 
 export function KeyValueEditor({
@@ -14,6 +20,9 @@ export function KeyValueEditor({
   onChange,
   keyPlaceholder = "Key",
   valuePlaceholder = "Value",
+  variables,
+  onVariableClick,
+  rowLabel = "Row",
 }: KeyValueEditorProps) {
   const update = (id: string, patch: Partial<KeyValueRow>) => {
     const next = rows.map((row) => (row.id === id ? { ...row, ...patch } : row));
@@ -26,7 +35,7 @@ export function KeyValueEditor({
   };
 
   return (
-    <div className="overflow-hidden rounded-md border border-[var(--border)]">
+    <div className="rounded-md border border-[var(--border)]">
       <div className="grid grid-cols-[18px_minmax(80px,0.9fr)_minmax(110px,1.4fr)_26px] items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-[10px] uppercase tracking-[0.06em] text-[var(--text-faint)]">
         <span />
         <span>Key</span>
@@ -34,7 +43,7 @@ export function KeyValueEditor({
         <span />
       </div>
 
-      {rows.map((row) => (
+      {rows.map((row, index) => (
         <div
           key={row.id}
           className={`grid grid-cols-[18px_minmax(80px,0.9fr)_minmax(110px,1.4fr)_26px] items-center gap-2 border-b border-[var(--border)] px-2 last:border-b-0 ${
@@ -48,19 +57,25 @@ export function KeyValueEditor({
             aria-label="Enable row"
             className="h-3 w-3 accent-[var(--accent)]"
           />
-          <input
+          <TemplateEditor
             value={row.key}
-            onChange={(event) => update(row.id, { key: event.target.value })}
+            onChange={(value) => update(row.id, { key: value })}
+            variables={variables}
+            onVariableClick={onVariableClick}
             placeholder={keyPlaceholder}
-            spellCheck={false}
-            className="h-[30px] min-w-0 border-0 bg-transparent font-mono text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
+            ariaLabel={`${rowLabel} key ${index + 1}`}
+            variant="compact"
+            className="h-[28px] w-full overflow-hidden"
           />
-          <input
+          <TemplateEditor
             value={row.value}
-            onChange={(event) => update(row.id, { value: event.target.value })}
+            onChange={(value) => update(row.id, { value })}
+            variables={variables}
+            onVariableClick={onVariableClick}
             placeholder={valuePlaceholder}
-            spellCheck={false}
-            className="h-[30px] min-w-0 border-0 bg-transparent font-mono text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
+            ariaLabel={`${rowLabel} value ${index + 1}`}
+            variant="compact"
+            className="h-[28px] w-full overflow-hidden"
           />
           <button
             type="button"

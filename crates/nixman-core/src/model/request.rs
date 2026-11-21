@@ -7,6 +7,8 @@ pub struct RequestSpec {
     pub method: String,
     pub url: String,
     #[serde(default)]
+    pub query: Vec<HeaderEntry>,
+    #[serde(default)]
     pub headers: Vec<HeaderEntry>,
     #[serde(default)]
     pub body: RequestBody,

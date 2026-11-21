@@ -35,6 +35,7 @@ Ví dụ đầy đủ:
       "id": "019abc13-1111-7c4e-9b1a-2d6f0e8a4b12",
       "name": "Users",
       "description": "",
+      "variables": [],
       "auth": { "type": "bearer", "token": "{{token}}" },
       "scripts": { "preRequest": "", "tests": "" },
       "items": [
@@ -95,6 +96,7 @@ Ví dụ đầy đủ:
 | `type` | `"folder"` | Discriminator |
 | `id`, `name`, `description` | như trên | |
 | `auth` | `Auth` | Auth kế thừa cho folder con/request con |
+| `variables` | `Variable[]` | Biến riêng của folder; folder con ghi đè folder cha (outer → inner) |
 | `scripts` | `Scripts` | Chạy cho request bên trong folder (thứ tự ở [03](03-http-and-script-engine.md) §6) |
 | `items` | `(Folder \| Request)[]` | Đệ quy không giới hạn độ sâu thực tế (UI khuyến nghị ≤ 10) |
 | `extras` | object | |
@@ -189,6 +191,7 @@ Environment file:
   "kind": "environment",
   "id": "019abd00-3333-7c4e-9b1a-2d6f0e8a4b14",
   "name": "Staging",
+  "color": "#7c3aed",
   "values": [
     { "key": "baseUrl", "value": "https://staging.example.com", "enabled": true, "secret": false },
     { "key": "token", "value": "eyJ...", "enabled": true, "secret": true }
@@ -202,6 +205,10 @@ một file duy nhất `{library}/globals.json`).
 `Variable = { key, value, enabled, secret? }`; `secret` chỉ ảnh hưởng UI (mask) và cảnh báo
 export — **v1 vẫn lưu plaintext trên đĩa** (xem mục 10).
 
+`Environment.color` là tuỳ chọn, dạng `#RRGGBB`; chỉ dùng để tô token trong UI, không tham
+gia resolution. Storage từ chối màu sai định dạng; file cũ/thiếu field mặc định `null`.
+Duplicate environment copy cả `values` lẫn `color`.
+
 Active environment là **một** tại một thời điểm, lưu trong `settings.json`
 (`activeEnvironmentId`), không nằm trong collection.
 
@@ -210,8 +217,11 @@ Active environment là **một** tại một thời điểm, lưu trong `setting
 Thứ tự ưu tiên (sau thắng trước):
 
 ```
-globals  <  collection.variables  <  active environment.values  <  runtime (trong 1 lần gửi)
+globals  <  collection.variables  <  folder chain (outer → inner)  <  active environment.values  <  runtime
 ```
+
+Folder variables được thêm sau M2: request nằm trong folder nào thì kế thừa chuỗi folder từ ngoài
+vào trong; environment vẫn là scope persistent cao nhất, runtime (script) cao nhất.
 
 Quy tắc:
 
