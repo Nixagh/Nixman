@@ -17,7 +17,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import {
   addItem,
@@ -65,6 +65,7 @@ export function Sidebar() {
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
+  const typeahead = useRef({ buffer: "", timer: 0 });
 
   useEffect(() => {
     if (section !== "history") {
@@ -139,6 +140,143 @@ export function Sidebar() {
     if (name?.trim()) {
       await useLibraryStore.getState().createCollection(name.trim());
     }
+  };
+
+  const onTreeKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    if (
+      event.target instanceof HTMLElement &&
+      event.target.closest(
+        'button, a, input, select, textarea, [contenteditable="true"]',
+      )
+    ) {
+      return;
+    }
+    const rows = [
+      ...event.currentTarget.querySelectorAll<HTMLElement>("[data-tree-row]"),
+    ];
+    if (rows.length === 0) {
+      return;
+    }
+    const active =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement.closest<HTMLElement>("[data-tree-row]")
+        : null;
+    const index = active ? rows.indexOf(active) : -1;
+    const current = index >= 0 ? rows[index] : null;
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      const next =
+        index === -1
+          ? 0
+          : Math.min(rows.length - 1, Math.max(0, index + delta));
+      rows[next]?.focus();
+      return;
+    }
+
+    if (event.key === "ArrowRight") {
+      if (!current) {
+        return;
+      }
+      event.preventDefault();
+      if (current.dataset.treeExpandable === "true") {
+        if (current.dataset.treeExpanded !== "true") {
+          current.click();
+        } else {
+          rows[index + 1]?.focus();
+        }
+      }
+      return;
+    }
+
+    if (event.key === "ArrowLeft") {
+      if (!current) {
+        return;
+      }
+      event.preventDefault();
+      if (
+        current.dataset.treeExpandable === "true" &&
+        current.dataset.treeExpanded === "true"
+      ) {
+        current.click();
+        return;
+      }
+      const depth = Number(current.dataset.treeDepth ?? 0);
+      for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+        const row = rows[cursor];
+        if (row && Number(row.dataset.treeDepth ?? 0) < depth) {
+          row.focus();
+          break;
+        }
+      }
+      return;
+    }
+
+    if (event.key === "Enter") {
+      if (current) {
+        event.preventDefault();
+        current.click();
+      }
+      return;
+    }
+
+    if (event.key === "F2" || event.key === "Delete") {
+      if (!current) {
+        return;
+      }
+      event.preventDefault();
+      const kind = current.dataset.treeKind;
+      const collection = useLibraryStore
+        .getState()
+        .collections.find((value) => value.id === current.dataset.collectionId);
+      if (!collection) {
+        return;
+      }
+      const name = current.dataset.treeName ?? "";
+      if (event.key === "F2") {
+        if (kind === "collection") {
+          void renameCollection(collection);
+        } else if (kind === "folder") {
+          void renameFolder(
+            collection,
+            current.dataset.itemId ?? "",
+            name,
+          );
+        } else if (kind === "request") {
+          void renameRequest(
+            collection,
+            current.dataset.itemId ?? "",
+            name,
+          );
+        }
+      } else if (kind === "collection") {
+        void deleteCollection(collection);
+      } else {
+        void deleteItem(collection, current.dataset.itemId ?? "", name);
+      }
+      return;
+    }
+
+    if (event.key.length !== 1) {
+      return;
+    }
+
+    event.preventDefault();
+    window.clearTimeout(typeahead.current.timer);
+    typeahead.current.buffer += event.key.toLowerCase();
+    typeahead.current.timer = window.setTimeout(() => {
+      typeahead.current.buffer = "";
+    }, 700);
+    const prefix = typeahead.current.buffer;
+    const ordered = [...rows.slice(index + 1), ...rows.slice(0, index + 1)];
+    const match = ordered.find((row) =>
+      (row.dataset.treeName ?? "").toLowerCase().startsWith(prefix),
+    );
+    match?.focus();
   };
 
   return (
@@ -235,7 +373,13 @@ export function Sidebar() {
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto px-1 py-1">
+      <div
+        role={section === "collections" ? "tree" : undefined}
+        aria-label={section === "collections" ? "Collections" : undefined}
+        tabIndex={section === "collections" ? 0 : undefined}
+        onKeyDown={section === "collections" ? onTreeKeyDown : undefined}
+        className="min-h-0 flex-1 overflow-auto px-1 py-1 outline-none"
+      >
         {section === "history" ? (
           historyLoading && history.length === 0 ? (
             <div className="flex flex-col gap-2 p-3">
@@ -425,7 +569,18 @@ function CollectionNode({
   return (
     <div>
       <div
-        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] text-[var(--text)] hover:bg-[var(--surface-2)]"
+        role="treeitem"
+        aria-expanded={expanded}
+        aria-level={1}
+        tabIndex={-1}
+        data-tree-row
+        data-tree-name={collection.name}
+        data-tree-kind="collection"
+        data-collection-id={collection.id}
+        data-tree-depth={0}
+        data-tree-expandable="true"
+        data-tree-expanded={String(expanded)}
+        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] text-[var(--text)] outline-none hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
         onClick={onToggle}
       >
         <button
@@ -461,7 +616,10 @@ function CollectionNode({
       </div>
 
       {expanded ? (
-        <div className="ml-3 border-l border-[var(--border)] pl-1">
+        <div
+          role="group"
+          className="ml-3 border-l border-[var(--border)] pl-1"
+        >
           {visibleItems.map((item) => (
             <TreeItem
               key={item.id}
@@ -507,7 +665,17 @@ function TreeItem({
   if (item.type === "request") {
     return (
       <div
-        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] hover:bg-[var(--surface-2)]"
+        role="treeitem"
+        aria-level={depth + 1}
+        tabIndex={-1}
+        data-tree-row
+        data-tree-name={item.name}
+        data-tree-kind="request"
+        data-collection-id={collectionId}
+        data-item-id={item.id}
+        data-tree-depth={depth}
+        data-tree-expandable="false"
+        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] outline-none hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
         style={{ paddingLeft: depth * 10 }}
         onClick={() =>
           useRequestStore.getState().openRequest(collectionId, item.id)
@@ -533,7 +701,19 @@ function TreeItem({
   return (
     <div>
       <div
-        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] text-[var(--text)] hover:bg-[var(--surface-2)]"
+        role="treeitem"
+        aria-expanded={expanded}
+        aria-level={depth + 1}
+        tabIndex={-1}
+        data-tree-row
+        data-tree-name={item.name}
+        data-tree-kind="folder"
+        data-collection-id={collectionId}
+        data-item-id={item.id}
+        data-tree-depth={depth}
+        data-tree-expandable="true"
+        data-tree-expanded={String(expanded)}
+        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] text-[var(--text)] outline-none hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
         style={{ paddingLeft: depth * 10 }}
         onClick={() => useLibraryStore.getState().toggleExpanded(item.id)}
       >
@@ -558,7 +738,10 @@ function TreeItem({
       </div>
 
       {expanded ? (
-        <div className="ml-3 border-l border-[var(--border)] pl-1">
+        <div
+          role="group"
+          className="ml-3 border-l border-[var(--border)] pl-1"
+        >
           {visibleChildren.map((child) => (
             <TreeItem
               key={child.id}

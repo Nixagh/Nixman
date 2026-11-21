@@ -1,43 +1,82 @@
 import { AlertTriangle, FileUp, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { applyTheme, resolveTheme } from "@/lib/theme";
+import { useAuthEditorStore } from "@/stores/authEditor";
 import { useLayoutStore } from "@/stores/layout";
 import { useLibraryStore } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
+import { useScopeVariablesStore } from "@/stores/scopeVariables";
+import { useScriptEditorStore } from "@/stores/scriptEditor";
+import { useSearchPaletteStore } from "@/stores/searchPalette";
 import { useThemeStore } from "@/stores/theme";
 import { useToastStore } from "@/stores/toast";
 import { useTransferStore } from "@/stores/transfer";
 
 import { bootstrap } from "./bootstrap";
-import { AuthModalHost } from "./components/auth/AuthModal";
 import { DialogHost } from "./components/DialogHost";
 import { EmptyWorkspace } from "./components/EmptyWorkspace";
 import { TransferHost } from "./components/postman/TransferHost";
-import { ScriptsModalHost } from "./components/scripts/ScriptsModal";
-import { RequestWorkspace } from "./components/request/RequestWorkspace";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
 import { Toaster } from "./components/Toaster";
 import { TopBar } from "./components/TopBar";
-import { ScopeVariablesModalHost } from "./components/variables/ScopeVariablesModal";
 import { useAppInfo } from "./useAppInfo";
+import { useGlobalShortcuts } from "./useGlobalShortcuts";
 import { useUiStateSync } from "./useUiStateSync";
+
+const RequestWorkspace = lazy(() =>
+  import("./components/request/RequestWorkspace").then((module) => ({
+    default: module.RequestWorkspace,
+  })),
+);
+
+const SearchPalette = lazy(() =>
+  import("./components/SearchPalette").then((module) => ({
+    default: module.SearchPalette,
+  })),
+);
+
+const AuthModalHost = lazy(() =>
+  import("./components/auth/AuthModal").then((module) => ({
+    default: module.AuthModalHost,
+  })),
+);
+
+const ScopeVariablesModalHost = lazy(() =>
+  import("./components/variables/ScopeVariablesModal").then((module) => ({
+    default: module.ScopeVariablesModalHost,
+  })),
+);
+
+const ScriptsModalHost = lazy(() =>
+  import("./components/scripts/ScriptsModal").then((module) => ({
+    default: module.ScriptsModalHost,
+  })),
+);
 
 export function App() {
   const mode = useThemeStore((state) => state.mode);
   const sidebarCollapsed = useLayoutStore((state) => state.sidebarCollapsed);
   const toggleSidebar = useLayoutStore((state) => state.toggleSidebar);
   const requestOpen = useRequestStore((state) => state.tabs.length > 0);
-  const newTab = useRequestStore((state) => state.newTab);
   const ready = useLibraryStore((state) => state.ready);
+  const paletteOpen = useSearchPaletteStore((state) => state.open);
+  const authTargetOpen = useAuthEditorStore((state) => state.target !== null);
+  const scopeTargetOpen = useScopeVariablesStore(
+    (state) => state.target !== null,
+  );
+  const scriptTargetOpen = useScriptEditorStore(
+    (state) => state.target !== null,
+  );
   const error = useLibraryStore((state) => state.error);
   const clearError = useLibraryStore((state) => state.setError);
   const { info, status } = useAppInfo();
   const [draggingFile, setDraggingFile] = useState(false);
 
   useUiStateSync();
+  useGlobalShortcuts();
 
   useEffect(() => {
     let unlisten: (() => void) | undefined;
@@ -87,32 +126,6 @@ export function App() {
     return () => media.removeEventListener("change", onChange);
   }, [mode]);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "b") {
-        return;
-      }
-      event.preventDefault();
-      toggleSidebar();
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleSidebar]);
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "n") {
-        return;
-      }
-      event.preventDefault();
-      newTab();
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [newTab]);
-
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)] transition-colors duration-200">
       <TopBar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
@@ -148,7 +161,9 @@ export function App() {
           {!ready ? (
             <WorkspaceSkeleton />
           ) : requestOpen ? (
-            <RequestWorkspace />
+            <Suspense fallback={<WorkspaceSkeleton />}>
+              <RequestWorkspace />
+            </Suspense>
           ) : (
             <EmptyWorkspace />
           )}
@@ -156,10 +171,15 @@ export function App() {
       </div>
       <StatusBar info={info} status={status} />
       <DialogHost />
-      <ScopeVariablesModalHost />
-      <AuthModalHost />
-      <ScriptsModalHost />
+      <Suspense fallback={null}>
+        {authTargetOpen ? <AuthModalHost /> : null}
+        {scopeTargetOpen ? <ScopeVariablesModalHost /> : null}
+        {scriptTargetOpen ? <ScriptsModalHost /> : null}
+      </Suspense>
       <TransferHost />
+      <Suspense fallback={null}>
+        {paletteOpen ? <SearchPalette /> : null}
+      </Suspense>
       <Toaster />
       {draggingFile ? (
         <div className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-[var(--bg)]/80 p-8 backdrop-blur-sm">

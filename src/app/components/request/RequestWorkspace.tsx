@@ -24,13 +24,13 @@ import {
   type RawLanguage,
 } from "@/lib/body";
 import { methodColor, HTTP_METHODS } from "@/lib/method";
+import { closeTabWithConfirm } from "@/lib/tabActions";
 import {
   isDynamicVariable,
   mergeVariables,
   type ScopeVariable,
 } from "@/lib/variables";
 import { useAuthEditorStore } from "@/stores/authEditor";
-import { useDialogStore } from "@/stores/dialog";
 import { useLibraryStore } from "@/stores/library";
 import {
   useActiveTab,
@@ -45,6 +45,7 @@ import { ScriptPairEditor } from "../scripts/ScriptPairEditor";
 import { VariableDialog, type VariableScopeOption } from "../variables/VariableDialog";
 import { AuthEditor } from "./AuthEditor";
 import { BodyEntriesEditor } from "./BodyEntriesEditor";
+import { ResponseSplitter } from "./ResponseSplitter";
 import { KeyValueEditor } from "./KeyValueEditor";
 import { RequestSettingsEditor } from "./RequestSettingsEditor";
 import { SaveRequestDialog } from "./SaveRequestDialog";
@@ -65,7 +66,6 @@ export function RequestWorkspace() {
   const tab = useActiveTab();
   const newTab = useRequestStore((state) => state.newTab);
   const activateTab = useRequestStore((state) => state.activateTab);
-  const closeTab = useRequestStore((state) => state.closeTab);
   const setActiveEditorTab = useRequestStore((state) => state.setActiveEditorTab);
   const setMethod = useRequestStore((state) => state.setMethod);
   const setUrl = useRequestStore((state) => state.setUrl);
@@ -130,6 +130,9 @@ export function RequestWorkspace() {
       if (!(event.ctrlKey || event.metaKey)) {
         return;
       }
+      if (document.querySelector('[role="dialog"]')) {
+        return;
+      }
       if (event.key === "Enter") {
         event.preventDefault();
         void send();
@@ -137,9 +140,6 @@ export function RequestWorkspace() {
         event.preventDefault();
         void handleSave();
       } else if (event.key.toLowerCase() === "z") {
-        if (document.querySelector('[role="dialog"]')) {
-          return;
-        }
         event.preventDefault();
         if (event.shiftKey) {
           redo();
@@ -147,9 +147,6 @@ export function RequestWorkspace() {
           undo();
         }
       } else if (event.key.toLowerCase() === "y") {
-        if (document.querySelector('[role="dialog"]')) {
-          return;
-        }
         event.preventDefault();
         redo();
       }
@@ -246,20 +243,6 @@ export function RequestWorkspace() {
     }
   };
 
-  const closeWithConfirm = async (id: string, dirty: boolean, isNew: boolean) => {
-    if (dirty || isNew) {
-      const confirmed = await useDialogStore.getState().confirm({
-        title: "Close tab?",
-        message: "This tab has unsaved changes. Closing it will discard the draft.",
-        confirmLabel: "Close tab",
-      });
-      if (!confirmed) {
-        return;
-      }
-    }
-    closeTab(id);
-  };
-
   const enabledParams = tab.draft.params.filter(
     (row) => row.enabled && row.key.trim() !== "",
   ).length;
@@ -285,6 +268,7 @@ export function RequestWorkspace() {
                 <button
                   type="button"
                   onClick={() => activateTab(value.id)}
+                  aria-current={active ? "page" : undefined}
                   className="flex items-center gap-1.5"
                 >
                   <span
@@ -301,7 +285,7 @@ export function RequestWorkspace() {
                 <button
                   type="button"
                   onClick={() =>
-                    void closeWithConfirm(value.id, value.dirty, !value.requestId)
+                    void closeTabWithConfirm(value.id)
                   }
                   aria-label={`Close ${value.name}`}
                   className="flex h-4 w-4 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
@@ -596,6 +580,7 @@ export function RequestWorkspace() {
           </div>
         </div>
 
+        {tab.responseCollapsed ? null : <ResponseSplitter />}
         <ResponsePane />
       </div>
 

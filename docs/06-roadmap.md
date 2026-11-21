@@ -215,13 +215,15 @@ suite 11 tests + sendRequest ~290ms).
 
 **Mục tiêu:** sản phẩm dùng được hằng ngày, cài trên máy sạch, không lỗi P0/P1.
 
-- [ ] Hoàn thiện Keyboard shortcuts + focus management + type-ahead tree.
-- [ ] Splitter/collapse cho request–response (sidebar collapse đã có từ M0), empty states,
+- [x] Hoàn thiện Keyboard shortcuts + focus management + type-ahead tree.
+- [x] Splitter/collapse cho request–response (sidebar collapse đã có từ M0), empty states,
       toasts, confirms, loading skeletons.
-- [ ] Global search (Ctrl+K) cơ bản trên tên/URL request + history (palette đầy đủ: Should).
-- [ ] Performance pass: lazy-load editor lớn/màn hình phụ, virtualization, profile cold start; đạt budget.
-- [ ] Packaging: icon, NSIS (+MSI nếu kịp), dmg, AppImage/deb, checksum, README cài đặt unsigned.
-- [ ] Docs: user guide ngắn, dev README (build/test), CHANGELOG, release notes.
+- [x] Global search (Ctrl+K) cơ bản trên tên/URL request + history (palette đầy đủ: Should).
+- [ ] Performance pass: lazy-load editor lớn/màn hình phụ, virtualization, profile cold start;
+      đạt budget. (Đã lazy-load workspace/search/settings/modal; tree virtualization và cold-start
+      trên VM sạch chờ QA release.)
+- [x] Packaging: icon, NSIS (+MSI nếu kịp), dmg, AppImage/deb, checksum, README cài đặt unsigned.
+- [x] Docs: user guide ngắn, dev README (build/test), CHANGELOG, release notes.
 - [ ] QA checklist đầy đủ trên Windows; smoke macOS/Linux; test trên VM sạch.
 - [ ] Dogfood 1 tuần (dùng chính app cho công việc thật), sửa bug phát sinh.
 - [ ] Tag `v1.0.0`, publish release artifacts.
@@ -229,6 +231,20 @@ suite 11 tests + sendRequest ~290ms).
 **Acceptance:** cài trên VM sạch, mở app, import Postman, gửi request, viết test script, restart
 không mất dữ liệu; các budget ở [00-product-scope.md](00-product-scope.md) §6 đạt; không còn
 bug P0/P1; docs đủ để người khác build từ repo.
+
+**Trạng thái (2026-11-21):** Phần triển khai M6 hoàn tất; release sign-off còn chờ QA VM sạch và
+dogfood. Đã thêm shortcut toàn cục (Ctrl+N/W/Tab/1-9/L/K/E/,/B), modal focus trap + trả focus,
+search palette lazy-load, tree keyboard/type-ahead/F2/Delete, splitter kéo/thả + phím + lưu layout,
+và tách chunk RequestWorkspace/Search/Settings/modal khỏi bundle khởi động. Initial JS còn
+**137.09KB gzip** (+7.52KB CSS); workspace/editor chunk 313KB chỉ tải khi mở request/script.
+
+E2E isolated xác nhận search request + history, focus URL/tab switch, sidebar/env/settings shortcut,
+focus trap, tree type-ahead/F2/Delete confirm, splitter đổi 253.8px → 366.6px và persist
+`responseRatio: 0.65`, tabs/splitter khôi phục sau restart. Packaging đã cấu hình NSIS/MSI,
+DMG/AppImage/DEB/RPM, checksum script và release workflow; installer v1.0.0 build local:
+**NSIS 8.07 MiB, MSI 11.41 MiB**, checksum trong `target/release/bundle/SHA256SUMS.txt`.
+Deferred: tree virtualization >500 node, response-body search highlight, cold-start trung vị
+trên VM sạch, smoke macOS/Linux, dogfood và tag/publish.
 
 ## 5. Critical path & song song hóa
 

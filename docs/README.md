@@ -4,7 +4,8 @@
 > toàn bộ tính năng AI, tài khoản, cloud sync và telemetry. Rust làm toàn bộ phần
 > lõi; UI web chạy trong Tauri webview.
 
-- **Trạng thái:** M0–M4 hoàn tất (2026-11-21); M5 (scripting & tests) là bước tiếp theo
+- **Trạng thái:** M0–M6 hoàn tất phần triển khai (2026-11-21); v1.0.0 release prep,
+  QA checklist và dogfood là bước cuối trước khi tag
 - **Tên tạm:** Nixman (đổi được trước khi phát hành; mọi chỗ trong docs dùng tên này)
 - **Nền tảng:** Windows (ưu tiên phát triển), macOS, Linux
 - **Ngôn ngữ docs:** tiếng Việt; identifier/code/commit message dùng tiếng Anh
@@ -41,6 +42,8 @@
 | 06 | [06-roadmap.md](06-roadmap.md) | Milestones M0–M6, task checklist, timeline, risk register |
 | 07 | [07-testing-and-quality.md](07-testing-and-quality.md) | Test strategy, CI gates, fixtures, QA checklist |
 | 08 | [08-protocols.md](08-protocols.md) | Đề xuất GraphQL, WebSocket, gRPC/proto: phân pha, model v2, IPC, UI, test |
+| 09 | [09-user-guide.md](09-user-guide.md) | Hướng dẫn cài đặt, sử dụng, shortcut, backup và troubleshooting |
+| 10 | [10-qa-checklist.md](10-qa-checklist.md) | QA checklist, performance measurements và release checklist v1.0.0 |
 
 **Thứ tự đọc đề xuất:** 00 → 01 → 02 → 03 → 04 → 05 → 06 → 07. Nếu chỉ đọc một file,
 đọc [06-roadmap.md](06-roadmap.md) để nắm thứ tự làm việc.

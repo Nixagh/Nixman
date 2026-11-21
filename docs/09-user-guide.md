@@ -1,0 +1,155 @@
+# Nixman 1.0 — User Guide
+
+Nixman is a local-first HTTP client. Collections, environments and settings are
+plain JSON files on your machine; there are no accounts, no cloud sync, no AI and
+no telemetry.
+
+## 1. Install
+
+### Windows
+
+Download the NSIS installer (`Nixman_1.0.0_x64-setup.exe`) and run it. The
+installer is **unsigned**, so Windows SmartScreen may show a warning:
+
+1. Click **More info**.
+2. Click **Run anyway**.
+
+An MSI build is also produced when available. WebView2 is required; Windows 10/11
+already includes it. On older systems the installer downloads the WebView2
+bootstrapper.
+
+### macOS / Linux
+
+DMG, AppImage, DEB and RPM artifacts are produced by the release workflow. They
+are unsigned; macOS may require **System Settings → Privacy & Security → Open
+Anyway**. On Linux make the AppImage executable (`chmod +x`) or install the DEB.
+
+## 2. First run
+
+The app creates its library automatically:
+
+| OS | Default library |
+|---|---|
+| Windows | `%APPDATA%\dev.nixman.app\library` |
+| macOS | `~/Library/Application Support/dev.nixman.app/library` |
+| Linux | `~/.local/share/dev.nixman.app/library` |
+
+You can change the location in **Settings → Library → Change location**. Nixman
+copies existing data to the new folder.
+
+Create a collection, create a request, or import a Postman collection/environment
+from the upload button or the empty workspace.
+
+## 3. Send requests
+
+1. Pick a method and enter a URL. `{{variable}}` tokens are highlighted and
+   autocomplete from globals, collection, folder and environment scopes.
+2. Use **Params**, **Headers**, **Body**, **Auth**, **Scripts** and **Settings**
+   tabs above the request.
+3. Press `Ctrl+Enter` or **Send**. `Ctrl+Enter` is available even while editing.
+4. Inspect the response in Body / Headers / Cookies / Tests / Console.
+
+Body modes: none, raw (JSON/XML/HTML/Text, Format JSON), URL encoded, form data
+(text/file), binary file and GraphQL (query + variables JSON + operation name).
+
+## 4. Variables and environments
+
+Variable priority (low → high): globals → collection → folders (outer → inner) →
+environment → runtime values set by scripts.
+
+- **Globals** and environments are managed in the environment menu.
+- Collection/folder variables are available from the collection/folder menu.
+- Hover a token to see its resolved value; click to edit or create it.
+- Script changes to environments/collections are kept in memory and marked with a
+  warning dot. Open the matching variables editor and save to persist them.
+
+## 5. Scripts and tests
+
+Scripts can be defined at collection, folder and request level.
+
+- **Pre-request** runs before sending; collection → outer folders → inner folders
+  → request. It can change method, URL, headers and variable scopes.
+- **Tests** runs after a successful response; request → inner folders → outer
+  folders → collection. It can read `pm.response` and record `pm.test` results.
+- Supported APIs include `pm.environment`, `pm.collectionVariables`, `pm.globals`,
+  `pm.variables`, `pm.request`, `pm.response`, `pm.test`, `pm.expect`,
+  `console.*`, `pm.sendRequest`.
+- `pm.sendRequest` is capped at 10 calls per script and can be disabled in
+  **Settings → Scripts**.
+- If a script times out or throws, the response is preserved and the error is
+  shown in the Tests/Console panel.
+- Unsupported Postman APIs such as `require`, `setTimeout`, `pm.visualizer` and
+  async `pm.test` callbacks are reported rather than silently emulated.
+
+## 6. History and cookies
+
+- **History** records method, URL, status and timing. Auth/secret values are
+  redacted before writing. Click an entry to reopen it as a draft.
+- The cookie jar persists across restarts. Manage cookies in
+  **Settings → Manage cookies**; the response Cookies tab lists cookies set by the
+  current response.
+
+## 7. Postman import/export
+
+- Import collection v2.1/v2.0 and environment JSON. A report lists counts,
+  unsupported fields and warnings (e.g. `SCRIPTS_PRESENT`).
+- Scripts never run on import; they only run when you press Send.
+- Export collections/environments from their context menus/modal. Exported files
+  are deterministic JSON; secrets are exported as plaintext with a confirmation.
+
+## 8. Keyboard shortcuts
+
+`Ctrl` means `Cmd` on macOS.
+
+| Shortcut | Action |
+|---|---|
+| `Ctrl+Enter` | Send current request |
+| `Ctrl+S` | Save / Save As |
+| `Ctrl+N` | New request tab |
+| `Ctrl+W` | Close current tab (confirms unsaved changes) |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
+| `Ctrl+1…8` | Go to tab N; `Ctrl+9` goes to the last tab |
+| `Ctrl+L` | Focus URL |
+| `Ctrl+K` | Global search (requests + history) |
+| `Ctrl+E` | Open environment menu |
+| `Ctrl+B` | Show/hide sidebar |
+| `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` | Undo / redo draft edits |
+| `Ctrl+,` | Settings |
+| `F2` | Rename focused tree item |
+| `Delete` | Delete focused tree item (confirm) |
+| `Esc` | Close the topmost dialog |
+
+Tree navigation: focus the collection tree, then use `↑/↓`, `→` to expand,
+`←` to collapse, `Enter` to open and type letters to jump by name.
+
+## 9. Layout and resizing
+
+- Collapse the sidebar with the title-bar button or `Ctrl+B`.
+- Drag the splitter between request and response, or focus it and use `↑/↓`.
+  Double-click resets the split to 45%.
+- Collapse the response with the chevron in its header.
+- Layout preferences persist between launches.
+
+## 10. Data and backup
+
+Everything is file-based under the library folder. To back up, copy the folder.
+`settings.json`, `ui-state.json` and `history.jsonl` also live in the app data
+directory. Invalid JSON is reported without overwriting backups (`.bak` files are
+kept on writes).
+
+To move machines: copy the library folder, install Nixman, then set the library
+location to the copied folder.
+
+## 11. Troubleshooting
+
+| Symptom | Checks |
+|---|---|
+| SmartScreen/Gatekeeper warning | Expected for unsigned builds; use “More info → Run anyway” / Privacy & Security |
+| Requests fail with `NETWORK` | Check DNS, proxy, firewall; manual proxy is in Settings → Network |
+| TLS certificate error | Enable/disable **Verify TLS** intentionally in request/network settings |
+| Script times out | Increase **Settings → Scripts → Timeout** (max 30s); check for infinite loops |
+| Save error banner | Ensure the library folder is writable; Retry after fixing permissions |
+| Data missing after moving | Verify the active library path and that `.bak` files were copied |
+
+For bugs, include the app version, OS, reproduction steps and the relevant
+collection/environment JSON with secrets removed.

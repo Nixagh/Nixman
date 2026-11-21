@@ -1,7 +1,7 @@
 {
   "name": "nixman",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "engines": {
     "node": ">=22.12"
@@ -18,7 +18,8 @@
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "tauri": "tauri",
     "icon": "tauri icon assets/app-icon.png",
-    "gen:bindings": "cargo run --manifest-path src-tauri/Cargo.toml --bin export_bindings"
+    "gen:bindings": "cargo run --manifest-path src-tauri/Cargo.toml --bin export_bindings",
+    "checksums": "node scripts/release-checksums.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

@@ -3,9 +3,13 @@
 A fast, local-first HTTP client built with Rust and Tauri. No accounts, no cloud, no AI,
 no telemetry — collections live as JSON files you can read, diff, and commit.
 
-> Status: M5 complete — HTTP client, collections/environments, auth/body/cookies/history,
-> Postman v2.1 import/export, and a Boa-based scripting sandbox with `pm.*`, tests and
-> console are implemented end-to-end. See [docs/README.md](docs/README.md) for the plan.
+> Status: v1.0.0 — HTTP client, collections/environments, auth/body/cookies/history,
+> Postman v2.1 import/export, Boa scripting/tests, global search, keyboard-first
+> tree navigation and release packaging are implemented. Dogfood/QA sign-off is
+> the final step before tagging. See [docs/README.md](docs/README.md) for the plan
+> and [docs/09-user-guide.md](docs/09-user-guide.md) for usage.
+>
+> Installers are **unsigned**; see the user guide for SmartScreen/Gatekeeper steps.
 
 ## Requirements
 
@@ -39,6 +43,20 @@ npm run dev
 | `npm run check` / `npm run check:rust` | Full frontend / Rust check suite |
 | `npm run gen:bindings` | Regenerate typed IPC bindings from Rust |
 | `npm run icon` | Regenerate app icons from `assets/app-icon.png` |
+| `npm run checksums` | Write SHA-256 checksums for built installer artifacts |
+
+## Build installers
+
+```bash
+npm run tauri build
+npm run checksums
+```
+
+Artifacts are written under `target/release/bundle/` (NSIS/MSI on Windows,
+DMG/APP on macOS, AppImage/DEB/RPM on Linux). The build is unsigned; code
+signing/notarization is planned after v1.0. Release notes and QA checklist live in
+[docs/releases/v1.0.0.md](docs/releases/v1.0.0.md) and
+[docs/10-qa-checklist.md](docs/10-qa-checklist.md).
 
 Rust checks:
 

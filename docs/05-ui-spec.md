@@ -37,7 +37,8 @@
 └──────────────┴───────────────────────────────────────────────────────────────────────┘
 ```
 
-- Sidebar và response pane đều resizable bằng splitter; kích thước lưu vào `ui-state.json`.
+- Sidebar và response pane đều resizable; kích thước response split lưu cùng layout
+  preferences (`localStorage`), tabs/drafts/sidebar expanded lưu trong `ui-state.json`.
 - Request pane / response pane chia dọc, mặc định 55/45, min 160px mỗi pane; có nút collapse.
 - Window mặc định **1280×720**, tối thiểu **800×600**; layout tối ưu desktop, không thiết kế cho mobile.
 - Dùng titlebar native của OS ở v1 (không custom titlebar) để giảm rủi ro platform.
@@ -80,7 +81,7 @@
 | `AppShell` | Layout, splitters, theme | |
 | `TopBar` | Search, env switcher, import/export entry, settings | |
 | `Sidebar` | Segment Collections/History, filter | |
-| `CollectionTree` + `TreeNode` | Cây, expand/collapse, context menu, drag-drop | Virtualize khi > 200 node |
+| `CollectionTree` + `TreeNode` | Cây, expand/collapse, context menu, keyboard/type-ahead | Virtualize khi > 500 node (v1.x) |
 | `HistoryList` | Danh sách history, group theo ngày | Virtualize |
 | `TabBar` + `RequestTab` | Tab request/draft, dirty dot, close | |
 | `UrlBar` | Method select, URL input, Send split, Cancel | |
@@ -348,6 +349,8 @@ Thay đổi áp dụng ngay (debounce) trừ các thao tác có confirm (đổi 
 | `Ctrl+,` | Mở Settings |
 
 Phím tắt hiển thị trong tooltip/menu; không override shortcut hệ thống nguy hiểm.
+`Ctrl+F` hiện dùng tìm kiếm native của editor đang focus; search/highlight trong
+response body được đưa sang v1.x.
 
 ## 15. Feedback & trạng thái
 

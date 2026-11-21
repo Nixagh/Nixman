@@ -11,6 +11,7 @@ import { useState } from "react";
 
 import { formatBytes, formatMs, prettyBody } from "@/lib/format";
 import { saveResponseBody } from "@/lib/ipc/http";
+import { useLayoutStore } from "@/stores/layout";
 import { useActiveTab, useRequestStore } from "@/stores/request";
 import { useToastStore } from "@/stores/toast";
 
@@ -26,6 +27,8 @@ export function ResponsePane() {
   );
   const send = useRequestStore((state) => state.send);
   const loadFullBody = useRequestStore((state) => state.loadFullBody);
+  const responseRatio = useLayoutStore((state) => state.responseRatio);
+  const responseResizing = useLayoutStore((state) => state.responseResizing);
   const [selectedPanel, setSelectedPanel] = useState<Panel>("body");
   const [view, setView] = useState<View>("pretty");
 
@@ -89,9 +92,14 @@ export function ResponsePane() {
   return (
     <section
       data-request-id={envelope?.requestId ?? undefined}
-      className={`flex shrink-0 flex-col border-t border-[var(--border)] bg-[var(--surface)] transition-[height] duration-200 ${
-        collapsed ? "h-9" : "h-[45%] min-h-[180px]"
-      }`}
+      style={
+        collapsed
+          ? undefined
+          : { height: `${Math.round(responseRatio * 100)}%` }
+      }
+      className={`flex shrink-0 flex-col border-t border-[var(--border)] bg-[var(--surface)] ${
+        responseResizing ? "" : "transition-[height] duration-200"
+      } ${collapsed ? "h-9" : "min-h-[180px]"}`}
     >
       <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-[var(--border)] px-2">
         <button

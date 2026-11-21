@@ -1,0 +1,100 @@
+# QA & Release Checklist — v1.0.0
+
+Use this checklist on a clean Windows VM (primary) and smoke-test macOS/Linux
+before publishing. Mark each item with date, OS and result.
+
+## 1. Automated gates
+
+- [ ] `npm ci`
+- [ ] `npm run check` (typecheck, lint, 41+ Vitest tests, production build)
+- [ ] `cargo fmt --all --check`
+- [ ] `cargo clippy --workspace --all-targets -- -D warnings`
+- [ ] `cargo test --workspace`
+- [ ] `cargo deny check`
+- [ ] `npm run gen:bindings` produces no diff
+- [ ] CI green on Windows + Linux; release workflow builds bundles
+
+## 2. Clean install (Windows)
+
+- [ ] Install NSIS package on clean VM; WebView2 bootstrapper path works
+- [ ] Unsigned SmartScreen instructions reachable from README/user guide
+- [ ] App opens to interactive UI; no crash on second launch
+- [ ] Uninstall removes app binaries but leaves user library intact
+
+## 3. Core flows
+
+- [ ] Create collection/folder/request; rename; delete with confirm
+- [ ] Send GET/POST; query/header variables resolve; unresolved token warning
+- [ ] Auth Basic/Bearer/API key; inheritance and manual header override warning
+- [ ] Body raw/urlencoded/form-data/binary/GraphQL round-trip
+- [ ] Cookies persist across restart; cookie manager delete
+- [ ] History records, filters, reopens, redacts secrets; clear works
+- [ ] Save response text/binary byte-exact; Send and Download
+- [ ] Proxy/manual, redirects, TLS warning, per-request timeout
+
+## 4. Collections, variables and scripts
+
+- [ ] Environment/globals/collection/folder variables priority and token colors
+- [ ] Scripts: pre/tests at 3 levels, console, test summary, script error keeps response
+- [ ] `pm.sendRequest` works; disabled setting produces a test failure without losing response
+- [ ] Runaway script stops within 5.5s
+- [ ] Script-changed environment shows warning dot; Save persists, restart keeps values
+- [ ] Import collection with scripts shows `SCRIPTS_PRESENT`; scripts do not auto-run
+
+## 5. M6 polish
+
+- [ ] `Ctrl+K` searches requests/history; arrows/Enter open; Escape closes
+- [ ] `Ctrl+W`, `Ctrl+Tab`, `Ctrl+1…9`, `Ctrl+L`, `Ctrl+E`, `Ctrl+,`, `Ctrl+B`
+- [ ] Modal focus trap, Tab cycle, Escape closes only topmost, focus returns
+- [ ] Tree arrows expand/collapse, Enter opens, type-ahead, F2 rename, Delete confirm
+- [ ] Splitter drag and keyboard resize persist across restart; collapse response
+- [ ] 800×600 and 1280×720 layouts usable; no clipped critical controls
+- [ ] Lazy-loaded settings/search/workspace load without blank screen
+- [ ] Theme dark/light/system; reduced-motion preference respected
+
+## 6. Import/export and data safety
+
+- [ ] Import v2.1/v2.0 collection, environment; report counts/warnings
+- [ ] Round-trip supported subset; 500 requests import ≤ 2s
+- [ ] Export secret confirmation; exported JSON valid and deterministic
+- [ ] Invalid JSON/v1/globals/oversized files show clear errors
+- [ ] Change library location copies data and survives restart
+- [ ] Read-only library shows save error banner; no draft loss
+
+## 7. Performance measurements
+
+| Metric | Target | Measured | Notes |
+|---|---|---|---|
+| Cold start to interactive (Windows SSD, median of 10) | ≤ 1.5s | TBD | Measure with release build |
+| Initial JS bundle gzip | ≤ 700KB | 137.09KB (+7.52KB CSS) | Main `index-*.js`, empty workspace |
+| Core overhead per request | ≤ 10ms p95 | TBD | Criterion/httpmock |
+| Simple script (5 assertions) | ≤ 50ms | 49ms dev | Release bench M6/M7 |
+| Import 500 requests | ≤ 2s | ~0.1s | M4 fixture |
+| Search 10,000 history entries | ≤ 100ms | TBD | Palette fetches 1,000 recent |
+| Windows installer size | ≤ 15MB | NSIS 8.07 MiB; MSI 11.41 MiB | `target/release/bundle`, v1.0.0 |
+| RAM with 10MB response | ≤ 250MB | TBD | Task Manager |
+| P0/P1 bugs | 0 | TBD | After dogfood |
+
+## 8. Release
+
+- [x] Version `1.0.0` in `package.json`, `Cargo.toml`, `tauri.conf.json`
+- [x] CHANGELOG and release notes updated
+- [x] Artifacts built locally: NSIS/MSI; release workflow configured for DMG/AppImage/DEB
+- [x] `SHA256SUMS.txt` generated next to local artifacts
+- [ ] Tag `v1.0.0` after dogfood sign-off
+- [ ] Release marked unsigned with install instructions
+
+## 9. E2E evidence (2026-11-21, isolated identifier)
+
+- Ctrl+K palette: input focused, request search opened `Get users`, history result
+  search opened a history tab.
+- Ctrl+L focused URL; Ctrl+N created a tab and focused URL; Ctrl+W confirmed and
+  closed it; Ctrl+1/2/Ctrl+Tab/Ctrl+Shift+Tab switched active tab indices.
+- Ctrl+B hid/showed sidebar; Ctrl+E opened the environment menu; Ctrl+, opened
+  Settings with focus trapped and restored to the splitter on Escape.
+- Tree: ArrowLeft/Right collapsed/expanded, ArrowDown moved focus, type-ahead
+  jumped to `Get users`, F2 opened Rename and restored focus on cancel, Delete
+  opened the confirm dialog.
+- Splitter drag changed response height from 253.8px to 366.6px; persisted
+  `responseRatio: 0.65`; two tabs and splitter restored after restart/reload.
+- Search, response and 800×600/1280×720 window screenshots captured.

@@ -1,11 +1,18 @@
 import { PanelLeft, Search, Settings, Upload } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
+import { UI_EVENTS } from "@/lib/uiEvents";
+import { useSearchPaletteStore } from "@/stores/searchPalette";
 import { useTransferStore } from "@/stores/transfer";
 
 import { EnvironmentSwitcher } from "./environment/EnvironmentSwitcher";
-import { SettingsModal } from "./SettingsModal";
 import { ThemeMenu } from "./ThemeMenu";
+
+const SettingsModal = lazy(() =>
+  import("./SettingsModal").then((module) => ({
+    default: module.SettingsModal,
+  })),
+);
 
 type TopBarProps = {
   sidebarCollapsed: boolean;
@@ -14,6 +21,14 @@ type TopBarProps = {
 
 export function TopBar({ sidebarCollapsed, onToggleSidebar }: TopBarProps) {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const openPalette = useSearchPaletteStore((state) => state.openPalette);
+
+  useEffect(() => {
+    const openSettings = () => setSettingsOpen(true);
+    window.addEventListener(UI_EVENTS.openSettings, openSettings);
+    return () =>
+      window.removeEventListener(UI_EVENTS.openSettings, openSettings);
+  }, []);
 
   return (
     <>
@@ -32,17 +47,19 @@ export function TopBar({ sidebarCollapsed, onToggleSidebar }: TopBarProps) {
         </div>
 
         <div className="w-[min(560px,42vw)] shrink-0">
-          <div
-            aria-disabled="true"
-            title="Global search arrives in M6"
-            className="flex h-[30px] cursor-not-allowed items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[var(--text-faint)]"
+          <button
+            type="button"
+            onClick={() => openPalette()}
+            aria-label="Search collections and history"
+            title="Search collections and history (Ctrl+K)"
+            className="flex h-[30px] w-full items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-left text-[var(--text-faint)] transition-colors hover:border-[var(--border-strong)] hover:text-[var(--text-muted)]"
           >
             <Search size={14} />
             <span className="min-w-0 flex-1 truncate text-[12px]">
               Search collections and history
             </span>
             <kbd className="hidden lg:inline">Ctrl K</kbd>
-          </div>
+          </button>
         </div>
 
         <div className="flex flex-1 items-center justify-end gap-1.5">
@@ -70,7 +87,9 @@ export function TopBar({ sidebarCollapsed, onToggleSidebar }: TopBarProps) {
       </header>
 
       {settingsOpen ? (
-        <SettingsModal onClose={() => setSettingsOpen(false)} />
+        <Suspense fallback={null}>
+          <SettingsModal onClose={() => setSettingsOpen(false)} />
+        </Suspense>
       ) : null}
     </>
   );

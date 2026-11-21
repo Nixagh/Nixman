@@ -1,7 +1,8 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown, Settings2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import { UI_EVENTS } from "@/lib/uiEvents";
 import { normalizeEnvironmentColor } from "@/lib/variables";
 import { useLibraryStore } from "@/stores/library";
 
@@ -19,6 +20,14 @@ export function EnvironmentSwitcher() {
     state.dirtyEnvironmentIds.includes(state.activeEnvironmentId ?? ""),
   );
   const [modalOpen, setModalOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    const openMenu = () => setMenuOpen(true);
+    window.addEventListener(UI_EVENTS.openEnvironments, openMenu);
+    return () =>
+      window.removeEventListener(UI_EVENTS.openEnvironments, openMenu);
+  }, []);
 
   const active =
     environments.find((environment) => environment.id === activeEnvironmentId) ??
@@ -26,7 +35,7 @@ export function EnvironmentSwitcher() {
 
   return (
     <>
-      <DropdownMenu.Root>
+      <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen}>
         <DropdownMenu.Trigger asChild>
           <button
             type="button"
