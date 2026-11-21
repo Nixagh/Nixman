@@ -1,5 +1,32 @@
 import { useDialogStore } from "@/stores/dialog";
-import { useRequestStore } from "@/stores/request";
+import { useRequestStore, type RequestTabState } from "@/stores/request";
+
+function tabRisk(tabs: RequestTabState[]): {
+  unsaved: number;
+  running: number;
+} {
+  return {
+    unsaved: tabs.filter((tab) => tab.dirty || !tab.requestId).length,
+    running: tabs.filter((tab) => Boolean(tab.activeRequestId)).length,
+  };
+}
+
+function riskMessage(tabs: RequestTabState[]): string | null {
+  const { unsaved, running } = tabRisk(tabs);
+  if (unsaved === 0 && running === 0) {
+    return null;
+  }
+  const parts: string[] = [];
+  if (unsaved > 0) {
+    parts.push(`${unsaved} unsaved tab${unsaved === 1 ? "" : "s"}`);
+  }
+  if (running > 0) {
+    parts.push(
+      `${running} request${running === 1 ? " is" : "s are"} still running and will be cancelled`,
+    );
+  }
+  return `${parts.join(". ")}. This cannot be undone.`;
+}
 
 export async function closeTabWithConfirm(tabId: string): Promise<void> {
   const tab = useRequestStore
@@ -8,15 +35,60 @@ export async function closeTabWithConfirm(tabId: string): Promise<void> {
   if (!tab) {
     return;
   }
-  if (tab.dirty || !tab.requestId) {
+  const message = riskMessage([tab]) ?? "Close this tab?";
+  if (tab.dirty || !tab.requestId || tab.activeRequestId) {
     const confirmed = await useDialogStore.getState().confirm({
       title: "Close tab?",
-      message: "This tab has unsaved changes. Closing it will discard the draft.",
+      message,
       confirmLabel: "Close tab",
     });
     if (!confirmed) {
       return;
     }
   }
+  useRequestStore.getState().closeTab(tabId);
+}
+
+export async function closeOtherTabsWithConfirm(keepId: string): Promise<void> {
+  const tabs = useRequestStore
+    .getState()
+    .tabs.filter((tab) => tab.id !== keepId);
+  if (tabs.length === 0) {
+    return;
+  }
+  const message = riskMessage(tabs);
+  if (message) {
+    const confirmed = await useDialogStore.getState().confirm({
+      title: "Close other tabs?",
+      message,
+      confirmLabel: "Close other tabs",
+    });
+    if (!confirmed) {
+      return;
+    }
+  }
+  useRequestStore.getState().closeOtherTabs(keepId);
+}
+
+export async function closeAllTabsWithConfirm(): Promise<void> {
+  const tabs = useRequestStore.getState().tabs;
+  if (tabs.length === 0) {
+    return;
+  }
+  const message = riskMessage(tabs);
+  if (message) {
+    const confirmed = await useDialogStore.getState().confirm({
+      title: "Close all tabs?",
+      message,
+      confirmLabel: "Close all tabs",
+    });
+    if (!confirmed) {
+      return;
+    }
+  }
+  useRequestStore.getState().closeAllTabs();
+}
+
+export function forceCloseTab(tabId: string): void {
   useRequestStore.getState().closeTab(tabId);
 }

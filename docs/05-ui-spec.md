@@ -165,8 +165,10 @@ Dùng cho: Query Params, Headers, Urlencoded, Form-data.
   folder + tên).
 - Đóng tab không mất draft (lưu trong ui-state); tab đóng được mở lại qua History section
   hoặc command palette (Should).
-- Kéo tab để đổi thứ tự; overflow scroll ngang; menu context tab: Close, Close Others,
-  Close All, Duplicate.
+- Kéo tab để đổi thứ tự; overflow scroll ngang; chuột phải lên tab mở menu: Close,
+  Close other tabs, Close all tabs, Force close. Close/Close others/Close all hỏi xác nhận
+  khi có tab chưa lưu hoặc request đang chạy (thông báo gộp đúng trạng thái); Force close
+  đóng ngay và huỷ request đang chạy.
 - Tab "draft" mới mở từ `Ctrl+N`.
 
 ## 7. Request builder

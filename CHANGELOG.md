@@ -6,6 +6,18 @@ All notable changes to Nixman are documented here. Format follows
 
 ## [Unreleased]
 
+### Added
+
+- Right-click menu on request tabs with Close, Close other tabs, Close all tabs and
+  Force close; confirmations summarize unsaved and running tabs.
+- Format JSON preserves `{{variable}}` tokens, including bare values and keys.
+
+### Fixed
+
+- Release builds no longer lose CodeMirror layout and syntax colors: Tauri's injected
+  `style-src` nonce is disabled so `'unsafe-inline'` stays effective for editor
+  runtime styles.
+
 ## [1.0.0] — 2026-11-21
 
 ### Added

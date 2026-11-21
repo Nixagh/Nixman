@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { defaultAuth } from "./auth";
 import {
   createBodyRow,
+  formatJson,
   graphqlVariablesError,
   normalizeRawLanguage,
 } from "./body";
@@ -156,6 +157,41 @@ describe("GraphQL variables", () => {
     expect(graphqlVariablesError("{bad")).toContain("Expected");
     expect(graphqlVariablesError("[1,2]")).toContain("JSON object");
     expect(graphqlVariablesError("null")).toContain("JSON object");
+  });
+});
+
+describe("formatJson", () => {
+  it("formats plain JSON", () => {
+    expect(formatJson('{"a":1}')).toEqual({
+      value: '{\n  "a": 1\n}',
+    });
+  });
+
+  it("keeps bare variables in values and keys", () => {
+    const input =
+      '{"id":{{petId}},{{dynamicKey}}:true,"query":"find {{name}}"}';
+    expect(formatJson(input)).toEqual({
+      value:
+        '{\n  "id": {{petId}},\n  {{dynamicKey}}: true,\n  "query": "find {{name}}"\n}',
+    });
+  });
+
+  it("keeps quoted variables quoted", () => {
+    expect(formatJson('{"id":"{{petId}}"}')).toEqual({
+      value: '{\n  "id": "{{petId}}"\n}',
+    });
+  });
+
+  it("keeps variables inside escaped strings", () => {
+    const input = '{"tpl":"say \\"{{token}}\\""}';
+    expect(formatJson(input)).toEqual({
+      value: '{\n  "tpl": "say \\"{{token}}\\""\n}',
+    });
+  });
+
+  it("reports invalid JSON", () => {
+    const result = formatJson('{"a": }');
+    expect("error" in result).toBe(true);
   });
 });
 

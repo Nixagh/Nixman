@@ -39,7 +39,12 @@ import { looksLikeCurl, parseCurl } from "@/lib/curl";
 import { generateCurl } from "@/lib/curlGenerate";
 import { methodColor, HTTP_METHODS } from "@/lib/method";
 import { resolveSavePath } from "@/lib/savePaths";
-import { closeTabWithConfirm } from "@/lib/tabActions";
+import {
+  closeAllTabsWithConfirm,
+  closeOtherTabsWithConfirm,
+  closeTabWithConfirm,
+  forceCloseTab,
+} from "@/lib/tabActions";
 import { collectUsedVariableKeys } from "@/lib/requestVariables";
 import {
   isDynamicVariable,
@@ -127,6 +132,12 @@ export function RequestWorkspace() {
   const appSettings = useLibraryStore((state) => state.settings);
 
   const [saveOpen, setSaveOpen] = useState(false);
+  const [tabMenu, setTabMenu] = useState<{
+    x: number;
+    y: number;
+    tabId: string;
+  } | null>(null);
+  const tabMenuRef = useRef<HTMLDivElement>(null);
   const [variableDialog, setVariableDialog] = useState<{
     token: string;
     existing: ScopeVariable | null;
@@ -176,6 +187,33 @@ export function RequestWorkspace() {
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [send, handleSave, undo, redo]);
+
+  useEffect(() => {
+    if (!tabMenu) {
+      return;
+    }
+    const closeOnPointerDown = (event: MouseEvent) => {
+      if (!tabMenuRef.current?.contains(event.target as Node)) {
+        setTabMenu(null);
+      }
+    };
+    const closeOnKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setTabMenu(null);
+      }
+    };
+    const closeOnScroll = () => setTabMenu(null);
+    window.addEventListener("mousedown", closeOnPointerDown);
+    window.addEventListener("keydown", closeOnKeyDown);
+    window.addEventListener("blur", closeOnScroll);
+    window.addEventListener("scroll", closeOnScroll, true);
+    return () => {
+      window.removeEventListener("mousedown", closeOnPointerDown);
+      window.removeEventListener("keydown", closeOnKeyDown);
+      window.removeEventListener("blur", closeOnScroll);
+      window.removeEventListener("scroll", closeOnScroll, true);
+    };
+  }, [tabMenu]);
 
   if (!tab) {
     return null;
@@ -378,16 +416,37 @@ export function RequestWorkspace() {
   const enabledHeaders = tab.draft.headers.filter(
     (row) => row.enabled && row.key.trim() !== "",
   ).length;
+  const tabMenuButtonClass =
+    "flex w-full items-center px-3 py-1.5 text-left text-[12px] text-[var(--text)] hover:bg-[var(--surface-2)] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-9 shrink-0 items-end gap-1 border-b border-[var(--border)] bg-[var(--bg)] px-2">
+      <div
+        className="flex h-9 shrink-0 items-end gap-1 border-b border-[var(--border)] bg-[var(--bg)] px-2"
+        onContextMenu={(event) => {
+          event.preventDefault();
+          const tabElement = (event.target as HTMLElement).closest<HTMLElement>(
+            "[data-request-tab-id]",
+          );
+          const tabId = tabElement?.dataset.requestTabId;
+          if (!tabId) {
+            setTabMenu(null);
+            return;
+          }
+          setTabMenu({
+            x: Math.max(4, Math.min(event.clientX, window.innerWidth - 200)),
+            y: Math.max(4, Math.min(event.clientY, window.innerHeight - 170)),
+            tabId,
+          });
+        }}
+      >
         <div className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto">
           {tabs.map((value) => {
             const active = value.id === activeTabId;
             return (
               <div
                 key={value.id}
+                data-request-tab-id={value.id}
                 className={`flex h-[30px] shrink-0 items-center gap-1.5 rounded-t-md border border-b-0 px-2.5 text-[11px] ${
                   active
                     ? "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
@@ -727,6 +786,68 @@ export function RequestWorkspace() {
           onEditVariable={openVariable}
         />
       </div>
+
+      {tabMenu ? (
+        <div
+          ref={tabMenuRef}
+          role="menu"
+          aria-label="Tab actions"
+          onContextMenu={(event) => event.preventDefault()}
+          className="fixed z-[140] w-[190px] overflow-hidden rounded-lg border border-[var(--border)] bg-[var(--surface)] py-1 shadow-2xl"
+          style={{ left: tabMenu.x, top: tabMenu.y }}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            autoFocus
+            className={tabMenuButtonClass}
+            onClick={() => {
+              const tabId = tabMenu.tabId;
+              setTabMenu(null);
+              void closeTabWithConfirm(tabId);
+            }}
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            disabled={tabs.length < 2}
+            className={tabMenuButtonClass}
+            onClick={() => {
+              const tabId = tabMenu.tabId;
+              setTabMenu(null);
+              void closeOtherTabsWithConfirm(tabId);
+            }}
+          >
+            Close other tabs
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className={tabMenuButtonClass}
+            onClick={() => {
+              setTabMenu(null);
+              void closeAllTabsWithConfirm();
+            }}
+          >
+            Close all tabs
+          </button>
+          <div className="my-1 h-px bg-[var(--border)]" />
+          <button
+            type="button"
+            role="menuitem"
+            className={tabMenuButtonClass}
+            onClick={() => {
+              const tabId = tabMenu.tabId;
+              setTabMenu(null);
+              forceCloseTab(tabId);
+            }}
+          >
+            Force close
+          </button>
+        </div>
+      ) : null}
 
       {saveOpen ? (
         <SaveRequestDialog

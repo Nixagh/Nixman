@@ -55,9 +55,14 @@ from the upload button or the empty workspace.
    `data.items[0].name` or `data.items[*].id`.
 6. Request/folder context menus include **Duplicate** for quick copies (new IDs,
    name suffixed with “copy”).
+7. Right-click a request tab for **Close**, **Close other tabs**, **Close all tabs**
+   and **Force close**. Unsaved or running tabs are reported before closing; Force
+   close skips the confirmation and cancels any in-flight request.
 
 Body modes: none, raw (JSON/XML/HTML/Text, Format JSON), URL encoded, form data
 (text/file), binary file and GraphQL (query + variables JSON + operation name).
+**Format JSON** keeps `{{variable}}` tokens intact, including unquoted values such as
+`{"id": {{petId}}}`.
 
 ## 4. Variables and environments
 

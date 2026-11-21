@@ -10,6 +10,11 @@ if (!container) {
   throw new Error("Root element #root was not found");
 }
 
+// Suppress the WebView2 browser menu ("More tools", Inspect, ...); app menus handle contextmenu themselves.
+document.addEventListener("contextmenu", (event) => {
+  event.preventDefault();
+});
+
 createRoot(container).render(
   <StrictMode>
     <App />

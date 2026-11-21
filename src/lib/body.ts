@@ -113,9 +113,82 @@ export function graphqlVariablesError(value: string): string | null {
   }
 }
 
+const BARE_TEMPLATE_PATTERN = /^\{\{[^{}\r\n]*\}\}/;
+const FORMAT_PLACEHOLDER_PATTERN = /^"__NIXMAN_TEMPLATE_(\d+)__"/;
+
+function protectBareTemplates(value: string): {
+  text: string;
+  tokens: string[];
+} {
+  const tokens: string[] = [];
+  let text = "";
+  let inString = false;
+  let escaped = false;
+  for (let index = 0; index < value.length; ) {
+    const char = value[index] ?? "";
+    if (inString) {
+      text += char;
+      if (escaped) {
+        escaped = false;
+      } else if (char === "\\") {
+        escaped = true;
+      } else if (char === '"') {
+        inString = false;
+      }
+      index += 1;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      text += char;
+      index += 1;
+      continue;
+    }
+    if (char === "{" && value[index + 1] === "{") {
+      const match = BARE_TEMPLATE_PATTERN.exec(value.slice(index));
+      if (match) {
+        text += `"__NIXMAN_TEMPLATE_${tokens.length}__"`;
+        tokens.push(match[0]);
+        index += match[0].length;
+        continue;
+      }
+    }
+    text += char;
+    index += 1;
+  }
+  return { text, tokens };
+}
+
+function restoreBareTemplates(value: string, tokens: string[]): string {
+  if (tokens.length === 0) {
+    return value;
+  }
+  let result = "";
+  let index = 0;
+  while (index < value.length) {
+    const char = value[index] ?? "";
+    if (char === '"') {
+      const match = FORMAT_PLACEHOLDER_PATTERN.exec(value.slice(index));
+      if (match) {
+        const token = tokens[Number(match[1])];
+        if (token !== undefined) {
+          result += token;
+          index += match[0].length;
+          continue;
+        }
+      }
+    }
+    result += char;
+    index += 1;
+  }
+  return result;
+}
+
 export function formatJson(value: string): { value: string } | { error: string } {
+  const { text, tokens } = protectBareTemplates(value);
   try {
-    return { value: JSON.stringify(JSON.parse(value), null, 2) };
+    const parsed = JSON.stringify(JSON.parse(text), null, 2);
+    return { value: restoreBareTemplates(parsed, tokens) };
   } catch (error) {
     return { error: error instanceof Error ? error.message : "Invalid JSON." };
   }

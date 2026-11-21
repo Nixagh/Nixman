@@ -116,6 +116,8 @@ type RequestState = {
   openRequest: (collectionId: string, requestId: string) => void;
   openHistory: (entry: HistoryEntry_Serialize) => void;
   closeTab: (id: string) => void;
+  closeOtherTabs: (keepId: string) => void;
+  closeAllTabs: () => void;
   closeTabsForRequests: (requestIds: string[]) => void;
   syncRequestName: (
     collectionId: string,
@@ -371,6 +373,35 @@ export const useRequestStore = create<RequestState>((set, get) => ({
             ? nextActiveId(state.tabs, id)
             : state.activeTabId,
       };
+    }),
+
+  closeOtherTabs: (keepId) =>
+    set((state) => {
+      const keep = state.tabs.find((tab) => tab.id === keepId);
+      if (!keep) {
+        return {};
+      }
+      for (const tab of state.tabs) {
+        if (tab.id === keepId) {
+          continue;
+        }
+        if (tab.activeRequestId) {
+          void cancelHttpRequest(tab.activeRequestId).catch(() => undefined);
+        }
+        stopTimer(tab.id);
+      }
+      return { tabs: [keep], activeTabId: keep.id };
+    }),
+
+  closeAllTabs: () =>
+    set((state) => {
+      for (const tab of state.tabs) {
+        if (tab.activeRequestId) {
+          void cancelHttpRequest(tab.activeRequestId).catch(() => undefined);
+        }
+        stopTimer(tab.id);
+      }
+      return { tabs: [], activeTabId: null };
     }),
 
   closeTabsForRequests: (requestIds) =>
