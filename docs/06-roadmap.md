@@ -125,28 +125,36 @@ undo/redo và Tab trong body. Deferred:
 **Mục tiêu:** đủ tính năng của một client thực dụng hằng ngày; GraphQL là body mode đầu tiên
 được nâng cấp sau raw/form.
 
-- [ ] Auth: none/basic/bearer/apiKey + kế thừa 3 cấp + UI + cảnh báo override.
-- [ ] Body: raw (JSON/XML/HTML/Text + format), urlencoded, formData (text/file), binary.
-- [ ] **GraphQL body mode**: query editor + variables JSON + operationName; encode JSON chuẩn;
-      validation lỗi JSON; import Postman `graphql` native (xem [08](08-protocols.md) §3.1).
-- [ ] Cookie jar persist + UI quản lý; tab Cookies ở response.
-- [ ] History: record, redaction, list/filter/search/reopen, retention/compaction, clear.
-- [ ] Response: headers tab, save body (kể cả binary), Send and Download, truncated banner.
-- [ ] Per-request settings UI (timeout/redirects/TLS/HTTP2) + TLS warning.
-- [ ] Network settings: proxy (system/manual), default timeout; validation.
-- [ ] Tests: multipart file, binary round-trip byte-exact, cookie roundtrip, redaction,
-      retention/compaction, GraphQL encode/Postman roundtrip.
+- [x] Auth: none/basic/bearer/apiKey + kế thừa 3 cấp + UI + cảnh báo override.
+- [x] Body: raw (JSON/XML/HTML/Text + format), urlencoded, formData (text/file), binary.
+- [x] **GraphQL body mode**: query editor + variables JSON + operationName; encode JSON chuẩn;
+      validation lỗi JSON. Import/round-trip Postman `graphql` native chuyển sang M4 cùng importer.
+- [x] Cookie jar persist + UI quản lý; tab Cookies ở response.
+- [x] History: record, redaction, list/filter/search/reopen, retention/compaction, clear.
+- [x] Response: headers tab, save body (kể cả binary), Send and Download, truncated banner.
+- [x] Per-request settings UI (timeout/redirects/TLS/HTTP2) + TLS warning.
+- [x] Network settings: proxy (system/manual), default timeout; validation.
+- [x] Tests: multipart file, binary round-trip byte-exact, cookie roundtrip/persistence, redaction,
+      retention/compaction, GraphQL encode, proxy/redirect settings.
 
 **Acceptance:** kịch bản login → dùng cookie gọi API tiếp theo hoạt động; save binary mở được
 bằng app ngoài; history không chứa token (test grep); proxy manual hoạt động với mock proxy;
-cảnh báo khi tắt TLS verify; GraphQL query + variables gửi đúng JSON và round-trip Postman.
+cảnh báo khi tắt TLS verify; GraphQL query + variables gửi đúng JSON. Postman round-trip cho
+GraphQL sẽ được xác nhận ở M4 cùng importer/exporter.
+
+**Trạng thái (2026-11-21):** Hoàn tất M3. Đã kiểm chứng trên Tauri thật với identifier E2E
+riêng: auth 3 cấp (collection/folder/request) + manual header override; raw/urlencoded/
+multipart/binary/GraphQL encode; cookie login → request kế tiếp, cookie manager, persist qua
+restart; history JSONL redaction (0 lần xuất hiện secret), reopen/clear; proxy manual +
+noProxy, follow redirects off, TLS warning; save response text/binary byte-exact và Send and
+Download. Deferred duy nhất: Postman GraphQL import/round-trip → M4.
 
 ### M4 — Postman compatibility (5 ngày)
 
 **Mục tiêu:** di chuyển thật từ Postman, không mất dữ liệu âm thầm.
 
 - [ ] Module `postman`: serde models cho v2.1/v2.0, detect schema.
-- [ ] Importer: tree, URL, headers, body modes, auth, variables, events, extras, warnings.
+- [ ] Importer: tree, URL, headers, body modes (gồm GraphQL native), auth, variables, events, extras, warnings.
 - [ ] Static scan script APIs không hỗ trợ; report counts/warnings.
 - [ ] Exporter collection + environment; deterministic output.
 - [ ] UI: Import dialog + drag-drop + report; Export menu + secret confirm.

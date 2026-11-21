@@ -2,16 +2,19 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  Download,
   Loader2,
   RefreshCw,
 } from "lucide-react";
+import { save } from "@tauri-apps/plugin-dialog";
 import { useState } from "react";
 
 import { formatBytes, formatMs, prettyBody } from "@/lib/format";
+import { saveResponseBody } from "@/lib/ipc/http";
 import { useActiveTab, useRequestStore } from "@/stores/request";
 import { useToastStore } from "@/stores/toast";
 
-type Panel = "body" | "headers";
+type Panel = "body" | "headers" | "cookies";
 type View = "pretty" | "raw";
 
 export function ResponsePane() {
@@ -49,8 +52,30 @@ export function ResponsePane() {
     }
   };
 
+  const saveBody = async () => {
+    if (!envelope) {
+      return;
+    }
+    const path = await save({
+      title: "Save response body",
+      defaultPath: responseFileName(envelope.finalUrl, envelope.body.mime),
+    });
+    if (typeof path !== "string" || !path.trim()) {
+      return;
+    }
+    try {
+      await saveResponseBody(envelope.requestId, path);
+      useToastStore.getState().push("Response saved", "success");
+    } catch (error) {
+      useToastStore
+        .getState()
+        .push(error instanceof Error ? error.message : String(error), "error");
+    }
+  };
+
   return (
     <section
+      data-request-id={envelope?.requestId ?? undefined}
       className={`flex shrink-0 flex-col border-t border-[var(--border)] bg-[var(--surface)] transition-[height] duration-200 ${
         collapsed ? "h-9" : "h-[45%] min-h-[180px]"
       }`}
@@ -170,11 +195,12 @@ export function ResponsePane() {
           {response.phase === "success" && envelope ? (
             <>
               <div className="flex h-[30px] shrink-0 items-center gap-1 border-b border-[var(--border)] px-2">
-                {(["body", "headers"] as const).map((value) => (
+                {(["body", "headers", "cookies"] as const).map((value) => (
                   <button
                     key={value}
                     type="button"
                     onClick={() => setPanel(value)}
+                    aria-label={`Response tab ${value}`}
                     className={`flex h-[22px] items-center rounded px-2 text-[10px] capitalize transition-colors ${
                       panel === value
                         ? "bg-[var(--surface-2)] text-[var(--text)]"
@@ -185,6 +211,11 @@ export function ResponsePane() {
                     {value === "headers" ? (
                       <span className="ml-1 text-[var(--text-faint)]">
                         {envelope.headers.length}
+                      </span>
+                    ) : null}
+                    {value === "cookies" && envelope.cookies.length > 0 ? (
+                      <span className="ml-1 text-[var(--text-faint)]">
+                        {envelope.cookies.length}
                       </span>
                     ) : null}
                   </button>
@@ -236,6 +267,21 @@ export function ResponsePane() {
                   </button>
                 ) : null}
 
+                {panel === "cookies" ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copy(
+                        envelope.cookies.map((cookie) => cookie.raw).join("\n"),
+                      )
+                    }
+                    className="flex h-[22px] items-center gap-1 rounded px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                  >
+                    <Copy size={11} />
+                    Copy all
+                  </button>
+                ) : null}
+
                 {panel === "body" && canLoadFull ? (
                   <button
                     type="button"
@@ -249,6 +295,17 @@ export function ResponsePane() {
                     {response.loadingFullBody ? "Loading…" : "Load full body"}
                   </button>
                 ) : null}
+
+                <button
+                  type="button"
+                  onClick={() => void saveBody()}
+                  title="Save response body"
+                  aria-label="Save response body"
+                  className="flex h-[22px] items-center gap-1 rounded border border-[var(--border)] px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                >
+                  <Download size={11} />
+                  Save
+                </button>
               </div>
 
               {panel === "body" ? (
@@ -280,8 +337,46 @@ export function ResponsePane() {
                   ) : (
                     <div className="flex flex-1 items-center justify-center px-6 text-center text-[11px] text-[var(--text-faint)]">
                       Binary response · {formatBytes(envelope.body.sizeBytes)}.
-                      Saving binary bodies arrives in M3.
+                      Use Save to export the exact bytes.
                     </div>
+                  )}
+                </div>
+              ) : panel === "cookies" ? (
+                <div className="min-h-0 flex-1 overflow-auto">
+                  {envelope.cookies.length === 0 ? (
+                    <div className="flex h-full items-center justify-center text-[11px] text-[var(--text-faint)]">
+                      This response did not set any cookies.
+                    </div>
+                  ) : (
+                    envelope.cookies.map((cookie, index) => (
+                      <div
+                        key={`${cookie.name}-${index}`}
+                        className="grid grid-cols-[minmax(110px,0.8fr)_minmax(0,1.4fr)] gap-3 border-b border-[var(--border)] px-3 py-1.5 last:border-b-0"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate font-mono text-[10px] text-[var(--text)]">
+                            {cookie.name || "(invalid)"}
+                          </div>
+                          <div className="truncate text-[9px] text-[var(--text-faint)]">
+                            {[cookie.domain, cookie.path]
+                              .filter(Boolean)
+                              .join(" · ") || "response cookie"}
+                          </div>
+                        </div>
+                        <div className="min-w-0">
+                          <div className="break-all font-mono text-[10px] text-[var(--text-muted)]">
+                            {cookie.value}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap gap-1.5 text-[9px] text-[var(--text-faint)]">
+                            {cookie.secure ? <span>Secure</span> : null}
+                            {cookie.httpOnly ? <span>HttpOnly</span> : null}
+                            {cookie.sameSite ? (
+                              <span>SameSite={cookie.sameSite}</span>
+                            ) : null}
+                          </div>
+                        </div>
+                      </div>
+                    ))
                   )}
                 </div>
               ) : (
@@ -309,8 +404,38 @@ export function ResponsePane() {
   );
 }
 
-function StatusPill({ status, text }: { status: number; text: string }) {
-  const tone =
+function responseFileName(finalUrl: string, mime: string | null): string {
+  const normalizedMime = mime ?? "";
+  const extension = normalizedMime.includes("json")
+    ? "json"
+    : normalizedMime.includes("html")
+      ? "html"
+      : normalizedMime.includes("xml")
+        ? "xml"
+        : normalizedMime.startsWith("text/")
+          ? "txt"
+          : normalizedMime.startsWith("image/png")
+            ? "png"
+            : normalizedMime.startsWith("image/jpeg")
+              ? "jpg"
+              : "bin";
+
+  try {
+    const pathname = new URL(finalUrl).pathname;
+    const base = pathname.split("/").filter(Boolean).at(-1) ?? "";
+    if (base && base.includes(".")) {
+      return base;
+    }
+    if (base) {
+      return `${base}.${extension}`;
+    }
+  } catch {
+    // Fall through to a generic name.
+  }
+  return `response.${extension}`;
+}
+
+function StatusPill({ status, text }: { status: number; text: string }) {  const tone =
     status >= 500
       ? "border-[var(--danger)]/40 bg-[var(--danger)]/10 text-[var(--danger)]"
       : status >= 400

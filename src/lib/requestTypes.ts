@@ -1,7 +1,21 @@
+import type { AuthDraft } from "./auth";
+import type { BodyEntryRow, RawLanguage } from "./body";
+import type { RequestSettings_Serialize } from "./ipc/bindings";
 import type { KeyValueRow } from "./rows";
 
-export type RequestTab = "params" | "headers" | "body";
-export type BodyMode = "none" | "raw";
+export type RequestTab =
+  | "params"
+  | "headers"
+  | "body"
+  | "auth"
+  | "settings";
+export type BodyMode =
+  | "none"
+  | "raw"
+  | "urlencoded"
+  | "formData"
+  | "binary"
+  | "graphql";
 
 export type Draft = {
   method: string;
@@ -10,6 +24,14 @@ export type Draft = {
   headers: KeyValueRow[];
   bodyMode: BodyMode;
   bodyText: string;
+  bodyLanguage: RawLanguage;
+  bodyEntries: BodyEntryRow[];
+  binaryPath: string;
+  graphqlQuery: string;
+  graphqlVariables: string;
+  graphqlOperationName: string;
+  auth: AuthDraft;
+  settings: RequestSettings_Serialize;
 };
 
 export type PersistedTab = {

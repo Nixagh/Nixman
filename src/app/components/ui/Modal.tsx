@@ -8,6 +8,7 @@ type ModalProps = {
   children: ReactNode;
   footer?: ReactNode;
   widthClass?: string;
+  zClass?: string;
 };
 
 export function Modal({
@@ -16,6 +17,7 @@ export function Modal({
   children,
   footer,
   widthClass = "max-w-[640px]",
+  zClass = "z-[100]",
 }: ModalProps) {
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -29,7 +31,7 @@ export function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
+      className={`fixed inset-0 ${zClass} flex items-center justify-center bg-black/50 p-4`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) {
           onClose();

@@ -474,7 +474,7 @@ fn validate_items(
                         "request script exceeds the 1MB limit".to_owned(),
                     ));
                 }
-                if let RequestBody::Raw { content } = &request.body
+                if let RequestBody::Raw { content, .. } = &request.body
                     && content.chars().count() > 20 * 1024 * 1024
                 {
                     return Err(CoreError::Validation(

@@ -7,7 +7,7 @@ use std::{
 use nixman_core::{
     http::HttpEngine,
     model::{BodyKind, ResponseEnvelope},
-    storage::Library,
+    storage::{Library, history::HistoryStore},
 };
 use tauri::Manager;
 use tokio::sync::Semaphore;
@@ -36,6 +36,7 @@ pub struct AppState {
     cache: Arc<Mutex<ResponseCache>>,
     pub responses_dir: PathBuf,
     pub library: Mutex<Library>,
+    pub history: HistoryStore,
 }
 
 impl AppState {
@@ -44,15 +45,24 @@ impl AppState {
         let responses_dir = app_data_dir.join("temp").join("responses");
         std::fs::create_dir_all(&responses_dir)?;
         clean_response_dir(&responses_dir);
+        let cookie_path = app_data_dir.join("cookies").join("default.json");
+        if let Some(parent) = cookie_path.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
         let library = Library::load(&app_data_dir)?;
+        let history = HistoryStore::new(app_data_dir.join("history.jsonl"));
+        if let Err(error) = history.compact(library.settings().history_max_entries) {
+            tracing::warn!(%error, "failed to compact history");
+        }
 
         Ok(Self {
-            engine: Arc::new(HttpEngine::with_defaults()?),
+            engine: Arc::new(HttpEngine::with_default_cookie_file(Some(cookie_path))?),
             semaphore: Arc::new(Semaphore::new(6)),
             cancellations: Arc::new(Mutex::new(HashMap::new())),
             cache: Arc::new(Mutex::new(ResponseCache::default())),
             responses_dir,
             library: Mutex::new(library),
+            history,
         })
     }
 

@@ -7,13 +7,15 @@ import {
   Folder,
   FolderOpen,
   FolderPlus,
+  KeyRound,
   MoreHorizontal,
   Pencil,
   Plus,
+  RefreshCw,
   Search,
   Trash2,
 } from "lucide-react";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import {
   addItem,
@@ -28,13 +30,18 @@ import {
 } from "@/lib/collection";
 import type {
   Collection_Serialize as Collection,
+  HistoryEntry_Serialize,
   Item_Serialize as Item,
 } from "@/lib/ipc/bindings";
+import { clearHistory, getHistory } from "@/lib/ipc/http";
 import { methodColor } from "@/lib/method";
+import { requestSettingsFromApp } from "@/lib/requestSettings";
+import { useAuthEditorStore } from "@/stores/authEditor";
 import { useDialogStore } from "@/stores/dialog";
 import { useLibraryStore } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
 import { useScopeVariablesStore } from "@/stores/scopeVariables";
+import { useToastStore } from "@/stores/toast";
 
 export function Sidebar() {
   const collections = useLibraryStore((state) => state.collections);
@@ -44,8 +51,76 @@ export function Sidebar() {
   const root = useLibraryStore((state) => state.root);
   const setFilter = useLibraryStore((state) => state.setFilter);
   const toggleExpanded = useLibraryStore((state) => state.toggleExpanded);
+  const [section, setSection] = useState<"collections" | "history">(
+    "collections",
+  );
+  const [history, setHistory] = useState<HistoryEntry_Serialize[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
+
+  useEffect(() => {
+    if (section !== "history") {
+      return;
+    }
+    let active = true;
+    getHistory(1000)
+      .then((entries) => {
+        if (!active) return;
+        setHistory(entries);
+        setHistoryError(null);
+      })
+      .catch((error: unknown) => {
+        if (!active) return;
+        setHistoryError(error instanceof Error ? error.message : String(error));
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [section, historyVersion]);
 
   const query = filter.trim().toLowerCase();
+  const filteredHistory = history.filter((entry) => {
+    if (!query) {
+      return true;
+    }
+    return [
+      entry.name,
+      entry.method,
+      entry.url,
+      entry.statusText,
+      String(entry.status),
+    ].some((value) => value.toLowerCase().includes(query));
+  });
+  const historyGroups = groupHistory(filteredHistory);
+
+  const refreshHistory = () => {
+    setHistoryLoading(true);
+    setHistoryVersion((current) => current + 1);
+  };
+
+  const clearAllHistory = async () => {
+    const confirmed = await useDialogStore.getState().confirm({
+      title: "Clear history?",
+      message:
+        "All recorded requests will be removed. Collections and environments are not affected.",
+      confirmLabel: "Clear history",
+    });
+    if (!confirmed) {
+      return;
+    }
+    try {
+      await clearHistory();
+      setHistory([]);
+    } catch (error) {
+      useToastStore
+        .getState()
+        .push(error instanceof Error ? error.message : String(error), "error");
+    }
+  };
 
   const createCollection = async () => {
     const name = await useDialogStore.getState().prompt({
@@ -63,42 +138,167 @@ export function Sidebar() {
     <aside className="flex w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] transition-colors duration-200 xl:w-[280px]">
       <div className="flex h-[38px] items-center border-b border-[var(--border)] px-2">
         <div className="flex flex-1 rounded-md bg-[var(--surface-2)] p-0.5 text-[11px]">
-          <span className="flex-1 rounded bg-[var(--surface)] px-2 py-1 text-center font-medium text-[var(--text)]">
+          <button
+            type="button"
+            onClick={() => setSection("collections")}
+            aria-pressed={section === "collections"}
+            className={`flex-1 rounded px-2 py-1 text-center font-medium ${
+              section === "collections"
+                ? "bg-[var(--surface)] text-[var(--text)]"
+                : "text-[var(--text-faint)] hover:text-[var(--text-muted)]"
+            }`}
+          >
             Collections
-          </span>
-          <span
-            className="flex-1 cursor-not-allowed px-2 py-1 text-center text-[var(--text-faint)]"
-            title="History arrives in M3"
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setHistoryLoading(true);
+              setSection("history");
+              setHistoryVersion((current) => current + 1);
+            }}
+            aria-pressed={section === "history"}
+            className={`flex-1 rounded px-2 py-1 text-center font-medium ${
+              section === "history"
+                ? "bg-[var(--surface)] text-[var(--text)]"
+                : "text-[var(--text-faint)] hover:text-[var(--text-muted)]"
+            }`}
           >
             History
-          </span>
+          </button>
         </div>
       </div>
 
-      <div className="flex items-center gap-1.5 border-b border-[var(--border)] px-2 py-1.5">
-        <button
-          type="button"
-          onClick={() => void createCollection()}
-          title="New collection"
-          className="flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[11px] text-[var(--text-muted)] hover:text-[var(--text)]"
-        >
-          <Plus size={13} />
-          New
-        </button>
-        <div className="flex h-[26px] min-w-0 flex-1 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[var(--text-faint)] focus-within:border-[var(--accent)]">
-          <Search size={12} />
-          <input
-            value={filter}
-            onChange={(event) => setFilter(event.target.value)}
-            placeholder="Filter…"
-            aria-label="Filter collections"
-            className="min-w-0 flex-1 border-0 bg-transparent text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
-          />
+      {section === "collections" ? (
+        <div className="flex items-center gap-1.5 border-b border-[var(--border)] px-2 py-1.5">
+          <button
+            type="button"
+            onClick={() => void createCollection()}
+            title="New collection"
+            className="flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[11px] text-[var(--text-muted)] hover:text-[var(--text)]"
+          >
+            <Plus size={13} />
+            New
+          </button>
+          <div className="flex h-[26px] min-w-0 flex-1 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[var(--text-faint)] focus-within:border-[var(--accent)]">
+            <Search size={12} />
+            <input
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder="Filter…"
+              aria-label="Filter collections"
+              className="min-w-0 flex-1 border-0 bg-transparent text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
+            />
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="flex items-center gap-1.5 border-b border-[var(--border)] px-2 py-1.5">
+          <button
+            type="button"
+            onClick={refreshHistory}
+            aria-label="Refresh history"
+            title="Refresh history"
+            className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--text)]"
+          >
+            <RefreshCw
+              size={12}
+              className={historyLoading ? "animate-spin" : ""}
+            />
+          </button>
+          <div className="flex h-[26px] min-w-0 flex-1 items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[var(--text-faint)] focus-within:border-[var(--accent)]">
+            <Search size={12} />
+            <input
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder="Filter history…"
+              aria-label="Filter history"
+              className="min-w-0 flex-1 border-0 bg-transparent text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => void clearAllHistory()}
+            disabled={history.length === 0}
+            aria-label="Clear history"
+            title="Clear history"
+            className="flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md border border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-faint)] hover:text-[var(--danger)] disabled:opacity-35"
+          >
+            <Trash2 size={12} />
+          </button>
+        </div>
+      )}
 
       <div className="min-h-0 flex-1 overflow-auto px-1 py-1">
-        {!ready ? (
+        {section === "history" ? (
+          historyLoading && history.length === 0 ? (
+            <div className="flex flex-col gap-2 p-3">
+              <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--surface-2)]" />
+              <div className="h-3 w-2/3 animate-pulse rounded bg-[var(--surface-2)]" />
+              <div className="h-3 w-4/5 animate-pulse rounded bg-[var(--surface-2)]" />
+            </div>
+          ) : historyError ? (
+            <div className="p-3 text-[10px] leading-4 text-[var(--danger)]">
+              {historyError}
+            </div>
+          ) : filteredHistory.length === 0 ? (
+            <div className="flex flex-col items-center gap-2 px-5 py-10 text-center">
+              <p className="text-[12px] font-medium text-[var(--text-muted)]">
+                {history.length === 0 ? "No history yet" : "No matching requests"}
+              </p>
+              <p className="text-[11px] leading-4 text-[var(--text-faint)]">
+                {history.length === 0
+                  ? "Sent requests appear here with secrets redacted."
+                  : "Try a different method, status or URL."}
+              </p>
+            </div>
+          ) : (
+            historyGroups.map(([label, entries]) => (
+              <div key={label}>
+                <div className="px-2 py-1 text-[9px] uppercase tracking-[0.08em] text-[var(--text-faint)]">
+                  {label}
+                </div>
+                {entries.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    onClick={() => useRequestStore.getState().openHistory(entry)}
+                    title={`${new Date(entry.ts).toLocaleString()} · ${entry.url}`}
+                    className="flex w-full flex-col gap-1 rounded px-2 py-1.5 text-left hover:bg-[var(--surface-2)]"
+                  >
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span
+                        className="font-mono text-[9px] font-bold"
+                        style={{ color: methodColor(entry.method) }}
+                      >
+                        {entry.method}
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--text)]">
+                        {entry.name}
+                      </span>
+                      <span
+                        className={`font-mono text-[9px] ${
+                          entry.error
+                            ? "text-[var(--danger)]"
+                            : entry.status >= 400
+                              ? "text-[var(--warning)]"
+                              : "text-[var(--success)]"
+                        }`}
+                      >
+                        {entry.error ? "ERR" : entry.status}
+                      </span>
+                      <span className="text-[9px] text-[var(--text-faint)]">
+                        {entry.timeMs} ms
+                      </span>
+                    </div>
+                    <div className="truncate font-mono text-[9px] text-[var(--text-faint)]">
+                      {entry.url}
+                    </div>
+                  </button>
+                ))}
+              </div>
+            ))
+          )
+        ) : !ready ? (
           <div className="flex flex-col gap-2 p-3">
             <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--surface-2)]" />
             <div className="h-3 w-2/3 animate-pulse rounded bg-[var(--surface-2)]" />
@@ -143,6 +343,46 @@ export function Sidebar() {
       </div>
     </aside>
   );
+}
+
+function groupHistory(
+  entries: HistoryEntry_Serialize[],
+): Array<[string, HistoryEntry_Serialize[]]> {
+  const groups = new Map<string, HistoryEntry_Serialize[]>();
+  for (const entry of entries) {
+    const label = historyDayLabel(entry.ts);
+    const group = groups.get(label);
+    if (group) {
+      group.push(entry);
+    } else {
+      groups.set(label, [entry]);
+    }
+  }
+  return [...groups.entries()];
+}
+
+function historyDayLabel(ts: string): string {
+  const date = new Date(ts);
+  if (Number.isNaN(date.getTime())) {
+    return "Unknown date";
+  }
+  const today = new Date();
+  const startOfDay = (value: Date) =>
+    new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+  const difference = Math.round(
+    (startOfDay(today) - startOfDay(date)) / 86_400_000,
+  );
+  if (difference === 0) {
+    return "Today";
+  }
+  if (difference === 1) {
+    return "Yesterday";
+  }
+  return date.toLocaleDateString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+  });
 }
 
 type CollectionNodeProps = {
@@ -328,6 +568,14 @@ function CollectionMenu({ collection }: { collection: Collection }) {
               .open(collection.id, null, `${collection.name} variables`),
         },
         {
+          label: "Edit auth…",
+          icon: <KeyRound size={12} />,
+          onSelect: () =>
+            useAuthEditorStore
+              .getState()
+              .open(collection.id, null, `Auth · ${collection.name}`),
+        },
+        {
           label: "Rename",
           icon: <Pencil size={12} />,
           onSelect: () => void renameCollection(collection),
@@ -373,6 +621,14 @@ function FolderMenu({
             useScopeVariablesStore
               .getState()
               .open(collection.id, folderId, `${name} variables`),
+        },
+        {
+          label: "Edit auth…",
+          icon: <KeyRound size={12} />,
+          onSelect: () =>
+            useAuthEditorStore
+              .getState()
+              .open(collection.id, folderId, `Auth · ${name}`),
         },
         {
           label: "Rename",
@@ -506,7 +762,12 @@ async function createRequest(
   collection: Collection,
   parentId: string | null,
 ): Promise<void> {
-  const request = newRequestItem("New Request", "GET", "");
+  const request = newRequestItem(
+    "New Request",
+    "GET",
+    "",
+    requestSettingsFromApp(useLibraryStore.getState().settings),
+  );
   const ok = await useLibraryStore
     .getState()
     .updateCollection(collection.id, (current) =>

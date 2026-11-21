@@ -1,5 +1,7 @@
 use serde::Serialize;
 
+use super::cookie::ResponseCookie;
+
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ResponseHeader {
@@ -44,6 +46,7 @@ pub struct ResponseEnvelope {
     pub status_text: String,
     pub http_version: String,
     pub headers: Vec<ResponseHeader>,
+    pub cookies: Vec<ResponseCookie>,
     pub final_url: String,
     pub timings: Timings,
     pub body: ResponseBody,

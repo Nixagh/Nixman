@@ -4,6 +4,14 @@ import type {
   PersistedUiState,
   RequestTab,
 } from "./requestTypes";
+import { authFromSaved, defaultAuth } from "./auth";
+import {
+  createBodyRow,
+  ensureBodyTrailingRow,
+  normalizeRawLanguage,
+  type BodyEntryRow,
+} from "./body";
+import { normalizeRequestSettings } from "./requestSettings";
 import { createRow, ensureTrailingRow, type KeyValueRow } from "./rows";
 
 type TabLike = {
@@ -38,6 +46,14 @@ export function buildUiState(
         headers: tab.draft.headers,
         bodyMode: tab.draft.bodyMode,
         bodyText: tab.draft.bodyText,
+        bodyLanguage: tab.draft.bodyLanguage,
+        bodyEntries: tab.draft.bodyEntries,
+        binaryPath: tab.draft.binaryPath,
+        graphqlQuery: tab.draft.graphqlQuery,
+        graphqlVariables: tab.draft.graphqlVariables,
+        graphqlOperationName: tab.draft.graphqlOperationName,
+        auth: tab.draft.auth,
+        settings: tab.draft.settings,
       },
     })),
     sidebar: { expandedIds },
@@ -109,8 +125,10 @@ function parseDraft(value: unknown): Draft | null {
 
   const method = typeof value.method === "string" ? value.method : "GET";
   const url = typeof value.url === "string" ? value.url : "";
-  const bodyMode = value.bodyMode === "raw" ? "raw" : "none";
+  const bodyMode = parseBodyMode(value.bodyMode);
   const bodyText = typeof value.bodyText === "string" ? value.bodyText : "";
+  const text = (key: string) =>
+    typeof value[key] === "string" ? (value[key] as string) : "";
 
   return {
     method,
@@ -119,7 +137,84 @@ function parseDraft(value: unknown): Draft | null {
     headers: ensureTrailingRow(parseRows(value.headers)),
     bodyMode,
     bodyText,
+    bodyLanguage: normalizeRawLanguage(
+      typeof value.bodyLanguage === "string" ? value.bodyLanguage : undefined,
+      bodyText,
+    ),
+    bodyEntries: parseBodyRows(value.bodyEntries),
+    binaryPath: text("binaryPath"),
+    graphqlQuery: text("graphqlQuery"),
+    graphqlVariables: text("graphqlVariables"),
+    graphqlOperationName: text("graphqlOperationName"),
+    auth: parseAuth(value.auth),
+    settings: parseSettings(value.settings),
   };
+}
+
+function parseSettings(value: unknown): Draft["settings"] {
+  if (!isRecord(value)) {
+    return normalizeRequestSettings();
+  }
+  const bool = (key: string) =>
+    typeof value[key] === "boolean" ? (value[key] as boolean) : undefined;
+  const number = (key: string) =>
+    typeof value[key] === "number" ? (value[key] as number) : undefined;
+  return normalizeRequestSettings({
+    followRedirects: bool("followRedirects"),
+    maxRedirects: number("maxRedirects"),
+    timeoutMs: number("timeoutMs"),
+    verifyTls: bool("verifyTls"),
+    http2: bool("http2"),
+  });
+}
+
+function parseBodyMode(value: unknown): Draft["bodyMode"] {
+  return value === "raw" ||
+    value === "urlencoded" ||
+    value === "formData" ||
+    value === "binary" ||
+    value === "graphql"
+    ? value
+    : "none";
+}
+
+function parseBodyRows(value: unknown): BodyEntryRow[] {
+  if (!Array.isArray(value)) {
+    return [createBodyRow()];
+  }
+
+  const rows = value
+    .map((row) => {
+      if (!isRecord(row)) {
+        return null;
+      }
+      return createBodyRow({
+        key: typeof row.key === "string" ? row.key : "",
+        value: typeof row.value === "string" ? row.value : "",
+        enabled: row.enabled !== false,
+        type: row.type === "file" ? "file" : "text",
+      });
+    })
+    .filter((row): row is BodyEntryRow => row !== null);
+
+  return ensureBodyTrailingRow(rows.length > 0 ? rows : [createBodyRow()]);
+}
+
+function parseAuth(value: unknown): Draft["auth"] {
+  if (!isRecord(value)) {
+    return defaultAuth();
+  }
+  const text = (key: string) =>
+    typeof value[key] === "string" ? (value[key] as string) : undefined;
+  return authFromSaved({
+    type: text("type"),
+    username: text("username"),
+    password: text("password"),
+    token: text("token"),
+    key: text("key"),
+    value: text("value"),
+    in: text("in"),
+  });
 }
 
 function parseRows(value: unknown): KeyValueRow[] {
@@ -144,7 +239,13 @@ function parseRows(value: unknown): KeyValueRow[] {
 }
 
 function isEditorTab(value: unknown): value is RequestTab {
-  return value === "params" || value === "headers" || value === "body";
+  return (
+    value === "params" ||
+    value === "headers" ||
+    value === "body" ||
+    value === "auth" ||
+    value === "settings"
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

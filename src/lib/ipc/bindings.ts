@@ -6,9 +6,15 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
-	sendRequest: (requestId: string, spec: RequestSpec_Deserialize, variables: HeaderEntry_Deserialize[], onEvent: Channel<HttpEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ResponseEnvelope_Serialize>("send_request", { requestId, spec, variables, onEvent }, options),
+	sendRequest: (requestId: string, spec: RequestSpec_Deserialize, variables: HeaderEntry_Deserialize[], historyMeta: HistoryMeta_Deserialize, redactValues: string[], onEvent: Channel<HttpEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ResponseEnvelope_Serialize>("send_request", { requestId, spec, variables, historyMeta, redactValues, onEvent }, options),
 	cancelRequest: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_request", { requestId }, options),
 	responseBodyText: (requestId: string, maxBytes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<BodyTextResponse>("response_body_text", { requestId, maxBytes }, options),
+	responseBodySave: (requestId: string, destination: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("response_body_save", { requestId, destination }, options),
+	cookiesList: (options?: InvokeOptions) => __TAURI_INVOKE<CookieInfo_Serialize[]>("cookies_list", undefined, options),
+	cookieDelete: (domain: string, path: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cookie_delete", { domain, path, name }, options),
+	cookiesClear: (options?: InvokeOptions) => __TAURI_INVOKE<null>("cookies_clear", undefined, options),
+	historyList: (limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<HistoryEntry_Serialize[]>("history_list", { limit }, options),
+	historyClear: (options?: InvokeOptions) => __TAURI_INVOKE<null>("history_clear", undefined, options),
 	librarySnapshot: (options?: InvokeOptions) => __TAURI_INVOKE<LibrarySnapshot_Serialize>("library_snapshot", undefined, options),
 	collectionCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize>("collection_create", { name }, options),
 	collectionSave: (collection: Collection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("collection_save", { collection }, options),
@@ -130,6 +136,32 @@ export type Collection_Serialize = {
 	items: Item_Serialize[],
 };
 
+export type CookieInfo = CookieInfo_Serialize | CookieInfo_Deserialize;
+
+export type CookieInfo_Deserialize = {
+	name: string,
+	value: string,
+	domain: string,
+	path: string,
+	secure: boolean,
+	httpOnly: boolean,
+	sameSite?: string | null,
+	expires?: string | null,
+	session: boolean,
+};
+
+export type CookieInfo_Serialize = {
+	name: string,
+	value: string,
+	domain: string,
+	path: string,
+	secure: boolean,
+	httpOnly: boolean,
+	sameSite: string | null,
+	expires: string | null,
+	session: boolean,
+};
+
 export type Environment = Environment_Serialize | Environment_Deserialize;
 
 export type Environment_Deserialize = {
@@ -172,6 +204,22 @@ export type Folder_Serialize = {
 	items: Item_Serialize[],
 };
 
+export type FormEntry = FormEntry_Serialize | FormEntry_Deserialize;
+
+export type FormEntry_Deserialize = {
+	key: string,
+	value?: string,
+	enabled?: boolean,
+	type?: string,
+};
+
+export type FormEntry_Serialize = {
+	key: string,
+	value: string,
+	enabled: boolean,
+	type: string,
+};
+
 export type HeaderEntry = HeaderEntry_Serialize | HeaderEntry_Deserialize;
 
 export type HeaderEntry_Deserialize = {
@@ -184,6 +232,84 @@ export type HeaderEntry_Serialize = {
 	key: string,
 	value: string,
 	enabled: boolean,
+};
+
+export type HistoryEntry = HistoryEntry_Serialize | HistoryEntry_Deserialize;
+
+export type HistoryEntry_Deserialize = {
+	id: string,
+	ts: string,
+	name: string,
+	collectionId?: string | null,
+	requestId?: string | null,
+	environmentId?: string | null,
+	method: string,
+	url: string,
+	status: number,
+	statusText: string,
+	timeMs: number,
+	sizeBytes: number,
+	error?: string | null,
+	request: HistoryRequestSnapshot,
+	response: HistoryResponseSnapshot_Deserialize,
+};
+
+export type HistoryEntry_Serialize = {
+	id: string,
+	ts: string,
+	name: string,
+	collectionId: string | null,
+	requestId: string | null,
+	environmentId: string | null,
+	method: string,
+	url: string,
+	status: number,
+	statusText: string,
+	timeMs: number,
+	sizeBytes: number,
+	error: string | null,
+	request: HistoryRequestSnapshot,
+	response: HistoryResponseSnapshot_Serialize,
+};
+
+export type HistoryHeader = {
+	key: string,
+	value: string,
+};
+
+export type HistoryMeta = HistoryMeta_Serialize | HistoryMeta_Deserialize;
+
+export type HistoryMeta_Deserialize = {
+	name: string,
+	collectionId?: string | null,
+	requestId?: string | null,
+	environmentId?: string | null,
+};
+
+export type HistoryMeta_Serialize = {
+	name: string,
+	collectionId: string | null,
+	requestId: string | null,
+	environmentId: string | null,
+};
+
+export type HistoryRequestSnapshot = {
+	headers: HistoryHeader[],
+	authType: string,
+	bodyPreview: string,
+	bodySize: number,
+};
+
+export type HistoryResponseSnapshot = HistoryResponseSnapshot_Serialize | HistoryResponseSnapshot_Deserialize;
+
+export type HistoryResponseSnapshot_Deserialize = {
+	contentType?: string | null,
+	preview: string,
+};
+
+export type HistoryResponseSnapshot_Serialize = {
+	contentType: string | null,
+	preview: string,
 };
 
 /**  Progress emitted while a request is in flight. */
@@ -232,6 +358,28 @@ export type LibrarySnapshot_Serialize = {
 	warnings: string[],
 };
 
+export type NetworkOptions = NetworkOptions_Serialize | NetworkOptions_Deserialize;
+
+export type NetworkOptions_Deserialize = {
+	followRedirects?: boolean,
+	maxRedirects?: number,
+	verifyTls?: boolean,
+	http2?: boolean,
+	proxyMode?: string,
+	proxyUrl?: string,
+	noProxy?: string,
+};
+
+export type NetworkOptions_Serialize = {
+	followRedirects: boolean,
+	maxRedirects: number,
+	verifyTls: boolean,
+	http2: boolean,
+	proxyMode: string,
+	proxyUrl: string,
+	noProxy: string,
+};
+
 export type PathVariable = PathVariable_Serialize | PathVariable_Deserialize;
 
 export type PathVariable_Deserialize = {
@@ -248,7 +396,11 @@ export type PathVariable_Serialize = {
 
 export type Request = Request_Serialize | Request_Deserialize;
 
-export type RequestBody = { mode: "none" } | { mode: "raw"; content: string };
+export type RequestBody = RequestBody_Serialize | RequestBody_Deserialize;
+
+export type RequestBody_Deserialize = { mode: "none" } | { mode: "raw"; content: string; language?: string } | { mode: "urlencoded"; entries: HeaderEntry_Deserialize[] } | { mode: "formData"; entries: FormEntry_Deserialize[] } | { mode: "binary"; filePath: string } | { mode: "graphql"; query: string; variables?: string; operationName?: string };
+
+export type RequestBody_Serialize = { mode: "none" } | { mode: "raw"; content: string; language: string } | { mode: "urlencoded"; entries: HeaderEntry_Serialize[] } | { mode: "formData"; entries: FormEntry_Serialize[] } | { mode: "binary"; filePath: string } | { mode: "graphql"; query: string; variables: string; operationName: string };
 
 export type RequestSettings = RequestSettings_Serialize | RequestSettings_Deserialize;
 
@@ -277,7 +429,9 @@ export type RequestSpec_Deserialize = {
 	url: string,
 	query?: HeaderEntry_Deserialize[],
 	headers?: HeaderEntry_Deserialize[],
-	body?: RequestBody,
+	body?: RequestBody_Deserialize,
+	auth?: Auth_Deserialize,
+	network?: NetworkOptions_Deserialize,
 	timeoutMs?: number,
 };
 
@@ -287,7 +441,9 @@ export type RequestSpec_Serialize = {
 	url: string,
 	query: HeaderEntry_Serialize[],
 	headers: HeaderEntry_Serialize[],
-	body: RequestBody,
+	body: RequestBody_Serialize,
+	auth: Auth_Serialize,
+	network: NetworkOptions_Serialize,
 	timeoutMs: number,
 };
 
@@ -298,7 +454,7 @@ export type Request_Deserialize = {
 	method?: string,
 	url?: UrlSpec_Deserialize,
 	headers?: HeaderEntry_Deserialize[],
-	body?: RequestBody,
+	body?: RequestBody_Deserialize,
 	auth?: Auth_Deserialize,
 	scripts?: Scripts_Deserialize,
 	settings?: RequestSettings_Deserialize,
@@ -311,7 +467,7 @@ export type Request_Serialize = {
 	method: string,
 	url: UrlSpec_Serialize,
 	headers: HeaderEntry_Serialize[],
-	body: RequestBody,
+	body: RequestBody_Serialize,
 	auth: Auth_Serialize,
 	scripts: Scripts_Serialize,
 	settings: RequestSettings_Serialize,
@@ -341,6 +497,30 @@ export type ResponseBody_Serialize = {
 	previewText: string | null,
 };
 
+export type ResponseCookie = ResponseCookie_Serialize | ResponseCookie_Deserialize;
+
+export type ResponseCookie_Deserialize = {
+	name: string,
+	value: string,
+	domain?: string | null,
+	path?: string | null,
+	secure: boolean,
+	httpOnly: boolean,
+	sameSite?: string | null,
+	raw: string,
+};
+
+export type ResponseCookie_Serialize = {
+	name: string,
+	value: string,
+	domain: string | null,
+	path: string | null,
+	secure: boolean,
+	httpOnly: boolean,
+	sameSite: string | null,
+	raw: string,
+};
+
 export type ResponseEnvelope = ResponseEnvelope_Serialize | ResponseEnvelope_Deserialize;
 
 export type ResponseEnvelope_Deserialize = {
@@ -349,6 +529,7 @@ export type ResponseEnvelope_Deserialize = {
 	statusText: string,
 	httpVersion: string,
 	headers: ResponseHeader[],
+	cookies: ResponseCookie_Deserialize[],
 	finalUrl: string,
 	timings: Timings,
 	body: ResponseBody_Deserialize,
@@ -360,6 +541,7 @@ export type ResponseEnvelope_Serialize = {
 	statusText: string,
 	httpVersion: string,
 	headers: ResponseHeader[],
+	cookies: ResponseCookie_Serialize[],
 	finalUrl: string,
 	timings: Timings,
 	body: ResponseBody_Serialize,

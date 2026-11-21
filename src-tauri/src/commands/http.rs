@@ -3,7 +3,11 @@ use std::sync::Arc;
 use nixman_core::{
     error::CoreError,
     http::{self, HttpEvent},
-    model::{BodyKind, BodyTextResponse, HeaderEntry, RequestSpec, ResponseEnvelope},
+    model::{
+        BodyKind, BodyTextResponse, CookieInfo, HeaderEntry, HistoryMeta, RequestSpec,
+        ResponseEnvelope,
+    },
+    storage::history::{HistoryOutcome, build_entry},
 };
 use tauri::{State, ipc::Channel};
 use tokio::io::AsyncReadExt;
@@ -30,9 +34,12 @@ pub async fn send_request(
     request_id: String,
     spec: RequestSpec,
     variables: Vec<HeaderEntry>,
+    history_meta: HistoryMeta,
+    redact_values: Vec<String>,
     on_event: Channel<HttpEvent>,
 ) -> Result<ResponseEnvelope, IpcError> {
     http::validate_request_id(&request_id)?;
+    let started = std::time::Instant::now();
     let (spec, missing) = nixman_core::vars::resolve_spec(spec, &variables);
     if !missing.is_empty() {
         tracing::debug!(?missing, "request contains unresolved variables");
@@ -80,6 +87,42 @@ pub async fn send_request(
         .unwrap_or_else(|poison| poison.into_inner())
         .remove(&request_id);
 
+    let record_history = {
+        let library = state
+            .library
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        library.settings().record_history
+    };
+
+    if record_history {
+        let elapsed = started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
+        let outcome = match &result {
+            Ok(envelope) => HistoryOutcome {
+                status: envelope.status,
+                status_text: &envelope.status_text,
+                time_ms: envelope.timings.total_ms,
+                size_bytes: envelope.body.size_bytes,
+                error: None,
+                content_type: envelope.body.mime.as_deref(),
+                preview: envelope.body.preview_text.as_deref(),
+            },
+            Err(error) => HistoryOutcome {
+                status: 0,
+                status_text: "",
+                time_ms: elapsed,
+                size_bytes: 0,
+                error: Some(error.to_string()),
+                content_type: None,
+                preview: None,
+            },
+        };
+        let entry = build_entry(&history_meta, &spec, &redact_values, outcome);
+        if let Err(error) = state.history.append(&entry) {
+            tracing::warn!(%error, "failed to record request history");
+        }
+    }
+
     match result {
         Ok(envelope) => {
             state.store_response(&request_id, &envelope, output_path);
@@ -105,6 +148,62 @@ pub fn cancel_request(state: State<'_, AppState>, request_id: String) -> Result<
     }
 
     Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cookies_list(state: State<'_, AppState>) -> Vec<CookieInfo> {
+    state.engine.list_cookies()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cookie_delete(
+    state: State<'_, AppState>,
+    domain: String,
+    path: String,
+    name: String,
+) -> Result<bool, IpcError> {
+    Ok(state.engine.delete_cookie(&domain, &path, &name)?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cookies_clear(state: State<'_, AppState>) -> Result<(), IpcError> {
+    state.engine.clear_cookies()?;
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn response_body_save(
+    state: State<'_, AppState>,
+    request_id: String,
+    destination: String,
+) -> Result<u32, IpcError> {
+    let Some(cached) = state.cached_response(&request_id) else {
+        return Err(IpcError {
+            code: "NOT_FOUND".to_owned(),
+            message: "response body is no longer available".to_owned(),
+            retryable: false,
+        });
+    };
+    let destination = destination.trim();
+    if destination.is_empty() {
+        return Err(CoreError::Validation("save path is required".to_owned()).into());
+    }
+    let path = std::path::Path::new(destination);
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        tokio::fs::create_dir_all(parent)
+            .await
+            .map_err(|error| CoreError::Io(format!("cannot create save folder: {error}")))?;
+    }
+    let bytes = tokio::fs::copy(&cached.path, path)
+        .await
+        .map_err(|error| CoreError::Io(format!("cannot save response body: {error}")))?;
+    Ok(bytes.min(u64::from(u32::MAX)) as u32)
 }
 
 #[tauri::command]

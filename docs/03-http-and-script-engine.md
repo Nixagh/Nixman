@@ -51,12 +51,15 @@ vẫn gửi/nhận bình thường, lỗi được báo riêng.
 | none | không gửi | – |
 | raw | UTF-8 bytes, giữ nguyên nội dung | json → `application/json`; xml → `application/xml`; html → `text/html`; text → `text/plain` (đều `; charset=utf-8`) |
 | urlencoded | `form_urlencoded` (space → `+`) | `application/x-www-form-urlencoded` |
-| formData | `reqwest::multipart`, file stream từ đĩa, MIME đoán theo extension | `multipart/form-data; boundary=...` |
-| binary | stream file (`tokio::fs`) | đoán theo extension, fallback `application/octet-stream` |
+| formData | `reqwest::multipart`, file stream từ đĩa | file part `application/octet-stream`; boundary do reqwest đặt |
+| binary | stream file (`tokio::fs`) | `application/octet-stream` |
+| graphql | JSON `{query, variables, operationName}` | `application/json` |
 
-- User header `Content-Type` luôn thắng auto (kể cả multipart — có warning vì dễ sai boundary).
+- User header `Content-Type` luôn thắng auto cho raw/urlencoded/binary/graphql.
+- Với multipart, engine để reqwest tự đặt `Content-Type` kèm boundary; đặt tay dễ làm sai boundary.
 - File không tồn tại/không đọc được → `VALIDATION` trước khi gửi.
 - Form-data file part: gửi kèm `filename` gốc; text part không kèm filename.
+- GraphQL variables phải là JSON object; lỗi cú pháp/không phải object → `VALIDATION`.
 - Body > 200MB (file/binary) hiện warning trong UI nhưng vẫn cho gửi.
 
 ### 2.4 Auth
@@ -68,8 +71,8 @@ vẫn gửi/nhận bình thường, lỗi được báo riêng.
 | none / inherit (không có nguồn) | không thêm gì |
 | basic | `Authorization: Basic base64(utf8(username:password))` |
 | bearer | `Authorization: Bearer <token>` |
-| apiKey header | thêm header `key: value` (nếu trùng tên header khác → thêm song song, user tự chịu) |
-| apiKey query | thêm query param `key=value` (URL-encoded) |
+| apiKey header | thêm header `key: value`; nếu user đã có header cùng tên → header user thắng |
+| apiKey query | thêm query param `key=value` (URL-encoded); nếu user đã có query cùng tên → query user thắng |
 
 Auth header do engine tạo bị đánh dấu nội bộ để: (a) không ghi giá trị vào history,
 (b) hiển thị mask trong UI. Nếu user tự đặt `Authorization` header → header user thắng,
@@ -82,8 +85,9 @@ auth tab hiện cảnh báo "bị ghi đè bởi header".
 | Timeout | `RequestBuilder::timeout` (tổng, gồm connect + đọc body) |
 | Redirect | policy `limited(maxRedirects)` hoặc `none`; lưu `finalUrl`; header nhạy cảm bị reqwest strip khi cross-host (giữ nguyên hành vi chuẩn) |
 | TLS | rustls; `verifyTls=false` → `danger_accept_invalid_certs(true)` + cảnh báo UI |
-| HTTP/2 | ALPN http2 khi bật; fallback 1.1 |
-| Proxy | client-level theo `settings.proxy` (`none/system/manual` + `noProxy`); per-request proxy: later |
+| HTTP/2 | ALPN http2 khi bật; tắt → HTTP/1.1 only |
+| Proxy | app-level `none/system/manual` + `noProxy`; client cache key gồm proxy/TLS/redirect/HTTP2; manual chỉ http/https |
+| Cookies | cookie jar persist dùng chung; request có header `Cookie` thủ công sẽ bỏ qua cookie jar cho request đó |
 | Compression | gzip/br/deflate tự giải nén (trừ khi user tự set `Accept-Encoding`) |
 
 ## 3. Response processing

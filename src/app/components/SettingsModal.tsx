@@ -1,4 +1,4 @@
-import { FolderOpen, RefreshCw } from "lucide-react";
+import { Cookie, FolderOpen, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { openPath } from "@tauri-apps/plugin-opener";
@@ -6,11 +6,16 @@ import { openPath } from "@tauri-apps/plugin-opener";
 import { useLibraryStore } from "@/stores/library";
 import { useToastStore } from "@/stores/toast";
 
+import { CookieManagerModal } from "./settings/CookieManagerModal";
+import { HistorySettingsSection } from "./settings/HistorySettingsSection";
+import { NetworkSettingsSection } from "./settings/NetworkSettingsSection";
 import { Modal } from "./ui/Modal";
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
   const root = useLibraryStore((state) => state.root);
   const appDataDir = useLibraryStore((state) => state.appDataDir);
+  const settings = useLibraryStore((state) => state.settings);
+  const saveSettings = useLibraryStore((state) => state.saveSettings);
   const environments = useLibraryStore((state) => state.environments);
   const activeEnvironmentId = useLibraryStore(
     (state) => state.activeEnvironmentId,
@@ -20,6 +25,7 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
     (state) => state.changeLibraryLocation,
   );
   const [moving, setMoving] = useState(false);
+  const [cookiesOpen, setCookiesOpen] = useState(false);
 
   const activeEnvironment =
     environments.find((environment) => environment.id === activeEnvironmentId) ??
@@ -54,11 +60,12 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Modal
-      title="Settings"
-      onClose={onClose}
-      widthClass="max-w-[560px]"
-    >
+    <>
+      <Modal
+        title="Settings"
+        onClose={onClose}
+        widthClass="max-w-[560px]"
+      >
       <div className="flex flex-col gap-5 p-4">
         <section>
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-faint)]">
@@ -115,7 +122,30 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
               Open
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setCookiesOpen(true)}
+            aria-label="Manage cookies"
+            className="mt-2 flex h-[28px] items-center gap-1.5 rounded-md border border-[var(--border)] px-2.5 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)]"
+          >
+            <Cookie size={12} />
+            Manage cookies…
+          </button>
         </section>
+
+        {settings ? (
+          <NetworkSettingsSection
+            settings={settings}
+            saveSettings={saveSettings}
+          />
+        ) : null}
+
+        {settings ? (
+          <HistorySettingsSection
+            settings={settings}
+            saveSettings={saveSettings}
+          />
+        ) : null}
 
         <section>
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-faint)]">
@@ -145,6 +175,10 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
           Local-only · No AI · No telemetry · Nixman 0.1.0
         </section>
       </div>
-    </Modal>
+      </Modal>
+      {cookiesOpen ? (
+        <CookieManagerModal onClose={() => setCookiesOpen(false)} />
+      ) : null}
+    </>
   );
 }

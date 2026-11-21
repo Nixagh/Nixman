@@ -8,6 +8,7 @@ import { useRequestStore } from "@/stores/request";
 import { useThemeStore } from "@/stores/theme";
 
 import { bootstrap } from "./bootstrap";
+import { AuthModalHost } from "./components/auth/AuthModal";
 import { DialogHost } from "./components/DialogHost";
 import { EmptyWorkspace } from "./components/EmptyWorkspace";
 import { RequestWorkspace } from "./components/request/RequestWorkspace";
@@ -121,6 +122,7 @@ export function App() {
       <StatusBar info={info} status={status} />
       <DialogHost />
       <ScopeVariablesModalHost />
+      <AuthModalHost />
       <Toaster />
     </div>
   );

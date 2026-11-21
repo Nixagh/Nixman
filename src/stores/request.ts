@@ -1,7 +1,19 @@
 import { create } from "zustand";
 
 import {
+  authToPayload,
+  defaultAuth,
+  resolveEffectiveAuth,
+  type AuthDraft,
+} from "@/lib/auth";
+import {
+  createBodyRow,
+  type BodyEntryRow,
+  type RawLanguage,
+} from "@/lib/body";
+import {
   addItem,
+  bodyFromDraft,
   collectionRequestIds,
   draftFromRequest,
   findCollection,
@@ -10,18 +22,24 @@ import {
   requestFromDraft,
   updateRequestItem,
 } from "@/lib/collection";
+import {
+  networkOptionsForRequest,
+  requestSettingsFromApp,
+} from "@/lib/requestSettings";
 import type {
-  HeaderEntry_Deserialize,
+  HistoryEntry_Serialize,
   HttpEvent,
   IpcError,
   RequestSpec_Deserialize,
   ResponseEnvelope_Serialize,
 } from "@/lib/ipc/bindings";
+import { draftFromHistory } from "@/lib/history";
 import { isTauriRuntime } from "@/lib/ipc/commands";
 import {
   cancelHttpRequest,
   createRequestChannel,
   getResponseBodyText,
+  saveResponseBody,
   sendHttpRequest,
 } from "@/lib/ipc/http";
 import { newId } from "@/lib/id";
@@ -77,6 +95,7 @@ type RequestState = {
   activeTabId: string | null;
   newTab: () => void;
   openRequest: (collectionId: string, requestId: string) => void;
+  openHistory: (entry: HistoryEntry_Serialize) => void;
   closeTab: (id: string) => void;
   closeTabsForRequests: (requestIds: string[]) => void;
   syncRequestName: (
@@ -92,10 +111,18 @@ type RequestState = {
   setHeaders: (rows: KeyValueRow[]) => void;
   setBodyMode: (mode: BodyMode) => void;
   setBodyText: (text: string) => void;
+  setBodyLanguage: (language: RawLanguage) => void;
+  setBodyEntries: (entries: BodyEntryRow[]) => void;
+  setBinaryPath: (path: string) => void;
+  setGraphqlQuery: (query: string) => void;
+  setGraphqlVariables: (variables: string) => void;
+  setGraphqlOperationName: (name: string) => void;
+  setAuth: (auth: AuthDraft) => void;
+  setRequestSettings: (settings: Draft["settings"]) => void;
   undo: () => void;
   redo: () => void;
   toggleResponseCollapsed: () => void;
-  send: () => Promise<void>;
+  send: (options?: { downloadPath?: string }) => Promise<void>;
   cancel: () => void;
   loadFullBody: () => Promise<void>;
   saveActive: () => Promise<boolean>;
@@ -125,6 +152,14 @@ function defaultDraft(): Draft {
     headers: [createRow()],
     bodyMode: "none",
     bodyText: "",
+    bodyLanguage: "json",
+    bodyEntries: [createBodyRow()],
+    binaryPath: "",
+    graphqlQuery: "",
+    graphqlVariables: "",
+    graphqlOperationName: "",
+    auth: defaultAuth(),
+    settings: requestSettingsFromApp(useLibraryStore.getState().settings),
   };
 }
 
@@ -209,7 +244,7 @@ function normalizeIpcError(error: unknown): IpcError {
   };
 }
 
-function variablesForTab(tab: RequestTabState): HeaderEntry_Deserialize[] {
+function variablesForTab(tab: RequestTabState): ReturnType<typeof mergeVariables> {
   const library = useLibraryStore.getState();
   const collection = findCollection(library.collections, tab.collectionId);
   const folders = collection
@@ -224,14 +259,12 @@ function variablesForTab(tab: RequestTabState): HeaderEntry_Deserialize[] {
       (value) => value.id === library.activeEnvironmentId,
     ) ?? null;
 
-  return toHeaderEntries(
-    mergeVariables({
-      globals: library.globals,
-      collection: collection?.variables ?? [],
-      folders,
-      environment: environment?.values ?? [],
-    }),
-  );
+  return mergeVariables({
+    globals: library.globals,
+    collection: collection?.variables ?? [],
+    folders,
+    environment: environment?.values ?? [],
+  });
 }
 
 export const useRequestStore = create<RequestState>((set, get) => ({
@@ -275,6 +308,21 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         name: request.name,
         draft: draftFromRequest(request),
         dirty: false,
+      });
+      return { tabs: [...state.tabs, tab], activeTabId: tab.id };
+    }),
+
+  openHistory: (entry) =>
+    set((state) => {
+      const tab = makeTab({
+        collectionId: null,
+        requestId: null,
+        name: entry.name || `${entry.method} request`,
+        draft: draftFromHistory(
+          entry,
+          requestSettingsFromApp(useLibraryStore.getState().settings),
+        ),
+        dirty: true,
       });
       return { tabs: [...state.tabs, tab], activeTabId: tab.id };
     }),
@@ -371,6 +419,30 @@ export const useRequestStore = create<RequestState>((set, get) => ({
   setBodyText: (text) =>
     updateDraftAction(set, get, (draft) => ({ ...draft, bodyText: text })),
 
+  setBodyLanguage: (bodyLanguage) =>
+    updateDraftAction(set, get, (draft) => ({ ...draft, bodyLanguage })),
+
+  setBodyEntries: (bodyEntries) =>
+    updateDraftAction(set, get, (draft) => ({ ...draft, bodyEntries })),
+
+  setBinaryPath: (binaryPath) =>
+    updateDraftAction(set, get, (draft) => ({ ...draft, binaryPath })),
+
+  setGraphqlQuery: (graphqlQuery) =>
+    updateDraftAction(set, get, (draft) => ({ ...draft, graphqlQuery })),
+
+  setGraphqlVariables: (graphqlVariables) =>
+    updateDraftAction(set, get, (draft) => ({ ...draft, graphqlVariables })),
+
+  setGraphqlOperationName: (graphqlOperationName) =>
+    updateDraftAction(set, get, (draft) => ({ ...draft, graphqlOperationName })),
+
+  setAuth: (auth) =>
+    updateDraftAction(set, get, (draft) => ({ ...draft, auth })),
+
+  setRequestSettings: (settings) =>
+    updateDraftAction(set, get, (draft) => ({ ...draft, settings })),
+
   undo: () =>
     set((state) => {
       const tab = activeTab(state);
@@ -421,7 +493,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     });
   },
 
-  send: async () => {
+  send: async (options) => {
     const state = get();
     const tab = activeTab(state);
     if (!tab || tab.response.phase === "loading") {
@@ -465,6 +537,16 @@ export const useRequestStore = create<RequestState>((set, get) => ({
 
     const requestId = newId();
     const startedAt = Date.now();
+    const library = useLibraryStore.getState();
+    const collection = findCollection(library.collections, tab.collectionId);
+    const folders = collection
+      ? folderChainForRequest(collection, tab.requestId)
+      : [];
+    const effectiveAuth = resolveEffectiveAuth({
+      requestAuth: tab.draft.auth,
+      folders,
+      collection,
+    });
     const spec: RequestSpec_Deserialize = {
       method: tab.draft.method,
       url: stripQuery(normalized),
@@ -482,13 +564,16 @@ export const useRequestStore = create<RequestState>((set, get) => ({
           value: row.value,
           enabled: true,
         })),
-      body:
-        tab.draft.bodyMode === "raw"
-          ? { mode: "raw", content: tab.draft.bodyText }
-          : { mode: "none" },
-      timeoutMs: 30_000,
+      body: bodyFromDraft(tab.draft),
+      auth: authToPayload(effectiveAuth.auth),
+      network: networkOptionsForRequest(tab.draft.settings, library.settings),
+      timeoutMs: tab.draft.settings.timeoutMs,
     };
     const variables = variablesForTab(tab);
+    const variableEntries = toHeaderEntries(variables);
+    const redactValues = variables
+      .filter((variable) => variable.secret && variable.value.trim() !== "")
+      .map((variable) => variable.value);
 
     set({
       tabs: updateTab(state.tabs, tab.id, (current) => ({
@@ -553,7 +638,29 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     });
 
     try {
-      const envelope = await sendHttpRequest(requestId, spec, variables, channel);
+      const envelope = await sendHttpRequest(
+        requestId,
+        spec,
+        variableEntries,
+        {
+          name: tab.name,
+          collectionId: tab.collectionId,
+          requestId: tab.requestId,
+          environmentId: library.activeEnvironmentId,
+        },
+        redactValues,
+        channel,
+      );
+      if (options?.downloadPath) {
+        try {
+          await saveResponseBody(requestId, options.downloadPath);
+          useToastStore.getState().push("Response saved", "success");
+        } catch (caught) {
+          useToastStore
+            .getState()
+            .push(normalizeIpcError(caught).message, "error");
+        }
+      }
       const current = get().tabs.find((value) => value.id === tab.id);
       if (!current || current.activeRequestId !== requestId) {
         return;

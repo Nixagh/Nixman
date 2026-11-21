@@ -99,9 +99,67 @@ pub fn resolve_spec(
         record(tokens);
     }
 
-    if let RequestBody::Raw { content } = &mut spec.body {
-        let (resolved, tokens) = resolve_template(content, &values);
-        *content = resolved;
+    match &mut spec.body {
+        RequestBody::None => {}
+        RequestBody::Raw { content, .. } => {
+            let (resolved, tokens) = resolve_template(content, &values);
+            *content = resolved;
+            record(tokens);
+        }
+        RequestBody::Urlencoded { entries } => {
+            for entry in entries.iter_mut().filter(|entry| entry.enabled) {
+                let (resolved, tokens) = resolve_template(&entry.key, &values);
+                entry.key = resolved;
+                record(tokens);
+                let (resolved, tokens) = resolve_template(&entry.value, &values);
+                entry.value = resolved;
+                record(tokens);
+            }
+        }
+        RequestBody::FormData { entries } => {
+            for entry in entries.iter_mut().filter(|entry| entry.enabled) {
+                let (resolved, tokens) = resolve_template(&entry.key, &values);
+                entry.key = resolved;
+                record(tokens);
+                let (resolved, tokens) = resolve_template(&entry.value, &values);
+                entry.value = resolved;
+                record(tokens);
+            }
+        }
+        RequestBody::Binary { file_path } => {
+            let (resolved, tokens) = resolve_template(file_path, &values);
+            *file_path = resolved;
+            record(tokens);
+        }
+        RequestBody::Graphql {
+            query,
+            variables,
+            operation_name,
+        } => {
+            let (resolved, tokens) = resolve_template(query, &values);
+            *query = resolved;
+            record(tokens);
+            let (resolved, tokens) = resolve_template(variables, &values);
+            *variables = resolved;
+            record(tokens);
+            let (resolved, tokens) = resolve_template(operation_name, &values);
+            *operation_name = resolved;
+            record(tokens);
+        }
+    }
+
+    for field in [
+        &mut spec.auth.username,
+        &mut spec.auth.password,
+        &mut spec.auth.token,
+        &mut spec.auth.key,
+        &mut spec.auth.value,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let (resolved, tokens) = resolve_template(field, &values);
+        *field = resolved;
         record(tokens);
     }
 
@@ -188,7 +246,10 @@ mod tests {
             }],
             body: RequestBody::Raw {
                 content: r#"{"tenant":"{{tenant}}"}"#.to_owned(),
+                language: "json".to_owned(),
             },
+            auth: crate::model::Auth::default(),
+            network: crate::model::NetworkOptions::default(),
             timeout_ms: 30_000,
         };
 
@@ -209,9 +270,36 @@ mod tests {
         assert_eq!(
             resolved.body,
             RequestBody::Raw {
-                content: r#"{"tenant":"acme"}"#.to_owned()
+                content: r#"{"tenant":"acme"}"#.to_owned(),
+                language: "json".to_owned(),
             }
         );
+    }
+
+    #[test]
+    fn resolves_auth_fields() {
+        let spec = RequestSpec {
+            method: "GET".to_owned(),
+            url: "https://api.test".to_owned(),
+            query: Vec::new(),
+            headers: Vec::new(),
+            body: RequestBody::None,
+            auth: crate::model::Auth {
+                kind: "basic".to_owned(),
+                username: Some("{{user}}".to_owned()),
+                password: Some("{{password}}".to_owned()),
+                ..crate::model::Auth::default()
+            },
+            network: crate::model::NetworkOptions::default(),
+            timeout_ms: 30_000,
+        };
+
+        let (resolved, missing) =
+            resolve_spec(spec, &vars(&[("user", "alice"), ("password", "s3cret")]));
+
+        assert!(missing.is_empty());
+        assert_eq!(resolved.auth.username.as_deref(), Some("alice"));
+        assert_eq!(resolved.auth.password.as_deref(), Some("s3cret"));
     }
 
     #[test]
@@ -225,6 +313,8 @@ mod tests {
                 query: Vec::new(),
                 headers: Vec::new(),
                 body: RequestBody::None,
+                auth: crate::model::Auth::default(),
+                network: crate::model::NetworkOptions::default(),
                 timeout_ms: 30_000,
             },
             &entries,

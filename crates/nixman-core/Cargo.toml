@@ -7,6 +7,8 @@ license.workspace = true
 description = "Core engine for Nixman: models, HTTP, variables, scripting, storage, Postman compat"
 
 [dependencies]
+base64 = "0.22"
+cookie_store = { version = "0.22", features = ["serde_json"] }
 encoding_rs = "0.8"
 futures-util = "0.3"
 mime = "0.3"
@@ -17,16 +19,20 @@ reqwest = { version = "0.12.28", default-features = false, features = [
   "gzip",
   "brotli",
   "deflate",
+  "multipart",
   "stream",
+  "cookies",
 ] }
+reqwest_cookie_store = "0.9"
 serde.workspace = true
 serde_json.workspace = true
 specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 thiserror.workspace = true
 time = { version = "0.3", features = ["formatting"] }
 tokio = { version = "1", features = ["fs", "io-util", "macros", "rt", "sync", "time"] }
-tokio-util = { version = "0.7", features = ["rt"] }
+tokio-util = { version = "0.7", features = ["rt", "io"] }
 tracing.workspace = true
+url = "2"
 uuid = { version = "1", features = ["v4", "v7"] }
 
 [dev-dependencies]

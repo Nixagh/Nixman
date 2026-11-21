@@ -147,13 +147,13 @@ lại (request → collection). Chi tiết semantics ở [03-http-and-script-eng
 | urlencoded | `{ "mode": "urlencoded", "entries": Entry[] }` | Encode bằng `form_urlencoded` |
 | formData | `{ "mode": "formData", "entries": FormEntry[] }` | `FormEntry = Entry + { type: "text" \| "file" }`; với `file`, `value` là absolute path |
 | binary | `{ "mode": "binary", "filePath": "C:\\\\data\\\\payload.bin" }` | Stream file, không nạp vào RAM |
+| graphql | `{ "mode": "graphql", "query": "...", "variables": "{\"id\":42}", "operationName": "" }` | Encode JSON `{query, variables, operationName}`; `variables` là JSON object string |
 
 Lưu ý portability: đường dẫn file tuyệt đối không mang sang máy khác — UI cảnh báo khi
 request chứa file mode mà path không tồn tại.
 
-**Mở rộng planned (schemaVersion 2):** GraphQL body mode và `protocol` (`http|websocket|grpc`)
-chưa áp dụng trong schema v1 hiện tại; thiết kế chi tiết và migration ở
-[08-protocols.md](08-protocols.md) §3.
+`protocol` (`http|websocket|grpc`) vẫn là mở rộng planned cho schemaVersion 2; GraphQL ở trên
+đã dùng được trong schema v1 như một body mode.
 
 ### 2.6 Auth (discriminated union theo `type`)
 
@@ -180,6 +180,9 @@ OAuth2/aws4/digest không hỗ trợ v1; import sẽ map sang `inherit` + cảnh
 
 Settings của request độc lập với app settings tại thời điểm tạo (giống Postman); đổi
 default app không làm thay đổi request đã có.
+
+Proxy là app-level (`none/system/manual`, `proxyUrl`, `noProxy`), truyền vào `NetworkOptions`
+mỗi lần gửi; đổi proxy áp dụng ngay cho request kế tiếp, không ghi vào collection.
 
 ## 3. Environment & Globals
 
@@ -357,12 +360,14 @@ File `history.jsonl`, mỗi dòng một entry (append-only):
 
 - **Redaction trước khi ghi:** thay giá trị của `Authorization`, `Cookie`, `Set-Cookie`,
   header API key bằng `"[redacted]"`; thay giá trị các biến `secret` đang active (và token
-  auth) trong URL/body preview bằng `***`; preview body cắt 2KB.
+  auth) trong URL/body preview/response preview bằng `***`; preview body cắt 2KB.
 - Không lưu body đầy đủ của response; không lưu response headers đầy đủ.
-- Retention: cấu hình 10.000 entry / 20MB. Vượt ngưỡng khi khởi động → compact: giữ
-  newest N, rewrite file atomic; dòng JSON hỏng ở cuối (crash) bị bỏ qua + log warning.
+- Retention: cấu hình 10.000 entry / 20MB. Khi khởi động → compact: giữ newest N, rewrite file atomic;
+  dòng JSON hỏng ở cuối (crash) bị bỏ qua + log warning.
 - Tìm kiếm v1: in-memory scan với filter method/status/text; cursor phân trang theo `ts`.
 - Nút "Clear history" xóa file atomic (ghi rỗng), có confirm.
+- Entry lỗi mạng/cancel cũng được ghi (`status: 0`, `error` đã redact). Reopen tạo draft mới
+  với URL/header/body đã redact; secret phải nhập lại.
 
 ## 9. Cookies & response cache
 
@@ -372,7 +377,9 @@ File `history.jsonl`, mỗi dòng một entry (append-only):
 { "schemaVersion": 1, "cookies": [ ... ] }
 ```
 
-- Một jar `default` dùng chung (v1); persist debounce 1s sau khi response set cookie.
+- Một jar `default` dùng chung (v1); file `{appData}/cookies/default.json`, envelope
+  `{ schemaVersion: 1, cookies: [...] }`; session cookie cũng được persist. Ghi sau mỗi
+  response thành công (atomic replace); file hỏng → bỏ qua + warning.
 - Response cache (RAM): key `requestId`, value gồm meta + temp file path; LRU 20; temp files
   trong `{appData}/temp/responses/`; dọn khi evict, khi app exit, và khi start (dọn rác cũ).
 

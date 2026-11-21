@@ -1,13 +1,24 @@
 import type {
+  Auth_Serialize,
   Collection_Serialize as Collection,
   Folder_Serialize as Folder,
   Item_Serialize as Item,
   Request_Serialize as Request,
+  RequestBody_Serialize,
   RequestSettings_Serialize,
   Scripts_Serialize,
   Variable_Serialize,
 } from "./ipc/bindings";
+import { authFromSaved, authToPayload } from "./auth";
+import {
+  bodyRowsFromFormEntries,
+  bodyRowsFromHeaderEntries,
+  createBodyRow,
+  ensureBodyTrailingRow,
+  normalizeRawLanguage,
+} from "./body";
 import { newId } from "./id";
+import { normalizeRequestSettings } from "./requestSettings";
 import type { Draft } from "./requestTypes";
 import { createRow, ensureTrailingRow } from "./rows";
 import { buildUrlWithParams, parseQueryParams } from "./url";
@@ -221,6 +232,7 @@ export function newRequestItem(
   name: string,
   method: string,
   rawUrl: string,
+  settings: RequestSettings_Serialize = DEFAULT_SETTINGS,
 ): Item {
   return {
     type: "request",
@@ -233,7 +245,7 @@ export function newRequestItem(
     body: { mode: "none" },
     auth: { type: "inherit" },
     scripts: { ...DEFAULT_SCRIPTS },
-    settings: { ...DEFAULT_SETTINGS },
+    settings,
   };
 }
 
@@ -300,6 +312,30 @@ export function updateFolderVariables(
   return next;
 }
 
+export function updateFolderAuth(
+  collection: Collection,
+  folderId: string,
+  auth: Auth_Serialize,
+): Collection {
+  const next = structuredClone(collection) as Collection;
+  const update = (items: Item[]): boolean => {
+    for (const item of items) {
+      if (item.type === "folder") {
+        if (item.id === folderId) {
+          item.auth = auth;
+          return true;
+        }
+        if (update(item.items)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  update(next.items);
+  return next;
+}
+
 export function updateCollectionVariables(
   collection: Collection,
   variables: Variable_Serialize[],
@@ -327,14 +363,107 @@ export function draftFromRequest(request: Request): Draft {
     }),
   );
 
+  let bodyMode = "none" as Draft["bodyMode"];
+  let bodyText = "";
+  let bodyLanguage: Draft["bodyLanguage"] = "json";
+  let bodyEntries = [createBodyRow()];
+  let binaryPath = "";
+  let graphqlQuery = "";
+  let graphqlVariables = "";
+  let graphqlOperationName = "";
+
+  switch (request.body.mode) {
+    case "raw":
+      bodyMode = "raw";
+      bodyText = request.body.content;
+      bodyLanguage = normalizeRawLanguage(
+        request.body.language,
+        request.body.content,
+      );
+      break;
+    case "urlencoded":
+      bodyMode = "urlencoded";
+      bodyEntries = bodyRowsFromHeaderEntries(request.body.entries);
+      break;
+    case "formData":
+      bodyMode = "formData";
+      bodyEntries = bodyRowsFromFormEntries(request.body.entries);
+      break;
+    case "binary":
+      bodyMode = "binary";
+      binaryPath = request.body.filePath;
+      break;
+    case "graphql":
+      bodyMode = "graphql";
+      graphqlQuery = request.body.query;
+      graphqlVariables = request.body.variables;
+      graphqlOperationName = request.body.operationName;
+      break;
+    case "none":
+      break;
+  }
+
   return {
     method: request.method,
     url: request.url.raw,
     params: ensureTrailingRow(params),
     headers: ensureTrailingRow(headers),
-    bodyMode: request.body.mode === "raw" ? "raw" : "none",
-    bodyText: request.body.mode === "raw" ? request.body.content : "",
+    bodyMode,
+    bodyText,
+    bodyLanguage,
+    bodyEntries: ensureBodyTrailingRow(bodyEntries),
+    binaryPath,
+    graphqlQuery,
+    graphqlVariables,
+    graphqlOperationName,
+    auth: authFromSaved(request.auth),
+    settings: normalizeRequestSettings(request.settings),
   };
+}
+
+export function bodyFromDraft(draft: Draft): RequestBody_Serialize {
+  switch (draft.bodyMode) {
+    case "raw":
+      return {
+        mode: "raw",
+        content: draft.bodyText,
+        language: draft.bodyLanguage,
+      };
+    case "urlencoded":
+      return {
+        mode: "urlencoded",
+        entries: draft.bodyEntries
+          .filter((row) => row.key.trim() !== "")
+          .map((row) => ({
+            key: row.key.trim(),
+            value: row.value,
+            enabled: row.enabled,
+          })),
+      };
+    case "formData":
+      return {
+        mode: "formData",
+        entries: draft.bodyEntries
+          .filter((row) => row.key.trim() !== "")
+          .map((row) => ({
+            key: row.key.trim(),
+            value: row.value,
+            enabled: row.enabled,
+            type: row.type,
+          })),
+      };
+    case "binary":
+      return { mode: "binary", filePath: draft.binaryPath };
+    case "graphql":
+      return {
+        mode: "graphql",
+        query: draft.graphqlQuery,
+        variables: draft.graphqlVariables,
+        operationName: draft.graphqlOperationName,
+      };
+    case "none":
+      return { mode: "none" };
+  }
 }
 
 export function requestFromDraft(input: {
@@ -369,12 +498,9 @@ export function requestFromDraft(input: {
         value: row.value,
         enabled: row.enabled,
       })),
-    body:
-      draft.bodyMode === "raw"
-        ? { mode: "raw", content: draft.bodyText }
-        : { mode: "none" },
-    auth: existing?.auth ?? { type: "inherit" },
+    body: bodyFromDraft(draft),
+    auth: authToPayload(draft.auth),
     scripts: existing?.scripts ?? { ...DEFAULT_SCRIPTS },
-    settings: existing?.settings ?? { ...DEFAULT_SETTINGS },
+    settings: draft.settings,
   };
 }

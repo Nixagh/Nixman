@@ -8,7 +8,7 @@ use httpmock::prelude::*;
 use nixman_core::{
     error::CoreError,
     http::{EventSink, HttpEngine, HttpEvent, send_request},
-    model::{BodyKind, HeaderEntry, RequestBody, RequestSpec},
+    model::{Auth, BodyKind, FormEntry, HeaderEntry, RequestBody, RequestSpec},
 };
 use tokio_util::sync::CancellationToken;
 
@@ -23,6 +23,8 @@ fn request(url: &str) -> RequestSpec {
         query: Vec::new(),
         headers: Vec::new(),
         body: RequestBody::None,
+        auth: Auth::default(),
+        network: nixman_core::model::NetworkOptions::default(),
         timeout_ms: 5_000,
     }
 }
@@ -102,6 +104,7 @@ async fn post_raw_json_sets_content_type() {
     });
     spec.body = RequestBody::Raw {
         content: r#"{"a":1}"#.to_owned(),
+        language: "json".to_owned(),
     };
     let (_dir, path) = temp_path("post.bin");
 
@@ -119,6 +122,603 @@ async fn post_raw_json_sets_content_type() {
     mock.assert();
     assert_eq!(envelope.status, 201);
     assert_eq!(envelope.http_version, "HTTP/1.1");
+}
+
+#[tokio::test]
+async fn applies_bearer_auth() {
+    let server = MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method(GET)
+            .path("/auth")
+            .header("authorization", "Bearer abc123");
+        then.status(200);
+    });
+
+    let mut spec = request(&server.url("/auth"));
+    spec.auth = Auth {
+        kind: "bearer".to_owned(),
+        token: Some("abc123".to_owned()),
+        ..Auth::default()
+    };
+    let (_dir, path) = temp_path("bearer.bin");
+    send_request(
+        &engine(1024 * 1024),
+        "req-auth-bearer",
+        &spec,
+        CancellationToken::new(),
+        &path,
+        sink(),
+    )
+    .await
+    .expect("bearer request");
+
+    mock.assert();
+}
+
+#[tokio::test]
+async fn applies_basic_auth() {
+    let server = MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method(GET)
+            .path("/auth")
+            .header("authorization", "Basic dXNlcjpwYXNz");
+        then.status(200);
+    });
+
+    let mut spec = request(&server.url("/auth"));
+    spec.auth = Auth {
+        kind: "basic".to_owned(),
+        username: Some("user".to_owned()),
+        password: Some("pass".to_owned()),
+        ..Auth::default()
+    };
+    let (_dir, path) = temp_path("basic.bin");
+    send_request(
+        &engine(1024 * 1024),
+        "req-auth-basic",
+        &spec,
+        CancellationToken::new(),
+        &path,
+        sink(),
+    )
+    .await
+    .expect("basic request");
+
+    mock.assert();
+}
+
+#[tokio::test]
+async fn applies_api_key_header_and_query() {
+    let server = MockServer::start();
+    let header_mock = server.mock(|when, then| {
+        when.method(GET)
+            .path("/header")
+            .header("x-api-key", "secret");
+        then.status(200);
+    });
+    let query_mock = server.mock(|when, then| {
+        when.method(GET)
+            .path("/query")
+            .query_param("api_key", "secret");
+        then.status(200);
+    });
+
+    let mut header_spec = request(&server.url("/header"));
+    header_spec.auth = Auth {
+        kind: "apiKey".to_owned(),
+        key: Some("X-Api-Key".to_owned()),
+        value: Some("secret".to_owned()),
+        location: Some("header".to_owned()),
+        ..Auth::default()
+    };
+    let (_dir, header_path) = temp_path("api-key-header.bin");
+    send_request(
+        &engine(1024 * 1024),
+        "req-auth-api-key-header",
+        &header_spec,
+        CancellationToken::new(),
+        &header_path,
+        sink(),
+    )
+    .await
+    .expect("api key header request");
+
+    let mut query_spec = request(&server.url("/query"));
+    query_spec.auth = Auth {
+        kind: "apiKey".to_owned(),
+        key: Some("api_key".to_owned()),
+        value: Some("secret".to_owned()),
+        location: Some("query".to_owned()),
+        ..Auth::default()
+    };
+    let (_dir, query_path) = temp_path("api-key-query.bin");
+    send_request(
+        &engine(1024 * 1024),
+        "req-auth-api-key-query",
+        &query_spec,
+        CancellationToken::new(),
+        &query_path,
+        sink(),
+    )
+    .await
+    .expect("api key query request");
+
+    header_mock.assert();
+    query_mock.assert();
+}
+
+#[tokio::test]
+async fn manual_authorization_header_overrides_auth() {
+    let server = MockServer::start();
+    let auth_mock = server.mock(|when, then| {
+        when.method(GET)
+            .path("/override")
+            .header("authorization", "Bearer auth-token");
+        then.status(201);
+    });
+    let manual_mock = server.mock(|when, then| {
+        when.method(GET)
+            .path("/override")
+            .header("authorization", "Manual xyz");
+        then.status(202);
+    });
+
+    let mut spec = request(&server.url("/override"));
+    spec.auth = Auth {
+        kind: "bearer".to_owned(),
+        token: Some("auth-token".to_owned()),
+        ..Auth::default()
+    };
+    spec.headers.push(HeaderEntry {
+        key: "Authorization".to_owned(),
+        value: "Manual xyz".to_owned(),
+        enabled: true,
+    });
+    let (_dir, path) = temp_path("override.bin");
+    let envelope = send_request(
+        &engine(1024 * 1024),
+        "req-auth-override",
+        &spec,
+        CancellationToken::new(),
+        &path,
+        sink(),
+    )
+    .await
+    .expect("override request");
+
+    manual_mock.assert();
+    auth_mock.assert_calls(0);
+    assert_eq!(envelope.status, 202);
+}
+
+#[tokio::test]
+async fn rejects_unsupported_auth_type() {
+    let server = MockServer::start();
+    let mut spec = request(&server.url("/auth"));
+    spec.auth = Auth {
+        kind: "oauth2".to_owned(),
+        ..Auth::default()
+    };
+    let (_dir, path) = temp_path("unsupported-auth.bin");
+
+    let error = send_request(
+        &engine(1024 * 1024),
+        "req-auth-unsupported",
+        &spec,
+        CancellationToken::new(),
+        &path,
+        sink(),
+    )
+    .await
+    .expect_err("unsupported auth should fail");
+    assert!(error.to_string().contains("unsupported auth type"));
+}
+
+#[tokio::test]
+async fn sends_urlencoded_body() {
+    let server = MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method(POST)
+            .path("/form")
+            .header("content-type", "application/x-www-form-urlencoded")
+            .body("a=1&b=hello+world");
+        then.status(200);
+    });
+
+    let mut spec = request(&server.url("/form"));
+    spec.method = "POST".to_owned();
+    spec.body = RequestBody::Urlencoded {
+        entries: vec![
+            HeaderEntry {
+                key: "a".to_owned(),
+                value: "1".to_owned(),
+                enabled: true,
+            },
+            HeaderEntry {
+                key: "b".to_owned(),
+                value: "hello world".to_owned(),
+                enabled: true,
+            },
+        ],
+    };
+    let (_dir, path) = temp_path("urlencoded.bin");
+    send_request(
+        &engine(1024 * 1024),
+        "req-urlencoded",
+        &spec,
+        CancellationToken::new(),
+        &path,
+        sink(),
+    )
+    .await
+    .expect("urlencoded request");
+
+    mock.assert();
+}
+
+#[tokio::test]
+async fn sends_multipart_form_data_with_file() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file_path = dir.path().join("payload.txt");
+    std::fs::write(&file_path, "file-content").expect("write test file");
+
+    let server = MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method(POST)
+            .path("/multipart")
+            .header_matches("content-type", "multipart/form-data.*")
+            .body_includes("nixman")
+            .body_includes("payload.txt")
+            .body_includes("file-content");
+        then.status(200);
+    });
+
+    let mut spec = request(&server.url("/multipart"));
+    spec.method = "POST".to_owned();
+    spec.body = RequestBody::FormData {
+        entries: vec![
+            FormEntry {
+                key: "name".to_owned(),
+                value: "nixman".to_owned(),
+                enabled: true,
+                kind: "text".to_owned(),
+            },
+            FormEntry {
+                key: "upload".to_owned(),
+                value: file_path.to_string_lossy().to_string(),
+                enabled: true,
+                kind: "file".to_owned(),
+            },
+        ],
+    };
+    let (_dir, path) = temp_path("multipart.bin");
+    send_request(
+        &engine(1024 * 1024),
+        "req-multipart",
+        &spec,
+        CancellationToken::new(),
+        &path,
+        sink(),
+    )
+    .await
+    .expect("multipart request");
+
+    mock.assert();
+}
+
+#[tokio::test]
+async fn sends_binary_file_body() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let file_path = dir.path().join("payload.bin");
+    let bytes = b"NIXMAN-BINARY-ROUNDTRIP";
+    std::fs::write(&file_path, bytes).expect("write test file");
+
+    let server = MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method(POST)
+            .path("/binary")
+            .header("content-type", "application/octet-stream")
+            .body_includes("NIXMAN-BINARY-ROUNDTRIP");
+        then.status(200);
+    });
+
+    let mut spec = request(&server.url("/binary"));
+    spec.method = "POST".to_owned();
+    spec.body = RequestBody::Binary {
+        file_path: file_path.to_string_lossy().to_string(),
+    };
+    let (_dir, path) = temp_path("binary.bin");
+    send_request(
+        &engine(1024 * 1024),
+        "req-binary",
+        &spec,
+        CancellationToken::new(),
+        &path,
+        sink(),
+    )
+    .await
+    .expect("binary request");
+
+    mock.assert();
+}
+
+#[tokio::test]
+async fn sends_graphql_json_body() {
+    let server = MockServer::start();
+    let mock = server.mock(|when, then| {
+        when.method(POST)
+            .path("/graphql")
+            .header("content-type", "application/json")
+            .body_includes(r#""operationName":"User""#)
+            .body_includes(r#""variables":{"id":42}"#)
+            .body_includes(r#""query":"query User($id: ID!) { user(id: $id) { id } }""#);
+        then.status(200);
+    });
+
+    let mut spec = request(&server.url("/graphql"));
+    spec.method = "POST".to_owned();
+    spec.body = RequestBody::Graphql {
+        query: "query User($id: ID!) { user(id: $id) { id } }".to_owned(),
+        variables: r#"{"id":42}"#.to_owned(),
+        operation_name: "User".to_owned(),
+    };
+    let (_dir, path) = temp_path("graphql.bin");
+    send_request(
+        &engine(1024 * 1024),
+        "req-graphql",
+        &spec,
+        CancellationToken::new(),
+        &path,
+        sink(),
+    )
+    .await
+    .expect("graphql request");
+
+    mock.assert();
+}
+
+#[tokio::test]
+async fn rejects_invalid_graphql_variables_and_missing_files() {
+    let server = MockServer::start();
+    let mut graphql = request(&server.url("/graphql"));
+    graphql.method = "POST".to_owned();
+    graphql.body = RequestBody::Graphql {
+        query: "{ ping }".to_owned(),
+        variables: "{not-json".to_owned(),
+        operation_name: String::new(),
+    };
+    let (_dir, graphql_path) = temp_path("graphql-invalid.bin");
+    let error = send_request(
+        &engine(1024 * 1024),
+        "req-graphql-invalid",
+        &graphql,
+        CancellationToken::new(),
+        &graphql_path,
+        sink(),
+    )
+    .await
+    .expect_err("invalid variables should fail");
+    assert!(error.to_string().contains("valid JSON"));
+
+    let mut binary = request(&server.url("/binary"));
+    binary.method = "POST".to_owned();
+    binary.body = RequestBody::Binary {
+        file_path: "C:/definitely/missing/nixman.bin".to_owned(),
+    };
+    let (_dir, binary_path) = temp_path("missing.bin");
+    let error = send_request(
+        &engine(1024 * 1024),
+        "req-binary-missing",
+        &binary,
+        CancellationToken::new(),
+        &binary_path,
+        sink(),
+    )
+    .await
+    .expect_err("missing file should fail");
+    assert!(error.to_string().contains("not accessible"));
+}
+
+#[tokio::test]
+async fn respects_follow_redirects_setting() {
+    let server = MockServer::start();
+    let final_mock = server.mock(|when, then| {
+        when.method(GET).path("/final");
+        then.status(200);
+    });
+    server.mock(|when, then| {
+        when.method(GET).path("/start");
+        then.status(302).header("location", "/final");
+    });
+
+    let mut spec = request(&server.url("/start"));
+    spec.network.follow_redirects = false;
+    let (_dir, path) = temp_path("no-redirect.bin");
+    let envelope = send_request(
+        &engine(1024 * 1024),
+        "req-no-redirect",
+        &spec,
+        CancellationToken::new(),
+        &path,
+        sink(),
+    )
+    .await
+    .expect("request should return the redirect");
+
+    assert_eq!(envelope.status, 302);
+    final_mock.assert_calls(0);
+}
+
+#[tokio::test]
+async fn rejects_invalid_manual_proxy() {
+    let server = MockServer::start();
+    let mut spec = request(&server.url("/proxy"));
+    spec.network.proxy_mode = "manual".to_owned();
+    spec.network.proxy_url = "not a proxy url".to_owned();
+    let (_dir, path) = temp_path("proxy-invalid.bin");
+
+    let error = send_request(
+        &engine(1024 * 1024),
+        "req-proxy-invalid",
+        &spec,
+        CancellationToken::new(),
+        &path,
+        sink(),
+    )
+    .await
+    .expect_err("invalid proxy should fail");
+    assert!(error.to_string().contains("invalid proxy URL"));
+}
+
+#[tokio::test]
+async fn cookie_jar_roundtrip_and_response_cookies() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path("/login");
+        then.status(200)
+            .header("set-cookie", "session=abc; Path=/; HttpOnly; SameSite=Lax");
+    });
+    let me_mock = server.mock(|when, then| {
+        when.method(GET).path("/me").header("cookie", "session=abc");
+        then.status(200).body("ok");
+    });
+
+    let engine = engine(1024 * 1024);
+    let (_dir, login_path) = temp_path("cookie-login.bin");
+    let login = send_request(
+        &engine,
+        "req-cookie-login",
+        &request(&server.url("/login")),
+        CancellationToken::new(),
+        &login_path,
+        sink(),
+    )
+    .await
+    .expect("login");
+    assert_eq!(login.cookies.len(), 1);
+    assert_eq!(login.cookies[0].name, "session");
+    assert_eq!(login.cookies[0].value, "abc");
+    assert!(login.cookies[0].http_only);
+    assert_eq!(login.cookies[0].same_site.as_deref(), Some("Lax"));
+
+    let cookies = engine.list_cookies();
+    assert_eq!(cookies.len(), 1);
+    assert_eq!(cookies[0].name, "session");
+
+    let (_dir, me_path) = temp_path("cookie-me.bin");
+    send_request(
+        &engine,
+        "req-cookie-me",
+        &request(&server.url("/me")),
+        CancellationToken::new(),
+        &me_path,
+        sink(),
+    )
+    .await
+    .expect("me");
+    me_mock.assert_calls(1);
+}
+
+#[tokio::test]
+async fn manual_cookie_header_skips_jar_cookies() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path("/login");
+        then.status(200)
+            .header("set-cookie", "session=from-jar; Path=/");
+    });
+    let manual_mock = server.mock(|when, then| {
+        when.method(GET)
+            .path("/manual")
+            .header("cookie", "manual=1");
+        then.status(200);
+    });
+
+    let engine = engine(1024 * 1024);
+    let (_dir, login_path) = temp_path("manual-login.bin");
+    send_request(
+        &engine,
+        "req-manual-login",
+        &request(&server.url("/login")),
+        CancellationToken::new(),
+        &login_path,
+        sink(),
+    )
+    .await
+    .expect("login");
+
+    let mut spec = request(&server.url("/manual"));
+    spec.headers.push(HeaderEntry {
+        key: "Cookie".to_owned(),
+        value: "manual=1".to_owned(),
+        enabled: true,
+    });
+    let (_dir, manual_path) = temp_path("manual.bin");
+    send_request(
+        &engine,
+        "req-manual-cookie",
+        &spec,
+        CancellationToken::new(),
+        &manual_path,
+        sink(),
+    )
+    .await
+    .expect("manual cookie request");
+
+    manual_mock.assert_calls(1);
+}
+
+#[tokio::test]
+async fn cookie_file_persists_across_engines() {
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path("/login");
+        then.status(200)
+            .header("set-cookie", "persisted=yes; Path=/; Max-Age=3600");
+    });
+    let me_mock = server.mock(|when, then| {
+        when.method(GET)
+            .path("/me")
+            .header("cookie", "persisted=yes");
+        then.status(200);
+    });
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let cookie_path = dir.path().join("cookies").join("default.json");
+    let engine_one =
+        HttpEngine::with_cookie_file(1024 * 1024, 256 * 1024, Some(cookie_path.clone()))
+            .expect("engine");
+    let (_dir, login_path) = temp_path("persist-login.bin");
+    send_request(
+        &engine_one,
+        "req-persist-login",
+        &request(&server.url("/login")),
+        CancellationToken::new(),
+        &login_path,
+        sink(),
+    )
+    .await
+    .expect("login");
+
+    assert!(cookie_path.exists());
+    let content = std::fs::read_to_string(&cookie_path).expect("cookie file");
+    assert!(content.contains("schemaVersion"));
+    assert!(content.contains("persisted"));
+
+    let engine_two =
+        HttpEngine::with_cookie_file(1024 * 1024, 256 * 1024, Some(cookie_path)).expect("engine");
+    let (_dir, me_path) = temp_path("persist-me.bin");
+    send_request(
+        &engine_two,
+        "req-persist-me",
+        &request(&server.url("/me")),
+        CancellationToken::new(),
+        &me_path,
+        sink(),
+    )
+    .await
+    .expect("me");
+    me_mock.assert_calls(1);
 }
 
 #[tokio::test]

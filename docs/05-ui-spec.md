@@ -125,11 +125,12 @@ Libraries: Radix primitives (Dialog, Dropdown, ContextMenu, Tooltip, Popover, Ta
 
 ### History
 
-- Segment toggle Collections / History ở đầu sidebar.
-- Filter theo text, method, status class (2xx/3xx/4xx/5xx/error); group theo ngày.
-- Item: method chip, status, URL rút gọn, thời gian. Click → mở tab snapshot (draft
-  "From history", không tự lưu vào collection; Save mở dialog chọn đích).
-- Header có "Clear history" (confirm) và link mở Settings → Data.
+- Segment toggle Collections / History ở đầu sidebar; history load 1.000 entry gần nhất.
+- Filter theo text, method, status; group theo ngày (Today/Yesterday/date).
+- Item: method chip, status/error, tên, thời gian, URL đã redact. Click → mở tab draft
+  "From history" (không tự lưu vào collection; Save mở dialog chọn đích).
+- Header có Refresh và "Clear history" (confirm). Bật/tắt record và max entries ở Settings →
+  History; retention/compaction áp dụng ở lần khởi động kế tiếp.
 
 ## 5. KeyValueTable (component quan trọng nhất)
 
@@ -211,26 +212,30 @@ Dùng cho: Query Params, Headers, Urlencoded, Form-data.
 ### Params / Headers / Body / Auth / Scripts / Settings
 
 - Các tab dùng chung KeyValueTable (trừ Scripts/Settings).
-- **Body:** dropdown mode; raw có language selector + Format JSON; form-data cho chọn file
-  (hiện path + icon warning nếu file không tồn tại); binary cho chọn file; hiện size ước tính.
-- **Auth:** dropdown type; khi `inherit` hiện "Inherited from Folder X / Collection" + nút
-  "Edit"; warning nếu header `Authorization` thủ công đè auth.
+- **Body:** mode None / Raw / URL encoded / Form data / Binary / GraphQL. Raw có language
+  selector + Format JSON; form-data có text/file row, chọn file hoặc paste path; binary chọn
+  hoặc paste path; GraphQL có operationName, query và variables JSON kèm cảnh báo JSON lỗi.
+- **Auth:** dropdown Inherit / No auth / Basic / Bearer / API key; khi `inherit` hiện
+  "Inherited from Folder X / Collection", nút "Edit source", và cảnh báo khi header
+  `Authorization`/API key thủ công đè auth.
 - **Scripts:** hai sub-tab Pre-request / Tests (badge nếu có nội dung); nút "Insert snippet"
   (pm.test, env.set, JSON parse); banner nếu phát hiện API không hỗ trợ; nút "Run scripts"
   toggle chỉ trong session (không lưu) để tắt nhanh.
-- **Settings:** form nhỏ (timeout, redirects, TLS, HTTP2) + "Reset to app defaults".
+- **Settings:** timeout, follow redirects/max, verify TLS (warning đỏ khi tắt), HTTP/2,
+  "Use app defaults"; lưu cùng request.
 - Mọi tab giữ trạng thái scroll/selection khi chuyển qua lại trong cùng tab request.
 
 ## 8. Response pane
 
 Status row: status pill (màu theo class), status text, thời gian tổng, kích thước, final URL
-(copy), nút Save, nút Clear response (v1: xóa khỏi view).
+(copy), nút Save. Header request có split Send / Send and Download… (chọn file trước khi gửi,
+body lưu exact bytes kể cả binary).
 
 | Tab | Nội dung |
 |---|---|
 | Body | Pretty/Raw/Preview; JSON syntax + fold; search (Ctrl+F); wrap; copy; save; thông báo truncated; ảnh/HTML preview có kiểm soát |
 | Headers | Bảng key/value read-only + copy all; header nhạy cảm hiển thị mask? (response header không phải secret của user — hiển thị bình thường, trừ Set-Cookie mask value) |
-| Cookies | Cookie response này set + cookie jar của domain; nút xóa từng cookie |
+| Cookies | Danh sách cookie response này set (name/value/domain/path/flags); quản lý toàn bộ jar ở Settings → Data → Manage cookies |
 | Tests | Summary `2 passed / 1 failed`; nhóm theo source; lỗi mở rộng được |
 | Console | Log levels + source; copy all; clear |
 | Timeline | TTFB, download, total + bar; phases DNS/TCP/TLS hiển thị "—" + tooltip "coming later" |
@@ -282,10 +287,11 @@ Trạng thái:
 
 | Section | Nội dung |
 |---|---|
-| General | Theme (System/Dark/Light), startup (restore tabs — luôn bật v1), record history, max response size, history limit |
+| General | Theme (System/Dark/Light), startup (restore tabs — luôn bật v1), max response size |
 | Network | Proxy mode + URL + noProxy, default timeout, follow redirects, verify TLS (warning), HTTP/2 |
+| History | Record request history, max entries; redaction notice |
 | Scripts | Timeout ms, allow `pm.sendRequest`, scripts enabled toàn cục |
-| Data | Library path + Change… (copy/switch), Open library folder, Open data folder, Clear history, Export diagnostics |
+| Data | Library path + Change… (copy/switch), Open library folder, Open data folder, Manage cookies, Clear history, Export diagnostics |
 | About | Version, build, license, link repo, "No telemetry" statement |
 
 Thay đổi áp dụng ngay (debounce) trừ các thao tác có confirm (đổi library, clear history).

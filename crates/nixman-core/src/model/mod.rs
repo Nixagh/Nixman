@@ -1,7 +1,9 @@
 //! Domain model: collections, folders, requests, environments and variables.
 
 pub mod collection;
+pub mod cookie;
 pub mod environment;
+pub mod history;
 pub mod request;
 pub mod response;
 pub mod settings;
@@ -10,8 +12,12 @@ pub use collection::{
     Auth, Collection, Folder, Item, PathVariable, Request, RequestSettings, Scripts, UrlSpec,
     Variable,
 };
+pub use cookie::{CookieInfo, ResponseCookie};
 pub use environment::{Environment, LibrarySnapshot};
-pub use request::{HeaderEntry, RequestBody, RequestSpec};
+pub use history::{
+    HistoryEntry, HistoryHeader, HistoryMeta, HistoryRequestSnapshot, HistoryResponseSnapshot,
+};
+pub use request::{FormEntry, HeaderEntry, NetworkOptions, RequestBody, RequestSpec};
 pub use response::{
     BodyKind, BodyTextResponse, ResponseBody, ResponseEnvelope, ResponseHeader, Timings,
 };
