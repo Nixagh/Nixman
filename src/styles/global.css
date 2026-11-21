@@ -168,15 +168,28 @@ kbd {
   font-family: var(--font-ui);
 }
 
+body .cm-tooltip {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+body .cm-tooltip.cm-tooltip-autocomplete > ul {
+  border: 0;
+  background: var(--surface-2);
+  color: var(--text);
+}
+
 .cm-tooltip.cm-tooltip-autocomplete > ul {
   max-height: 220px;
   font-family: var(--font-code);
   font-size: 11px;
+  background: var(--surface-2);
 }
 
 .cm-tooltip-autocomplete ul li {
   padding: 3px 8px;
   color: var(--text-muted);
+  background: transparent;
 }
 
 .cm-tooltip-autocomplete ul li[aria-selected] {
@@ -256,20 +269,20 @@ kbd {
   cursor: pointer;
 }
 
-.cm-panel.cm-search {
+.cm-editor .cm-panel.cm-search {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   border-top: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text);
   font-family: var(--font-ui);
   font-size: 10px;
-  padding: 4px 6px;
+  padding: 5px 6px;
 }
 
-.cm-panel.cm-search input {
+.cm-editor .cm-panel.cm-search input.cm-textfield {
   height: 24px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -279,7 +292,14 @@ kbd {
   outline: none;
 }
 
-.cm-panel.cm-search button {
+.cm-editor .cm-panel.cm-search input[type="checkbox"] {
+  width: 12px;
+  height: 12px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.cm-editor .cm-panel.cm-search button {
   height: 24px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -288,12 +308,22 @@ kbd {
   padding: 0 6px;
 }
 
-.cm-panel.cm-search button:hover {
+.cm-editor .cm-panel.cm-search button:hover {
   color: var(--text);
 }
 
-.cm-panel.cm-search label {
+.cm-editor .cm-panel.cm-search label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  line-height: 1;
+  white-space: nowrap;
   color: var(--text-muted);
+}
+
+.cm-editor .cm-panel.cm-search label input {
+  position: static;
+  margin: 0;
 }
 
 .cm-searchMatch {

@@ -42,6 +42,10 @@ npm run dev
 | `npm run typecheck` | TypeScript only |
 | `npm run lint` / `npm test` | ESLint / Vitest |
 | `npm run check` / `npm run check:rust` | Full frontend / Rust check suite |
+| `npm run verify` | Frontend + Rust + cargo-deny + bindings verification |
+| `npm run check:bindings` | Regenerate and verify typed IPC bindings |
+| `npm run release:build` | Build installers, checksum and collect into `release/v<version>/` |
+| `npm run version:bump -- 1.0.1` | Update version in package/Cargo/Tauri files |
 | `npm run gen:bindings` | Regenerate typed IPC bindings from Rust |
 | `npm run icon` | Regenerate app icons from `assets/app-icon.png` |
 | `npm run checksums` | Write SHA-256 checksums for built installer artifacts |

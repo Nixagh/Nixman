@@ -220,7 +220,7 @@ Dùng cho: Query Params, Headers, Urlencoded, Form-data.
 - Các tab dùng chung KeyValueTable (trừ Scripts/Settings).
 - **Body:** mode None / Raw / URL encoded / Form data / Binary / GraphQL. Raw có language
   selector + Format JSON; editor có line numbers, find panel, JSON fold gutter và
-  nút Fold/Unfold all; header mode sticky khi cuộn. Form-data có text/file row, chọn
+  nút Fold/Unfold all; header mode cố định, vùng editor phía dưới tự cuộn. Form-data có text/file row, chọn
   file hoặc paste path; binary chọn hoặc paste path; GraphQL có operationName, query
   và variables JSON kèm cảnh báo JSON lỗi.
 - **Auth:** dropdown Inherit / No auth / Basic / Bearer / API key; khi `inherit` hiện
@@ -228,9 +228,10 @@ Dùng cho: Query Params, Headers, Urlencoded, Form-data.
   `Authorization`/API key thủ công đè auth.
 - **Scripts:** hai sub-tab Pre-request / Tests (badge nếu có nội dung); snippet
   (pm.test, env.set, JSON, console); banner nếu phát hiện API không hỗ trợ; header
-  sub-tab và snippet sticky khi cuộn. Editor JS có line numbers, syntax highlight,
+  sub-tab và snippet cố định, vùng editor phía dưới tự cuộn. Editor JS có line numbers, syntax highlight,
   find panel và autocomplete cho `pm.*`, `pm.response.*`, `console.*`,
-  `pm.sendRequest`. Bật/tắt toàn bộ scripts và `pm.sendRequest` trong Settings →
+  `pm.sendRequest`. Menu **Snippets…** chèn nhanh các mẫu status/JSON/token/timestamp/
+  request-id/health-check. Bật/tắt toàn bộ scripts và `pm.sendRequest` trong Settings →
   Scripts (không có toggle riêng theo request).
 - **Settings:** timeout, follow redirects/max, verify TLS (warning đỏ khi tắt), HTTP/2,
   "Use app defaults"; lưu cùng request.
@@ -284,9 +285,11 @@ Trạng thái:
 
 - Rail thu gọn bên phải với 2 icon **Variables** và **cURL**; click để mở panel
   240–520px, kéo cạnh trái để resize, nút collapse để thu gọn. Trạng thái và width lưu lại.
-- **Variables:** liệt kê biến đã resolve của request hiện tại (globals/collection/folder/
-  environment), dot màu theo scope, input sửa value trực tiếp (Enter/blur lưu, Esc hủy),
-  secret có nút reveal, icon bút mở dialog đầy đủ để đổi key/scope/secret.
+- **Variables:** chỉ liệt kê biến request hiện tại thực sự dùng (token trong URL/params/
+  headers/body/auth/scripts, kể cả script kế thừa), dot màu theo scope, input sửa value
+  trực tiếp (Enter/blur lưu, Esc hủy), secret có nút reveal, icon bút mở dialog đầy đủ.
+  Panel mở/đóng bằng animation width; collapse button luôn ở đầu header để không bị khuất
+  khi sidebar trái mở trên màn hình nhỏ.
 - **cURL:** sinh lệnh từ request hiện tại (variables đã resolve, auth hiệu lực, body mode,
   redirect/TLS/timeout); chỉ hiện icon copy ở header. Không persist lệnh.
 

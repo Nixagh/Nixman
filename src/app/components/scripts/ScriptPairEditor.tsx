@@ -2,6 +2,10 @@ import { AlertTriangle, Code2, Wand2 } from "lucide-react";
 import { useState } from "react";
 
 import type { Scripts_Serialize } from "@/lib/ipc/bindings";
+import {
+  SCRIPT_SNIPPETS,
+  type ScriptSnippetPhase,
+} from "@/lib/scriptSnippets";
 import type { ScopeVariable } from "@/lib/variables";
 
 import { TemplateEditor } from "../request/TemplateEditor";
@@ -16,29 +20,6 @@ const UNSUPPORTED_APIS = [
   "cheerio",
   "lodash",
   "xml2js",
-];
-
-const SNIPPETS = [
-  {
-    label: "Status test",
-    code: "pm.test('status is 200', () => pm.expect(pm.response.code).to.equal(200));\n",
-    phase: "tests" as const,
-  },
-  {
-    label: "JSON test",
-    code: "pm.test('has id', () => {\n  const data = pm.response.json();\n  pm.expect(data).to.have.property('id');\n});\n",
-    phase: "tests" as const,
-  },
-  {
-    label: "Set environment",
-    code: "pm.environment.set('token', pm.response.json().token);\n",
-    phase: "tests" as const,
-  },
-  {
-    label: "Console",
-    code: "console.log('debug', pm.variables.toObject());\n",
-    phase: "preRequest" as const,
-  },
 ];
 
 export function ScriptPairEditor({
@@ -61,17 +42,23 @@ export function ScriptPairEditor({
   const update = (value: string) =>
     onChange({ ...scripts, [tab]: value });
 
-  const insertSnippet = (phase: "preRequest" | "tests", code: string) => {
+  const insertSnippet = (phase: ScriptSnippetPhase, code: string) => {
     setTab(phase);
     onChange({
       ...scripts,
       [phase]: scripts[phase] + (scripts[phase] ? "\n" : "") + code,
     });
   };
+  const insertFromMenu = (id: string) => {
+    const snippet = SCRIPT_SNIPPETS.find((item) => item.id === id);
+    if (snippet) {
+      insertSnippet(snippet.phase, snippet.code);
+    }
+  };
 
   return (
-    <div className="flex min-h-[260px] flex-1 flex-col gap-2">
-      <div className="sticky top-0 z-20 flex flex-col gap-2 bg-[var(--surface)] pb-1">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-col gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2">
         <div className="flex flex-wrap items-center gap-1">
           {(
             [
@@ -98,16 +85,35 @@ export function ScriptPairEditor({
 
           <div className="ml-auto flex items-center gap-1">
             <Wand2 size={11} className="text-[var(--text-faint)]" />
-            {SNIPPETS.map((snippet) => (
-              <button
-                key={snippet.label}
-                type="button"
-                onClick={() => insertSnippet(snippet.phase, snippet.code)}
-                className="h-[24px] rounded border border-[var(--border)] px-1.5 text-[9px] text-[var(--text-muted)] hover:text-[var(--text)]"
-              >
-                {snippet.label}
-              </button>
-            ))}
+            <select
+              aria-label="Insert script snippet"
+              value=""
+              onChange={(event) => {
+                insertFromMenu(event.target.value);
+                event.currentTarget.value = "";
+              }}
+              className="h-[24px] max-w-[160px] rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 text-[9px] text-[var(--text-muted)] outline-none hover:text-[var(--text)] focus:border-[var(--accent)]"
+            >
+              <option value="">Snippets…</option>
+              <optgroup label="Pre-request">
+                {SCRIPT_SNIPPETS.filter(
+                  (snippet) => snippet.phase === "preRequest",
+                ).map((snippet) => (
+                  <option key={snippet.id} value={snippet.id} title={snippet.description}>
+                    {snippet.label}
+                  </option>
+                ))}
+              </optgroup>
+              <optgroup label="Tests">
+                {SCRIPT_SNIPPETS.filter(
+                  (snippet) => snippet.phase === "tests",
+                ).map((snippet) => (
+                  <option key={snippet.id} value={snippet.id} title={snippet.description}>
+                    {snippet.label}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
           </div>
         </div>
 
@@ -119,6 +125,7 @@ export function ScriptPairEditor({
         </div>
       </div>
 
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto p-3">
       <TemplateEditor
         key={tab}
         value={source}
@@ -133,7 +140,7 @@ export function ScriptPairEditor({
         ariaLabel={`${labelPrefix}${labelPrefix ? " " : ""}${tab === "preRequest" ? "pre-request" : "tests"} script`}
         variant="body"
         language="javascript"
-        className="min-h-[240px] flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
+        className="min-h-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
       />
 
       {warnings.length > 0 ? (
@@ -142,6 +149,7 @@ export function ScriptPairEditor({
           Postman API may not be supported: {warnings.join(", ")}.
         </div>
       ) : null}
+      </div>
     </div>
   );
 }

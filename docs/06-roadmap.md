@@ -264,6 +264,18 @@ trên VM sạch, smoke macOS/Linux, dogfood và tag/publish.
 **Deferred:** full JSONPath/JMESPath, external `$ref` resolution, OAuth2/OpenID auth mapping,
 OpenAPI callbacks/webhooks/per-operation security, and virtualization >500 tree nodes.
 
+### M6c — v1.0 UX fixes & automation (2026-11-21)
+
+- [x] Inspector responsive: `min-w-0` cho cột request, collapse luôn hiển thị khi sidebar mở,
+      animation width/opacity.
+- [x] Body/Scripts header cố định + vùng nội dung scroll riêng (không hở dải); dark-mode gutters.
+- [x] Search panel labels/checkboxes căn hàng; autocomplete/variable tooltip nền dark.
+- [x] Inspector Variables chỉ hiện biến request thực sự dùng (gồm script kế thừa).
+- [x] Thư viện 14 script mẫu trong menu Snippets + docs/12.
+- [x] Project scripts: verify, check bindings, release build/collect, version bump.
+
+**Deferred:** vẫn giữ các mục deferred của M6b; release tag/publish chờ QA + dogfood.
+
 ## 5. Critical path & song song hóa
 
 ```

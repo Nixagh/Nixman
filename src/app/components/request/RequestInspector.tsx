@@ -56,11 +56,22 @@ export function RequestInspector({
     window.addEventListener("pointerup", onUp);
   };
 
-  if (!open) {
-    return (
-      <aside
-        aria-label="Request inspector"
-        className="flex w-9 shrink-0 flex-col items-center gap-1 border-l border-[var(--border)] bg-[var(--surface)] py-2"
+  const railWidth = 36;
+  const panelWidth = open ? width : railWidth;
+
+  return (
+    <aside
+      aria-label="Request inspector"
+      style={{
+        width: panelWidth,
+        transition: "width 180ms cubic-bezier(0.16, 1, 0.3, 1)",
+      }}
+      className="relative flex shrink-0 flex-col overflow-hidden border-l border-[var(--border)] bg-[var(--surface)]"
+    >
+      <div
+        className={`absolute inset-y-0 right-0 flex w-9 flex-col items-center gap-1 bg-[var(--surface)] py-2 transition-opacity duration-150 ${
+          open ? "pointer-events-none opacity-0" : "opacity-100"
+        }`}
       >
         <button
           type="button"
@@ -80,90 +91,89 @@ export function RequestInspector({
         >
           <Terminal size={14} />
         </button>
-      </aside>
-    );
-  }
-
-  return (
-    <aside
-      aria-label="Request inspector"
-      style={{ width }}
-      className="relative flex shrink-0 flex-col border-l border-[var(--border)] bg-[var(--surface)]"
-    >
-      <div
-        role="separator"
-        aria-label="Resize request inspector"
-        aria-orientation="vertical"
-        onPointerDown={startResize}
-        className="absolute left-0 top-0 z-10 h-full w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40"
-      />
-      <div className="flex h-9 shrink-0 items-center gap-1 border-b border-[var(--border)] px-1.5">
-        {(
-          [
-            ["variables", "Variables", <Braces key="v" size={12} />],
-            ["curl", "cURL", <Terminal key="c" size={12} />],
-          ] as const
-        ).map(([id, label, icon]) => (
-          <button
-            key={id}
-            type="button"
-            onClick={() => setTab(id)}
-            aria-pressed={tab === id}
-            className={`flex h-[26px] items-center gap-1 rounded px-2 text-[10px] ${
-              tab === id
-                ? "bg-[var(--surface-2)] text-[var(--text)]"
-                : "text-[var(--text-muted)] hover:text-[var(--text)]"
-            }`}
-          >
-            {icon}
-            {label}
-          </button>
-        ))}
-        <div className="flex-1" />
-        {tab === "curl" ? <CopyCurlButton curl={curl} /> : null}
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          aria-label="Collapse request inspector"
-          title="Collapse inspector"
-          className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-        >
-          <ChevronRight size={13} />
-        </button>
       </div>
 
-      {tab === "variables" ? (
-        <div className="min-h-0 flex-1 overflow-auto p-2">
-          <p className="px-1 pb-1 text-[9px] text-[var(--text-faint)]">
-            Resolved variables for this request · {variables.length}
-          </p>
-          <div className="flex flex-col gap-1">
-            {variables.length === 0 ? (
-              <div className="px-2 py-6 text-center text-[10px] text-[var(--text-faint)]">
-                No variables in the active scopes.
-              </div>
-            ) : (
-              variables.map((variable) => (
-                <VariableQuickRow
-                  key={`${variable.scope}:${variable.key}:${variable.value}`}
-                  variable={variable}
-                  onSave={onSaveVariable}
-                  onEdit={() => onEditVariable(variable.key)}
-                />
-              ))
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className="min-h-0 flex-1 overflow-auto">
-          <pre
-            aria-label="Generated cURL"
-            className="whitespace-pre-wrap break-all p-3 font-mono text-[10px] leading-5 text-[var(--text-muted)]"
+      <div
+        style={{ width }}
+        className={`absolute inset-y-0 right-0 flex flex-col bg-[var(--surface)] transition-opacity duration-150 ${
+          open ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      >
+        <div
+          role="separator"
+          aria-label="Resize request inspector"
+          aria-orientation="vertical"
+          onPointerDown={startResize}
+          className="absolute left-0 top-0 z-10 h-full w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40"
+        />
+        <div className="flex h-9 shrink-0 items-center gap-1 overflow-hidden border-b border-[var(--border)] px-1.5">
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            aria-label="Collapse request inspector"
+            title="Collapse inspector"
+            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
           >
-            {curl}
-          </pre>
+            <ChevronRight size={13} />
+          </button>
+          {(
+            [
+              ["variables", "Variables", <Braces key="v" size={12} />],
+              ["curl", "cURL", <Terminal key="c" size={12} />],
+            ] as const
+          ).map(([id, label, icon]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setTab(id)}
+              aria-pressed={tab === id}
+              className={`flex h-[26px] shrink-0 items-center gap-1 rounded px-2 text-[10px] ${
+                tab === id
+                  ? "bg-[var(--surface-2)] text-[var(--text)]"
+                  : "text-[var(--text-muted)] hover:text-[var(--text)]"
+              }`}
+            >
+              {icon}
+              {label}
+            </button>
+          ))}
+          <div className="flex-1" />
+          {tab === "curl" ? <CopyCurlButton curl={curl} /> : null}
         </div>
-      )}
+
+        {tab === "variables" ? (
+          <div className="min-h-0 flex-1 overflow-auto p-2">
+            <p className="px-1 pb-1 text-[9px] text-[var(--text-faint)]">
+              Variables used by this request · {variables.length}
+            </p>
+            <div className="flex flex-col gap-1">
+              {variables.length === 0 ? (
+                <div className="px-2 py-6 text-center text-[10px] text-[var(--text-faint)]">
+                  This request does not use any variables.
+                </div>
+              ) : (
+                variables.map((variable) => (
+                  <VariableQuickRow
+                    key={`${variable.scope}:${variable.key}:${variable.value}`}
+                    variable={variable}
+                    onSave={onSaveVariable}
+                    onEdit={() => onEditVariable(variable.key)}
+                  />
+                ))
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="min-h-0 flex-1 overflow-auto">
+            <pre
+              aria-label="Generated cURL"
+              className="whitespace-pre-wrap break-all p-3 font-mono text-[10px] leading-5 text-[var(--text-muted)]"
+            >
+              {curl}
+            </pre>
+          </div>
+        )}
+      </div>
     </aside>
   );
 }

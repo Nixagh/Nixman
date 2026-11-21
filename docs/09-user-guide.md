@@ -88,8 +88,10 @@ Scripts can be defined at collection, folder and request level.
 - Unsupported Postman APIs such as `require`, `setTimeout`, `pm.visualizer` and
   async `pm.test` callbacks are reported rather than silently emulated.
 - Script editors provide line numbers, JSON/JS highlighting, find and autocomplete
-  for `pm.*`, `pm.response.*`, `console.*` and `pm.sendRequest`; Format JSON and
-  fold/unfold controls are available in the body editor.
+  for `pm.*`, `pm.response.*`, `console.*` and `pm.sendRequest`; **Snippets…** inserts
+  ready-to-use status/JSON/token/timestamp/request-id/health-check scripts. See
+  [12-script-snippets.md](12-script-snippets.md). Format JSON and fold/unfold controls
+  are available in the body editor.
 
 ## 6. History and cookies
 
@@ -143,8 +145,9 @@ Tree navigation: focus the collection tree, then use `↑/↓`, `→` to expand,
 - Drag the splitter between request and response, or focus it and use `↑/↓`.
   Double-click resets the split to 45%.
 - Collapse the response with the chevron in its header.
-- The right **Request inspector** rail opens Variables (inline edit, reveal/secret,
-  open full editor) and cURL (generated from resolved variables; icon copies it).
+- The right **Request inspector** rail opens Variables (only variables actually used by
+  the request/scripts; inline edit, reveal/secret, full editor) and cURL (generated from
+  resolved variables; icon copies it).
   Drag its left edge to resize, use the chevron to collapse.
 - Layout preferences persist between launches.
 

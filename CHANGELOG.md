@@ -39,6 +39,10 @@ All notable changes to Nixman are documented here. Format follows
 - Postman **and** OpenAPI 3.x / Swagger 2.0 import (JSON/YAML) with mapping,
   refs/body examples, auth detection and compatibility warnings.
 - Sticky body/script option bars and `pm.*` code completions in script editors.
+- Reusable script snippet library (status/JSON/content-type/token/timing/tracing/health-check).
+- Project automation scripts: `verify`, `check:bindings`, `release:build`, `version:bump`.
+- Dark-mode fixes for editor gutters, search panel checkboxes and completion tooltips;
+  inspector animates and stays collapsible with the sidebar open on small windows.
 - Lazy-loaded request workspace, search palette, settings and secondary modals.
 - Release packaging: NSIS/MSI, DMG and AppImage/DEB/RPM metadata, checksum script
   and cross-platform release workflow.

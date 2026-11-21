@@ -66,7 +66,7 @@ before publishing. Mark each item with date, OS and result.
 | Metric | Target | Measured | Notes |
 |---|---|---|---|
 | Cold start to interactive (Windows SSD, median of 10) | ≤ 1.5s | TBD | Measure with release build |
-| Initial JS bundle gzip | ≤ 700KB | 137.64KB (+7.85KB CSS) | Main `index-*.js`, empty workspace |
+| Initial JS bundle gzip | ≤ 700KB | 137.72KB (+7.95KB CSS) | Main `index-*.js`, empty workspace |
 | Core overhead per request | ≤ 10ms p95 | TBD | Criterion/httpmock |
 | Simple script (5 assertions) | ≤ 50ms | 49ms dev | Release bench M6/M7 |
 | Import 500 requests | ≤ 2s | ~0.1s | M4 fixture |
@@ -116,3 +116,16 @@ before publishing. Mark each item with date, OS and result.
 - OpenAPI integration tests: 4 passed; frontend unit tests: 56 passed.
 - Bundle after editor upgrade: initial JS 137.64KB gzip; workspace/editor shared
   chunk 164.30KB gzip (loaded only when a request/script editor opens).
+
+## 11. M6c UI regression evidence (2026-11-21)
+
+- 800×600, sidebar + inspector open: collapse button inside viewport; panel width
+  300px → 36px after click.
+- Inspector listed only `baseUrl` for the imported request (petId not used).
+- `.cm-gutters` backgrounds dark (`rgb(22,26,32)`); autocomplete/variable tooltip dark
+  (`rgb(29,35,43)`) instead of white.
+- Search labels and 12px checkboxes have 0px vertical center delta.
+- Body/Scripts fixed headers: gap 0 to content container; editor scrollers moved (body
+  1423/1664px, scripts 1433/1624px) while window scroll stayed 0; snippets menu inserts
+  status test.
+- Frontend tests: 60; OpenAPI/Rust suites unchanged.

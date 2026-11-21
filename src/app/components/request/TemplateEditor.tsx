@@ -265,6 +265,22 @@ function themeFor(variant: TemplateVariant): Extension {
     ".cm-line": {
       padding: "0",
     },
+    ".cm-gutters": {
+      backgroundColor: "var(--surface)",
+      borderRight: "1px solid var(--border)",
+      color: "var(--text-faint)",
+    },
+    ".cm-gutterElement": {
+      color: "var(--text-faint)",
+    },
+    ".cm-activeLineGutter": {
+      backgroundColor: "transparent",
+      color: "var(--text-muted)",
+    },
+    ".cm-foldGutter .cm-gutterElement": {
+      padding: "0 4px",
+      cursor: "pointer",
+    },
     "&.cm-focused": {
       outline: "none",
     },

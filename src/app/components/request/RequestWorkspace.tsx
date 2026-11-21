@@ -40,6 +40,7 @@ import { generateCurl } from "@/lib/curlGenerate";
 import { methodColor, HTTP_METHODS } from "@/lib/method";
 import { resolveSavePath } from "@/lib/savePaths";
 import { closeTabWithConfirm } from "@/lib/tabActions";
+import { collectUsedVariableKeys } from "@/lib/requestVariables";
 import {
   isDynamicVariable,
   mergeVariables,
@@ -243,6 +244,24 @@ export function RequestWorkspace() {
     auth: effectiveAuth,
     variables,
   });
+  const usedVariableKeys = new Set(
+    collectUsedVariableKeys(tab.draft, [
+      collection?.scripts.preRequest ?? "",
+      collection?.scripts.tests ?? "",
+      ...folderChain.flatMap((folder) => [
+        folder.scripts.preRequest,
+        folder.scripts.tests,
+      ]),
+      effectiveAuth.username,
+      effectiveAuth.password,
+      effectiveAuth.token,
+      effectiveAuth.key,
+      effectiveAuth.value,
+    ]),
+  );
+  const inspectorVariables = variables.filter((variable) =>
+    usedVariableKeys.has(variable.key),
+  );
 
   const saveInspectorVariable = async (
     variable: ScopeVariable,
@@ -535,9 +554,9 @@ export function RequestWorkspace() {
         )}
       </div>
 
-      <div className="flex min-h-0 flex-1">
-        <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex min-h-0 flex-1 flex-col bg-[var(--surface)]">
+      <div className="flex min-h-0 min-w-0 flex-1">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--surface)]">
           <div className="flex h-9 shrink-0 items-stretch gap-0.5 border-b border-[var(--border)] px-2">
             {TABS.map((editorTab) => {
               const active = editorTab.id === tab.activeEditorTab;
@@ -584,7 +603,13 @@ export function RequestWorkspace() {
             <div className="flex-1" />
           </div>
 
-          <div className="min-h-0 flex-1 overflow-auto p-3">
+          <div
+            className={`min-h-0 flex-1 ${
+              tab.activeEditorTab === "body" || tab.activeEditorTab === "scripts"
+                ? "flex flex-col overflow-clip"
+                : "overflow-auto p-3"
+            }`}
+          >
             {tab.activeEditorTab === "params" ? (
               <div className="flex flex-col gap-2">
                 <p className="text-[10px] text-[var(--text-faint)]">
@@ -660,8 +685,8 @@ export function RequestWorkspace() {
             ) : null}
 
             {tab.activeEditorTab === "scripts" ? (
-              <div className="flex flex-col gap-2">
-                <p className="text-[10px] text-[var(--text-faint)]">
+              <div className="flex min-h-0 flex-1 flex-col gap-2">
+                <p className="shrink-0 text-[10px] text-[var(--text-faint)]">
                   Collection and folder scripts run around this request. Maximum
                   1MB per script; timeout from Settings → Scripts.
                 </p>
@@ -696,7 +721,7 @@ export function RequestWorkspace() {
         <ResponsePane />
         </div>
         <RequestInspector
-          variables={variables}
+          variables={inspectorVariables}
           curl={curlPreview}
           onSaveVariable={saveInspectorVariable}
           onEditVariable={openVariable}
@@ -798,8 +823,8 @@ function BodyEditor({
   };
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
-      <div className="sticky top-0 z-20 -mx-3 -mt-3 mb-1 flex flex-wrap items-center gap-1 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2">
         {BODY_MODES.map((item) => (
           <button
             key={item.id}
@@ -877,6 +902,11 @@ function BodyEditor({
         ) : null}
       </div>
 
+      <div
+        className={`flex min-h-0 flex-1 flex-col gap-2 p-3 ${
+          mode === "raw" ? "" : "overflow-auto"
+        }`}
+      >
       {mode === "none" ? (
         <div className="flex min-h-[120px] flex-1 items-center justify-center rounded-md border border-dashed border-[var(--border)] text-[11px] text-[var(--text-faint)]">
           This request has no body
@@ -895,7 +925,7 @@ function BodyEditor({
           ariaLabel="Request body"
           variant="body"
           language={language === "json" ? "json" : "text"}
-          className="min-h-[160px] flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
+          className="min-h-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
         />
       ) : null}
 
@@ -1012,6 +1042,7 @@ function BodyEditor({
       <p className="text-[10px] text-[var(--text-faint)]">
         {BODY_HINTS[mode]}
       </p>
+      </div>
     </div>
   );
 }
