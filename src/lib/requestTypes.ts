@@ -1,6 +1,6 @@
 import type { AuthDraft } from "./auth";
 import type { BodyEntryRow, RawLanguage } from "./body";
-import type { RequestSettings_Serialize } from "./ipc/bindings";
+import type { RequestSettings_Serialize, Scripts_Serialize } from "./ipc/bindings";
 import type { KeyValueRow } from "./rows";
 
 export type RequestTab =
@@ -8,6 +8,7 @@ export type RequestTab =
   | "headers"
   | "body"
   | "auth"
+  | "scripts"
   | "settings";
 export type BodyMode =
   | "none"
@@ -32,6 +33,7 @@ export type Draft = {
   graphqlOperationName: string;
   auth: AuthDraft;
   settings: RequestSettings_Serialize;
+  scripts: Scripts_Serialize;
 };
 
 export type PersistedTab = {

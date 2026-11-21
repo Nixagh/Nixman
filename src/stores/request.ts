@@ -32,9 +32,23 @@ import type {
   IpcError,
   RequestSpec_Deserialize,
   ResponseEnvelope_Serialize,
+  ScriptConsoleEntry,
+  ScriptError,
+  ScriptRequest_Serialize,
+  ScriptTestResult_Serialize,
 } from "@/lib/ipc/bindings";
 import { draftFromHistory } from "@/lib/history";
 import { isTauriRuntime } from "@/lib/ipc/commands";
+import { runScriptPhase } from "@/lib/ipc/script";
+import {
+  applyScriptScopes,
+  buildScriptRequest,
+  buildScriptResponse,
+  buildScriptScopes,
+  resolveScriptVariableEntries,
+  scriptSourcesForPhase,
+  scriptVariables,
+} from "@/lib/scripting";
 import {
   cancelHttpRequest,
   createRequestChannel,
@@ -73,6 +87,10 @@ export type ResponseState = {
   cancelling: boolean;
   fullBody: { text: string; truncated: boolean } | null;
   loadingFullBody: boolean;
+  scriptTests: ScriptTestResult_Serialize[];
+  scriptConsole: ScriptConsoleEntry[];
+  scriptErrors: ScriptError[];
+  scriptDurationMs: number | null;
 };
 
 export type RequestTabState = {
@@ -119,6 +137,8 @@ type RequestState = {
   setGraphqlOperationName: (name: string) => void;
   setAuth: (auth: AuthDraft) => void;
   setRequestSettings: (settings: Draft["settings"]) => void;
+  setPreRequestScript: (source: string) => void;
+  setTestsScript: (source: string) => void;
   undo: () => void;
   redo: () => void;
   toggleResponseCollapsed: () => void;
@@ -160,6 +180,7 @@ function defaultDraft(): Draft {
     graphqlOperationName: "",
     auth: defaultAuth(),
     settings: requestSettingsFromApp(useLibraryStore.getState().settings),
+    scripts: { preRequest: "", tests: "" },
   };
 }
 
@@ -177,6 +198,10 @@ function idleResponse(): ResponseState {
     cancelling: false,
     fullBody: null,
     loadingFullBody: false,
+    scriptTests: [],
+    scriptConsole: [],
+    scriptErrors: [],
+    scriptDurationMs: null,
   };
 }
 
@@ -443,6 +468,18 @@ export const useRequestStore = create<RequestState>((set, get) => ({
   setRequestSettings: (settings) =>
     updateDraftAction(set, get, (draft) => ({ ...draft, settings })),
 
+  setPreRequestScript: (source) =>
+    updateDraftAction(set, get, (draft) => ({
+      ...draft,
+      scripts: { ...draft.scripts, preRequest: source },
+    })),
+
+  setTestsScript: (source) =>
+    updateDraftAction(set, get, (draft) => ({
+      ...draft,
+      scripts: { ...draft.scripts, tests: source },
+    })),
+
   undo: () =>
     set((state) => {
       const tab = activeTab(state);
@@ -542,38 +579,146 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     const folders = collection
       ? folderChainForRequest(collection, tab.requestId)
       : [];
+    const environment =
+      library.environments.find(
+        (value) => value.id === library.activeEnvironmentId,
+      ) ?? null;
     const effectiveAuth = resolveEffectiveAuth({
       requestAuth: tab.draft.auth,
       folders,
       collection,
     });
-    const spec: RequestSpec_Deserialize = {
-      method: tab.draft.method,
-      url: stripQuery(normalized),
-      query: tab.draft.params
-        .filter((row) => row.enabled && row.key.trim() !== "")
-        .map((row) => ({
-          key: row.key.trim(),
-          value: row.value,
-          enabled: true,
-        })),
-      headers: tab.draft.headers
-        .filter((row) => row.enabled && row.key.trim() !== "")
-        .map((row) => ({
-          key: row.key.trim(),
-          value: row.value,
-          enabled: true,
-        })),
-      body: bodyFromDraft(tab.draft),
-      auth: authToPayload(effectiveAuth.auth),
-      network: networkOptionsForRequest(tab.draft.settings, library.settings),
-      timeoutMs: tab.draft.settings.timeoutMs,
-    };
-    const variables = variablesForTab(tab);
-    const variableEntries = toHeaderEntries(variables);
-    const redactValues = variables
+    const network = networkOptionsForRequest(
+      tab.draft.settings,
+      library.settings,
+    );
+    const baseVariables = variablesForTab(tab);
+    const scriptsEnabled = library.settings?.scriptsEnabled !== false;
+    const scriptTimeoutMs = Math.min(
+      30_000,
+      Math.max(500, library.settings?.scriptTimeoutMs ?? 5_000),
+    );
+    const allowSendRequest =
+      library.settings?.allowSendRequestInScripts ?? true;
+
+    let scopes = buildScriptScopes({
+      collection,
+      environment,
+      globals: library.globals,
+      merged: baseVariables,
+    });
+    let variableEntries = toHeaderEntries(baseVariables);
+    let redactValues = baseVariables
       .filter((variable) => variable.secret && variable.value.trim() !== "")
       .map((variable) => variable.value);
+    let scriptedRequest: ScriptRequest_Serialize | null = null;
+    const preTests: ScriptTestResult_Serialize[] = [];
+    const preConsole: ScriptConsoleEntry[] = [];
+    const preErrors: ScriptError[] = [];
+    let preDuration = 0;
+
+    if (scriptsEnabled) {
+      const sources = scriptSourcesForPhase({
+        phase: "preRequest",
+        collection,
+        folders,
+        draft: tab.draft,
+      });
+      if (sources.length > 0) {
+        try {
+          const scriptRequest = buildScriptRequest({
+            draft: tab.draft,
+            collection,
+            folders,
+          });
+          scriptRequest.url = buildUrlWithParams(
+            normalized,
+            tab.draft.params,
+          );
+          const result = await runScriptPhase(
+            {
+              phase: "preRequest",
+              scripts: sources,
+              request: scriptRequest,
+              response: null,
+              scopes,
+              timeoutMs: scriptTimeoutMs,
+              allowSendRequest,
+            },
+            network,
+          );
+          applyScriptScopes(result.scopes, {
+            collectionId: tab.collectionId,
+            environmentId: library.activeEnvironmentId,
+          });
+          scopes = result.scopes;
+          scriptedRequest = result.request;
+          const refreshedVariables = variablesForTab(tab);
+          variableEntries = resolveScriptVariableEntries(
+            baseVariables,
+            refreshedVariables,
+            scriptVariables(result.scopes),
+          );
+          const secretKeys = new Set(
+            refreshedVariables
+              .filter((variable) => variable.secret)
+              .map((variable) => variable.key),
+          );
+          redactValues = variableEntries
+            .filter(
+              (variable) =>
+                secretKeys.has(variable.key) && variable.value.trim() !== "",
+            )
+            .map((variable) => variable.value);
+          preTests.push(...result.tests);
+          preConsole.push(...result.console);
+          preErrors.push(...result.errors);
+          preDuration = result.durationMs;
+        } catch (caught) {
+          const message = normalizeIpcError(caught).message;
+          preErrors.push({ source: "engine", message });
+          toast(`Pre-request script: ${message}`, "error");
+        }
+      }
+    }
+
+    const scriptedUrl = scriptedRequest
+      ? normalizeUrl(scriptedRequest.url) ?? scriptedRequest.url
+      : normalized;
+    const spec: RequestSpec_Deserialize = {
+      method: scriptedRequest?.method ?? tab.draft.method,
+      url: stripQuery(scriptedUrl),
+      query: scriptedRequest
+        ? parseQueryParams(scriptedUrl).map((row) => ({
+            key: row.key.trim(),
+            value: row.value,
+            enabled: true,
+          }))
+        : tab.draft.params
+            .filter((row) => row.enabled && row.key.trim() !== "")
+            .map((row) => ({
+              key: row.key.trim(),
+              value: row.value,
+              enabled: true,
+            })),
+      headers: scriptedRequest
+        ? scriptedRequest.headers.map((header) => ({
+            key: header.key,
+            value: header.value,
+            enabled: true,
+          }))
+        : tab.draft.headers
+            .filter((row) => row.enabled && row.key.trim() !== "")
+            .map((row) => ({
+              key: row.key.trim(),
+              value: row.value,
+              enabled: true,
+            })),
+      body: bodyFromDraft(tab.draft),
+      auth: authToPayload(effectiveAuth.auth),
+      network,
+      timeoutMs: tab.draft.settings.timeoutMs,
+    };
 
     set({
       tabs: updateTab(state.tabs, tab.id, (current) => ({
@@ -661,6 +806,86 @@ export const useRequestStore = create<RequestState>((set, get) => ({
             .push(normalizeIpcError(caught).message, "error");
         }
       }
+
+      const scriptTests = [...preTests];
+      const scriptConsole = [...preConsole];
+      const scriptErrors = [...preErrors];
+      let scriptDurationMs = preDuration;
+
+      if (scriptsEnabled) {
+        const testSources = scriptSourcesForPhase({
+          phase: "test",
+          collection,
+          folders,
+          draft: tab.draft,
+        });
+        if (testSources.length > 0) {
+          try {
+            let responseBody: string | null = null;
+            let bodyTruncated = false;
+            if (envelope.body.kind === "text") {
+              if (envelope.body.sizeBytes > 10 * 1024 * 1024) {
+                bodyTruncated = true;
+              } else {
+                try {
+                  const full = await getResponseBodyText(
+                    requestId,
+                    10 * 1024 * 1024,
+                  );
+                  responseBody = full.text;
+                  bodyTruncated = full.truncated;
+                } catch {
+                  responseBody = envelope.body.previewText;
+                  bodyTruncated = true;
+                }
+              }
+            }
+            const scriptResponse = buildScriptResponse({
+              envelope,
+              body: responseBody,
+              bodyTruncated,
+            });
+            const result = await runScriptPhase(
+              {
+                phase: "test",
+                scripts: testSources,
+                request: scriptedRequest
+                  ? {
+                      method: scriptedRequest.method,
+                      url: scriptedRequest.url,
+                      headers: scriptedRequest.headers,
+                      body: scriptedRequest.body,
+                      authType: scriptedRequest.authType,
+                    }
+                  : buildScriptRequest({
+                      draft: tab.draft,
+                      collection,
+                      folders,
+                    }),
+                response: scriptResponse,
+                scopes,
+                timeoutMs: scriptTimeoutMs,
+                allowSendRequest,
+              },
+              network,
+            );
+            applyScriptScopes(result.scopes, {
+              collectionId: tab.collectionId,
+              environmentId: library.activeEnvironmentId,
+            });
+            scriptTests.push(...result.tests);
+            scriptConsole.push(...result.console);
+            scriptErrors.push(...result.errors);
+            scriptDurationMs += result.durationMs;
+          } catch (caught) {
+            scriptErrors.push({
+              source: "engine",
+              message: normalizeIpcError(caught).message,
+            });
+          }
+        }
+      }
+
       const current = get().tabs.find((value) => value.id === tab.id);
       if (!current || current.activeRequestId !== requestId) {
         return;
@@ -683,6 +908,10 @@ export const useRequestStore = create<RequestState>((set, get) => ({
             cancelling: false,
             fullBody: null,
             loadingFullBody: false,
+            scriptTests,
+            scriptConsole,
+            scriptErrors,
+            scriptDurationMs,
           },
         })),
       });

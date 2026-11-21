@@ -168,7 +168,7 @@ Regression > 20% so baseline → review trước release.
 | Response JSON chứa `__proto__`/`constructor` | Render text/CodeMirror an toàn; không merge vào object prototype |
 | Script cố `require('fs')`, `fetch`, `process`, `setTimeout` | ReferenceError; `scriptErrors` ghi nhận; app không crash |
 | Script cố thoát sandbox qua `constructor.constructor` | Không truy cập được host; test escape |
-| Script gửi secret qua `pm.sendRequest` | **Được phép theo thiết kế** (script là code tin cậy); banner + confirm import + setting tắt scripts |
+| Script gửi secret qua `pm.sendRequest` | **Được phép theo thiết kế** (script là code tin cậy); warning `SCRIPTS_PRESENT` khi import + setting tắt scripts/`pm.sendRequest` |
 | Log/history chứa token | Redaction test với giá trị mẫu; grep file history trong test |
 | TLS self-signed | Từ chối mặc định; chỉ thành công khi tắt verify |
 | Import JSON nesting sâu | Giới hạn depth 50, trả lỗi không stack overflow |

@@ -21,6 +21,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::postman::postman_import,
         commands::postman::postman_export_collection,
         commands::postman::postman_export_environment,
+        commands::script::run_scripts,
         commands::library::library_snapshot,
         commands::library::collection_create,
         commands::library::collection_save,

@@ -18,6 +18,7 @@ export const commands = {
 	postmanImport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("postman_import", { path }, options),
 	postmanExportCollection: (collectionId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PostmanExportReport>("postman_export_collection", { collectionId, path }, options),
 	postmanExportEnvironment: (environmentId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PostmanExportReport>("postman_export_environment", { environmentId, path }, options),
+	runScripts: (input: ScriptRunInput_Deserialize, network: NetworkOptions_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<ScriptRunOutput_Serialize>("run_scripts", { input, network }, options),
 	librarySnapshot: (options?: InvokeOptions) => __TAURI_INVOKE<LibrarySnapshot_Serialize>("library_snapshot", undefined, options),
 	collectionCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize>("collection_create", { name }, options),
 	collectionSave: (collection: Collection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("collection_save", { collection }, options),
@@ -63,6 +64,7 @@ export type AppSettings_Deserialize = {
 	noProxy?: string,
 	scriptTimeoutMs?: number,
 	allowSendRequestInScripts?: boolean,
+	scriptsEnabled?: boolean,
 };
 
 export type AppSettings_Serialize = {
@@ -82,6 +84,7 @@ export type AppSettings_Serialize = {
 	noProxy: string,
 	scriptTimeoutMs: number,
 	allowSendRequestInScripts: boolean,
+	scriptsEnabled: boolean,
 };
 
 export type Auth = Auth_Serialize | Auth_Deserialize;
@@ -581,6 +584,152 @@ export type ResponseEnvelope_Serialize = {
 export type ResponseHeader = {
 	key: string,
 	value: string,
+};
+
+export type ScriptConsoleEntry = {
+	level: string,
+	message: string,
+	source: string,
+};
+
+export type ScriptError = {
+	source: string,
+	message: string,
+};
+
+export type ScriptHeader = {
+	key: string,
+	value: string,
+};
+
+export type ScriptPhase = "preRequest" | "test";
+
+export type ScriptRequest = ScriptRequest_Serialize | ScriptRequest_Deserialize;
+
+export type ScriptRequest_Deserialize = {
+	method: string,
+	url: string,
+	headers?: ScriptHeader[],
+	body?: string | null,
+	authType: string,
+};
+
+export type ScriptRequest_Serialize = {
+	method: string,
+	url: string,
+	headers: ScriptHeader[],
+	body: string | null,
+	authType: string,
+};
+
+export type ScriptResponse = ScriptResponse_Serialize | ScriptResponse_Deserialize;
+
+export type ScriptResponse_Deserialize = {
+	code: number,
+	status: string,
+	responseTimeMs: number,
+	responseSize: number,
+	headers?: ScriptHeader[],
+	cookies?: string[],
+	body?: string | null,
+	bodyTruncated: boolean,
+};
+
+export type ScriptResponse_Serialize = {
+	code: number,
+	status: string,
+	responseTimeMs: number,
+	responseSize: number,
+	headers: ScriptHeader[],
+	cookies: string[],
+	body: string | null,
+	bodyTruncated: boolean,
+};
+
+export type ScriptRunInput = ScriptRunInput_Serialize | ScriptRunInput_Deserialize;
+
+export type ScriptRunInput_Deserialize = {
+	phase: ScriptPhase,
+	scripts: ScriptSource[],
+	request: ScriptRequest_Deserialize,
+	response?: ScriptResponse_Deserialize | null,
+	scopes: ScriptScopes_Deserialize,
+	timeoutMs: number,
+	allowSendRequest: boolean,
+};
+
+export type ScriptRunInput_Serialize = {
+	phase: ScriptPhase,
+	scripts: ScriptSource[],
+	request: ScriptRequest_Serialize,
+	response: ScriptResponse_Serialize | null,
+	scopes: ScriptScopes_Serialize,
+	timeoutMs: number,
+	allowSendRequest: boolean,
+};
+
+export type ScriptRunOutput = ScriptRunOutput_Serialize | ScriptRunOutput_Deserialize;
+
+export type ScriptRunOutput_Deserialize = {
+	request: ScriptRequest_Deserialize,
+	scopes: ScriptScopes_Deserialize,
+	tests: ScriptTestResult_Deserialize[],
+	console: ScriptConsoleEntry[],
+	errors: ScriptError[],
+	durationMs: number,
+};
+
+export type ScriptRunOutput_Serialize = {
+	request: ScriptRequest_Serialize,
+	scopes: ScriptScopes_Serialize,
+	tests: ScriptTestResult_Serialize[],
+	console: ScriptConsoleEntry[],
+	errors: ScriptError[],
+	durationMs: number,
+};
+
+export type ScriptScopeVariable = {
+	key: string,
+	value: string,
+};
+
+export type ScriptScopes = ScriptScopes_Serialize | ScriptScopes_Deserialize;
+
+export type ScriptScopes_Deserialize = {
+	environment?: ScriptScopeVariable[],
+	collection?: ScriptScopeVariable[],
+	globals?: ScriptScopeVariable[],
+	runtime?: ScriptScopeVariable[],
+};
+
+export type ScriptScopes_Serialize = {
+	environment: ScriptScopeVariable[],
+	collection: ScriptScopeVariable[],
+	globals: ScriptScopeVariable[],
+	runtime: ScriptScopeVariable[],
+};
+
+export type ScriptSource = {
+	label: string,
+	source: string,
+};
+
+export type ScriptTestResult = ScriptTestResult_Serialize | ScriptTestResult_Deserialize;
+
+export type ScriptTestResult_Deserialize = {
+	name: string,
+	source: string,
+	passed: boolean,
+	durationMs: number,
+	errorMessage?: string | null,
+};
+
+export type ScriptTestResult_Serialize = {
+	name: string,
+	source: string,
+	passed: boolean,
+	durationMs: number,
+	errorMessage: string | null,
 };
 
 export type Scripts = Scripts_Serialize | Scripts_Deserialize;

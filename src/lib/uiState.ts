@@ -54,6 +54,7 @@ export function buildUiState(
         graphqlOperationName: tab.draft.graphqlOperationName,
         auth: tab.draft.auth,
         settings: tab.draft.settings,
+        scripts: tab.draft.scripts,
       },
     })),
     sidebar: { expandedIds },
@@ -148,6 +149,18 @@ function parseDraft(value: unknown): Draft | null {
     graphqlOperationName: text("graphqlOperationName"),
     auth: parseAuth(value.auth),
     settings: parseSettings(value.settings),
+    scripts: parseScripts(value.scripts),
+  };
+}
+
+function parseScripts(value: unknown): Draft["scripts"] {
+  if (!isRecord(value)) {
+    return { preRequest: "", tests: "" };
+  }
+  return {
+    preRequest:
+      typeof value.preRequest === "string" ? value.preRequest : "",
+    tests: typeof value.tests === "string" ? value.tests : "",
   };
 }
 
@@ -244,6 +257,7 @@ function isEditorTab(value: unknown): value is RequestTab {
     value === "headers" ||
     value === "body" ||
     value === "auth" ||
+    value === "scripts" ||
     value === "settings"
   );
 }

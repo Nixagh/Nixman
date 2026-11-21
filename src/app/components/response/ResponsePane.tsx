@@ -14,7 +14,7 @@ import { saveResponseBody } from "@/lib/ipc/http";
 import { useActiveTab, useRequestStore } from "@/stores/request";
 import { useToastStore } from "@/stores/toast";
 
-type Panel = "body" | "headers" | "cookies";
+type Panel = "body" | "headers" | "cookies" | "tests" | "console";
 type View = "pretty" | "raw";
 
 export function ResponsePane() {
@@ -26,7 +26,7 @@ export function ResponsePane() {
   );
   const send = useRequestStore((state) => state.send);
   const loadFullBody = useRequestStore((state) => state.loadFullBody);
-  const [panel, setPanel] = useState<Panel>("body");
+  const [selectedPanel, setSelectedPanel] = useState<Panel>("body");
   const [view, setView] = useState<View>("pretty");
 
   if (!tab || !response) {
@@ -34,6 +34,19 @@ export function ResponsePane() {
   }
 
   const envelope = response.envelope;
+  const scriptTests = response.scriptTests;
+  const scriptErrors = response.scriptErrors;
+  const scriptConsole = response.scriptConsole;
+  const panels: Panel[] = ["body", "headers", "cookies"];
+  if (scriptTests.length > 0 || scriptErrors.length > 0) {
+    panels.push("tests");
+  }
+  if (scriptConsole.length > 0) {
+    panels.push("console");
+  }
+  const panel: Panel = panels.includes(selectedPanel) ? selectedPanel : "body";
+  const failedTests = scriptTests.filter((test) => !test.passed).length;
+  const testSources = [...new Set(scriptTests.map((test) => test.source))];
 
   const rawText = response.fullBody?.text ?? envelope?.body.previewText ?? "";
   const displayText =
@@ -195,11 +208,11 @@ export function ResponsePane() {
           {response.phase === "success" && envelope ? (
             <>
               <div className="flex h-[30px] shrink-0 items-center gap-1 border-b border-[var(--border)] px-2">
-                {(["body", "headers", "cookies"] as const).map((value) => (
+                {panels.map((value) => (
                   <button
                     key={value}
                     type="button"
-                    onClick={() => setPanel(value)}
+                    onClick={() => setSelectedPanel(value)}
                     aria-label={`Response tab ${value}`}
                     className={`flex h-[22px] items-center rounded px-2 text-[10px] capitalize transition-colors ${
                       panel === value
@@ -216,6 +229,22 @@ export function ResponsePane() {
                     {value === "cookies" && envelope.cookies.length > 0 ? (
                       <span className="ml-1 text-[var(--text-faint)]">
                         {envelope.cookies.length}
+                      </span>
+                    ) : null}
+                    {value === "tests" ? (
+                      <span
+                        className={`ml-1 ${
+                          failedTests > 0 || scriptErrors.length > 0
+                            ? "text-[var(--danger)]"
+                            : "text-[var(--success)]"
+                        }`}
+                      >
+                        {scriptTests.length - failedTests}/{scriptTests.length}
+                      </span>
+                    ) : null}
+                    {value === "console" ? (
+                      <span className="ml-1 text-[var(--text-faint)]">
+                        {scriptConsole.length}
                       </span>
                     ) : null}
                   </button>
@@ -273,6 +302,49 @@ export function ResponsePane() {
                     onClick={() =>
                       void copy(
                         envelope.cookies.map((cookie) => cookie.raw).join("\n"),
+                      )
+                    }
+                    className="flex h-[22px] items-center gap-1 rounded px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                  >
+                    <Copy size={11} />
+                    Copy all
+                  </button>
+                ) : null}
+
+                {panel === "tests" ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copy(
+                        JSON.stringify(
+                          {
+                            tests: scriptTests,
+                            errors: scriptErrors,
+                            durationMs: response.scriptDurationMs,
+                          },
+                          null,
+                          2,
+                        ),
+                      )
+                    }
+                    className="flex h-[22px] items-center gap-1 rounded px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                  >
+                    <Copy size={11} />
+                    Copy report
+                  </button>
+                ) : null}
+
+                {panel === "console" ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void copy(
+                        scriptConsole
+                          .map(
+                            (entry) =>
+                              `[${entry.level}] (${entry.source}) ${entry.message}`,
+                          )
+                          .join("\n"),
                       )
                     }
                     className="flex h-[22px] items-center gap-1 rounded px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
@@ -378,6 +450,118 @@ export function ResponsePane() {
                       </div>
                     ))
                   )}
+                </div>
+              ) : panel === "tests" ? (
+                <div className="min-h-0 flex-1 overflow-auto">
+                  <div className="flex flex-wrap items-center gap-3 border-b border-[var(--border)] px-3 py-2 text-[10px]">
+                    <span className="text-[var(--success)]">
+                      {scriptTests.length - failedTests} passed
+                    </span>
+                    <span
+                      className={
+                        failedTests > 0
+                          ? "text-[var(--danger)]"
+                          : "text-[var(--text-faint)]"
+                      }
+                    >
+                      {failedTests} failed
+                    </span>
+                    <span className="text-[var(--text-faint)]">
+                      {scriptTests.length} total ·{" "}
+                      {response.scriptDurationMs ?? 0} ms scripts
+                    </span>
+                  </div>
+
+                  {scriptErrors.length > 0 ? (
+                    <div className="border-b border-[var(--danger)]/30 bg-[var(--danger)]/10 px-3 py-2">
+                      <div className="text-[9px] font-semibold uppercase tracking-[0.06em] text-[var(--danger)]">
+                        Script errors
+                      </div>
+                      {scriptErrors.map((error, index) => (
+                        <div
+                          key={`${error.source}-${index}`}
+                          className="mt-1 text-[10px] leading-4 text-[var(--danger)]"
+                        >
+                          <span className="font-mono text-[9px]">
+                            [{error.source}]
+                          </span>{" "}
+                          {error.message}
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {scriptTests.length === 0 ? (
+                    <div className="p-3 text-[10px] text-[var(--text-faint)]">
+                      No pm.test results were recorded.
+                    </div>
+                  ) : (
+                    testSources.map((source) => (
+                      <div key={source}>
+                        <div className="bg-[var(--surface-2)]/50 px-3 py-1 text-[9px] uppercase tracking-[0.06em] text-[var(--text-faint)]">
+                          {source}
+                        </div>
+                        {scriptTests
+                          .filter((test) => test.source === source)
+                          .map((test, index) => (
+                            <div
+                              key={`${test.name}-${index}`}
+                              className="border-b border-[var(--border)] px-3 py-1.5 last:border-b-0"
+                            >
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`font-mono text-[9px] font-bold ${
+                                    test.passed
+                                      ? "text-[var(--success)]"
+                                      : "text-[var(--danger)]"
+                                  }`}
+                                >
+                                  {test.passed ? "PASS" : "FAIL"}
+                                </span>
+                                <span className="min-w-0 flex-1 truncate text-[11px] text-[var(--text)]">
+                                  {test.name}
+                                </span>
+                                <span className="text-[9px] text-[var(--text-faint)]">
+                                  {test.durationMs} ms
+                                </span>
+                              </div>
+                              {test.errorMessage ? (
+                                <p className="mt-0.5 break-words text-[10px] leading-4 text-[var(--danger)]">
+                                  {test.errorMessage}
+                                </p>
+                              ) : null}
+                            </div>
+                          ))}
+                      </div>
+                    ))
+                  )}
+                </div>
+              ) : panel === "console" ? (
+                <div className="min-h-0 flex-1 overflow-auto">
+                  {scriptConsole.map((entry, index) => (
+                    <div
+                      key={`${entry.source}-${index}`}
+                      className="grid grid-cols-[52px_minmax(90px,0.6fr)_minmax(0,1.4fr)] gap-2 border-b border-[var(--border)] px-3 py-1.5 last:border-b-0"
+                    >
+                      <span
+                        className={`font-mono text-[9px] font-semibold uppercase ${
+                          entry.level === "error"
+                            ? "text-[var(--danger)]"
+                            : entry.level === "warn"
+                              ? "text-[var(--warning)]"
+                              : "text-[var(--text-faint)]"
+                        }`}
+                      >
+                        {entry.level}
+                      </span>
+                      <span className="truncate font-mono text-[9px] text-[var(--text-faint)]">
+                        {entry.source}
+                      </span>
+                      <span className="whitespace-pre-wrap break-words font-mono text-[10px] text-[var(--text-muted)]">
+                        {entry.message}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               ) : (
                 <div className="min-h-0 flex-1 overflow-auto">

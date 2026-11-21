@@ -34,5 +34,6 @@ export function draftFromHistory(
     graphqlOperationName: "",
     auth,
     settings: { ...settings },
+    scripts: { preRequest: "", tests: "" },
   };
 }

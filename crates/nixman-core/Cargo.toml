@@ -8,6 +8,7 @@ description = "Core engine for Nixman: models, HTTP, variables, scripting, stora
 
 [dependencies]
 base64 = "0.22"
+boa_engine = { version = "0.21", default-features = false }
 cookie_store = { version = "0.22", features = ["serde_json"] }
 encoding_rs = "0.8"
 futures-util = "0.3"

@@ -15,6 +15,7 @@ import { AuthModalHost } from "./components/auth/AuthModal";
 import { DialogHost } from "./components/DialogHost";
 import { EmptyWorkspace } from "./components/EmptyWorkspace";
 import { TransferHost } from "./components/postman/TransferHost";
+import { ScriptsModalHost } from "./components/scripts/ScriptsModal";
 import { RequestWorkspace } from "./components/request/RequestWorkspace";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
@@ -157,6 +158,7 @@ export function App() {
       <DialogHost />
       <ScopeVariablesModalHost />
       <AuthModalHost />
+      <ScriptsModalHost />
       <TransferHost />
       <Toaster />
       {draggingFile ? (

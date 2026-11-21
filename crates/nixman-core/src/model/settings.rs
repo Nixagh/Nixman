@@ -19,6 +19,7 @@ pub struct AppSettings {
     pub no_proxy: String,
     pub script_timeout_ms: u32,
     pub allow_send_request_in_scripts: bool,
+    pub scripts_enabled: bool,
 }
 
 impl Default for AppSettings {
@@ -40,6 +41,7 @@ impl Default for AppSettings {
             no_proxy: String::new(),
             script_timeout_ms: 5_000,
             allow_send_request_in_scripts: true,
+            scripts_enabled: true,
         }
     }
 }

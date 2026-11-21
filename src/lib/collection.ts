@@ -336,6 +336,30 @@ export function updateFolderAuth(
   return next;
 }
 
+export function updateFolderScripts(
+  collection: Collection,
+  folderId: string,
+  scripts: Scripts_Serialize,
+): Collection {
+  const next = structuredClone(collection) as Collection;
+  const update = (items: Item[]): boolean => {
+    for (const item of items) {
+      if (item.type === "folder") {
+        if (item.id === folderId) {
+          item.scripts = scripts;
+          return true;
+        }
+        if (update(item.items)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  update(next.items);
+  return next;
+}
+
 export function updateCollectionVariables(
   collection: Collection,
   variables: Variable_Serialize[],
@@ -418,6 +442,7 @@ export function draftFromRequest(request: Request): Draft {
     graphqlOperationName,
     auth: authFromSaved(request.auth),
     settings: normalizeRequestSettings(request.settings),
+    scripts: { ...request.scripts },
   };
 }
 
@@ -500,7 +525,7 @@ export function requestFromDraft(input: {
       })),
     body: bodyFromDraft(draft),
     auth: authToPayload(draft.auth),
-    scripts: existing?.scripts ?? { ...DEFAULT_SCRIPTS },
+    scripts: draft.scripts,
     settings: draft.settings,
   };
 }

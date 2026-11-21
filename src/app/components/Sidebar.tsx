@@ -3,6 +3,7 @@ import {
   Braces,
   ChevronDown,
   ChevronRight,
+  Code2,
   Download,
   FilePlus2,
   Folder,
@@ -43,6 +44,7 @@ import { useDialogStore } from "@/stores/dialog";
 import { useLibraryStore } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
 import { useScopeVariablesStore } from "@/stores/scopeVariables";
+import { useScriptEditorStore } from "@/stores/scriptEditor";
 import { useToastStore } from "@/stores/toast";
 
 export function Sidebar() {
@@ -53,6 +55,9 @@ export function Sidebar() {
   const root = useLibraryStore((state) => state.root);
   const setFilter = useLibraryStore((state) => state.setFilter);
   const toggleExpanded = useLibraryStore((state) => state.toggleExpanded);
+  const dirtyCollectionIds = useLibraryStore(
+    (state) => state.dirtyCollectionIds,
+  );
   const [section, setSection] = useState<"collections" | "history">(
     "collections",
   );
@@ -334,6 +339,7 @@ export function Sidebar() {
               forceExpanded={query !== ""}
               expandedIds={expandedIds}
               query={query}
+              dirty={dirtyCollectionIds.includes(collection.id)}
               onToggle={() => toggleExpanded(collection.id)}
             />
           ))
@@ -393,6 +399,7 @@ type CollectionNodeProps = {
   forceExpanded: boolean;
   expandedIds: string[];
   query: string;
+  dirty: boolean;
   onToggle: () => void;
 };
 
@@ -402,6 +409,7 @@ function CollectionNode({
   forceExpanded,
   expandedIds,
   query,
+  dirty,
   onToggle,
 }: CollectionNodeProps) {
   const items = filterItems(collection.items, query);
@@ -433,6 +441,21 @@ function CollectionNode({
           <Folder size={14} className="text-[var(--text-muted)]" />
         )}
         <span className="min-w-0 flex-1 truncate font-medium">{collection.name}</span>
+        {collection.scripts.preRequest.trim() ||
+        collection.scripts.tests.trim() ? (
+          <span
+            title="Collection has scripts"
+            className="rounded border border-[var(--border)] px-1 font-mono text-[8px] text-[var(--text-faint)]"
+          >
+            {"{}"}
+          </span>
+        ) : null}
+        {dirty ? (
+          <span
+            title="Script changed variables; open the variables editor and save to persist"
+            className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--warning)]"
+          />
+        ) : null}
         <span className="text-[9px] text-[var(--text-faint)]">{total}</span>
         <CollectionMenu collection={collection} />
       </div>
@@ -523,6 +546,14 @@ function TreeItem({
           <Folder size={14} className="text-[var(--text-muted)]" />
         )}
         <span className="min-w-0 flex-1 truncate">{item.name}</span>
+        {item.scripts.preRequest.trim() || item.scripts.tests.trim() ? (
+          <span
+            title="Folder has scripts"
+            className="rounded border border-[var(--border)] px-1 font-mono text-[8px] text-[var(--text-faint)]"
+          >
+            {"{}"}
+          </span>
+        ) : null}
         <FolderMenu collection={collection} folderId={item.id} name={item.name} />
       </div>
 
@@ -576,6 +607,14 @@ function CollectionMenu({ collection }: { collection: Collection }) {
             useAuthEditorStore
               .getState()
               .open(collection.id, null, `Auth · ${collection.name}`),
+        },
+        {
+          label: "Edit scripts…",
+          icon: <Code2 size={12} />,
+          onSelect: () =>
+            useScriptEditorStore
+              .getState()
+              .open(collection.id, null, `Scripts · ${collection.name}`),
         },
         {
           label: "Export to Postman…",
@@ -636,6 +675,14 @@ function FolderMenu({
             useAuthEditorStore
               .getState()
               .open(collection.id, folderId, `Auth · ${name}`),
+        },
+        {
+          label: "Edit scripts…",
+          icon: <Code2 size={12} />,
+          onSelect: () =>
+            useScriptEditorStore
+              .getState()
+              .open(collection.id, folderId, `Scripts · ${name}`),
         },
         {
           label: "Rename",

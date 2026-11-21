@@ -176,9 +176,16 @@ fn build_report(
     kind: &str,
     id: &str,
     name: &str,
-    importer: Importer,
+    mut importer: Importer,
     started: Instant,
 ) -> ImportReport {
+    if importer.counts.scripts > 0 {
+        importer.warn(
+            "",
+            "SCRIPTS_PRESENT",
+            "Collection contains scripts. Scripts only run when you press Send.",
+        );
+    }
     ImportReport {
         kind: kind.to_owned(),
         id: id.to_owned(),

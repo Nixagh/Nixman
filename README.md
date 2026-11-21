@@ -3,10 +3,9 @@
 A fast, local-first HTTP client built with Rust and Tauri. No accounts, no cloud, no AI,
 no telemetry — collections live as JSON files you can read, diff, and commit.
 
-> Status: M2 complete — collections, environments, variables, multi-tab drafts
-> and restart restore work end-to-end. Auth/body modes/cookies/history (M3) and
-> Postman v2.1 import/export (M4) are implemented.
-> See [docs/README.md](docs/README.md) for the plan.
+> Status: M5 complete — HTTP client, collections/environments, auth/body/cookies/history,
+> Postman v2.1 import/export, and a Boa-based scripting sandbox with `pm.*`, tests and
+> console are implemented end-to-end. See [docs/README.md](docs/README.md) for the plan.
 
 ## Requirements
 

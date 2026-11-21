@@ -218,9 +218,9 @@ Dùng cho: Query Params, Headers, Urlencoded, Form-data.
 - **Auth:** dropdown Inherit / No auth / Basic / Bearer / API key; khi `inherit` hiện
   "Inherited from Folder X / Collection", nút "Edit source", và cảnh báo khi header
   `Authorization`/API key thủ công đè auth.
-- **Scripts:** hai sub-tab Pre-request / Tests (badge nếu có nội dung); nút "Insert snippet"
-  (pm.test, env.set, JSON parse); banner nếu phát hiện API không hỗ trợ; nút "Run scripts"
-  toggle chỉ trong session (không lưu) để tắt nhanh.
+- **Scripts:** hai sub-tab Pre-request / Tests (badge nếu có nội dung); snippet
+  (pm.test, env.set, JSON, console); banner nếu phát hiện API không hỗ trợ. Bật/tắt toàn bộ
+  scripts và `pm.sendRequest` trong Settings → Scripts (không có toggle riêng theo request).
 - **Settings:** timeout, follow redirects/max, verify TLS (warning đỏ khi tắt), HTTP/2,
   "Use app defaults"; lưu cùng request.
 - Mọi tab giữ trạng thái scroll/selection khi chuyển qua lại trong cùng tab request.
@@ -237,7 +237,7 @@ body lưu exact bytes kể cả binary).
 | Headers | Bảng key/value read-only + copy all; header nhạy cảm hiển thị mask? (response header không phải secret của user — hiển thị bình thường, trừ Set-Cookie mask value) |
 | Cookies | Danh sách cookie response này set (name/value/domain/path/flags); quản lý toàn bộ jar ở Settings → Data → Manage cookies |
 | Tests | Summary `2 passed / 1 failed`; nhóm theo source; lỗi mở rộng được |
-| Console | Log levels + source; copy all; clear |
+| Console | Log levels + source; copy all |
 | Timeline | TTFB, download, total + bar; phases DNS/TCP/TLS hiển thị "—" + tooltip "coming later" |
 
 Trạng thái:
@@ -274,7 +274,8 @@ Trạng thái:
   JSON vào window (drop overlay toàn cửa sổ).
 - Dialog: chọn file hoặc paste path → Import. Hỗ trợ collection v2.1/v2.0 và environment.
 - Sau import: report modal hiển thị counts, thời gian, danh sách warning (code + path + message),
-  cảnh báo secret, nút Copy JSON; collection mới xuất hiện và được expand trong tree.
+  cảnh báo secret, nút Copy JSON; collection mới xuất hiện và được expand trong tree. Collection
+  có script sinh warning `SCRIPTS_PRESENT`: script chỉ chạy khi user bấm Send.
 - File sai/v1/globals/quá 50MB: lỗi rõ ràng trong dialog, không tạo dữ liệu dở dang.
 
 **Export:**

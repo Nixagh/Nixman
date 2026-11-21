@@ -41,6 +41,7 @@ import {
 import { useToastStore } from "@/stores/toast";
 
 import { ResponsePane } from "../response/ResponsePane";
+import { ScriptPairEditor } from "../scripts/ScriptPairEditor";
 import { VariableDialog, type VariableScopeOption } from "../variables/VariableDialog";
 import { AuthEditor } from "./AuthEditor";
 import { BodyEntriesEditor } from "./BodyEntriesEditor";
@@ -54,10 +55,9 @@ const TABS: Array<{ id: RequestTab; label: string }> = [
   { id: "headers", label: "Headers" },
   { id: "body", label: "Body" },
   { id: "auth", label: "Auth" },
+  { id: "scripts", label: "Scripts" },
   { id: "settings", label: "Settings" },
 ];
-
-const LOCKED_TABS = [{ label: "Scripts", milestone: "M5" }];
 
 export function RequestWorkspace() {
   const tabs = useRequestStore((state) => state.tabs);
@@ -87,6 +87,10 @@ export function RequestWorkspace() {
   const setRequestSettings = useRequestStore(
     (state) => state.setRequestSettings,
   );
+  const setPreRequestScript = useRequestStore(
+    (state) => state.setPreRequestScript,
+  );
+  const setTestsScript = useRequestStore((state) => state.setTestsScript);
   const send = useRequestStore((state) => state.send);
   const cancel = useRequestStore((state) => state.cancel);
   const saveActive = useRequestStore((state) => state.saveActive);
@@ -469,6 +473,11 @@ export function RequestWorkspace() {
                   tab.draft.bodyText.trim() !== "" ? (
                     <span className="h-1 w-1 rounded-full bg-[var(--accent)]" />
                   ) : null}
+                  {editorTab.id === "scripts" &&
+                  (tab.draft.scripts.preRequest.trim() !== "" ||
+                    tab.draft.scripts.tests.trim() !== "") ? (
+                    <span className="h-1 w-1 rounded-full bg-[var(--accent)]" />
+                  ) : null}
                   {active ? (
                     <span className="absolute inset-x-2 bottom-0 h-[2px] rounded-full bg-[var(--accent)]" />
                   ) : null}
@@ -476,22 +485,7 @@ export function RequestWorkspace() {
               );
             })}
 
-            <div className="mx-1 my-2 w-px bg-[var(--border)]" />
-
-            {LOCKED_TABS.map((item) => (
-              <button
-                key={item.label}
-                type="button"
-                disabled
-                title={`${item.label} arrives in ${item.milestone}`}
-                className="flex cursor-not-allowed items-center gap-1 px-2 text-[11px] text-[var(--text-faint)] opacity-70"
-              >
-                {item.label}
-                <span className="rounded border border-[var(--border)] px-1 text-[8px]">
-                  {item.milestone}
-                </span>
-              </button>
-            ))}
+            <div className="flex-1" />
           </div>
 
           <div className="min-h-0 flex-1 overflow-auto p-3">
@@ -565,6 +559,29 @@ export function RequestWorkspace() {
                   folders={folderChain}
                   headers={tab.draft.headers}
                   onEditSource={openAuthSource}
+                />
+              </div>
+            ) : null}
+
+            {tab.activeEditorTab === "scripts" ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-[10px] text-[var(--text-faint)]">
+                  Collection and folder scripts run around this request. Maximum
+                  1MB per script; timeout from Settings → Scripts.
+                </p>
+                <ScriptPairEditor
+                  scripts={tab.draft.scripts}
+                  onChange={(scripts) => {
+                    if (scripts.preRequest !== tab.draft.scripts.preRequest) {
+                      setPreRequestScript(scripts.preRequest);
+                    }
+                    if (scripts.tests !== tab.draft.scripts.tests) {
+                      setTestsScript(scripts.tests);
+                    }
+                  }}
+                  variables={variables}
+                  onVariableClick={openVariable}
+                  labelPrefix="Request"
                 />
               </div>
             ) : null}

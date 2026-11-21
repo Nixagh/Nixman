@@ -179,6 +179,7 @@ fn scans_scripts_and_warns_for_examples_and_external_src() {
     assert!(codes.contains(&"SCRIPT_API_UNSUPPORTED"));
     assert!(codes.contains(&"EXTERNAL_SCRIPT_SRC"));
     assert!(codes.contains(&"EXAMPLES_DROPPED"));
+    assert!(codes.contains(&"SCRIPTS_PRESENT"));
 
     let collection = &imported.collection;
     assert!(

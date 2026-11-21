@@ -15,6 +15,9 @@ export function EnvironmentSwitcher() {
   const activateEnvironment = useLibraryStore(
     (state) => state.activateEnvironment,
   );
+  const dirty = useLibraryStore((state) =>
+    state.dirtyEnvironmentIds.includes(state.activeEnvironmentId ?? ""),
+  );
   const [modalOpen, setModalOpen] = useState(false);
 
   const active =
@@ -28,7 +31,11 @@ export function EnvironmentSwitcher() {
           <button
             type="button"
             aria-label={active ? `Environment: ${active.name}` : "No environment"}
-            title="Switch environment"
+            title={
+              dirty
+                ? "Switch environment · unsaved script changes"
+                : "Switch environment"
+            }
             className="flex h-[28px] max-w-[160px] items-center gap-1.5 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[11px] text-[var(--text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--text)]"
           >
             <span
@@ -48,6 +55,12 @@ export function EnvironmentSwitcher() {
             <span className="hidden truncate lg:inline">
               {active?.name ?? "No environment"}
             </span>
+            {dirty ? (
+              <span
+                aria-label="Unsaved script changes"
+                className="h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--warning)]"
+              />
+            ) : null}
             <ChevronDown size={12} className="shrink-0" />
           </button>
         </DropdownMenu.Trigger>

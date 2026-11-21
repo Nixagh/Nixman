@@ -176,22 +176,40 @@ secret warning. Giới hạn v1: extras chỉ giữ ở cấp collection, field 
 
 **Mục tiêu:** pre-request/test script tương thích Postman ở mức thực dụng, an toàn.
 
-- [ ] Script runner: thread, deadline + interrupt, console capture, error collection.
-- [ ] Orchestration 3 cấp (collection/folder/request), pre + tests order, re-resolve biến.
-- [ ] `pm` scopes: get/set/unset/clear/has/toObject/replaceIn + dirty UI semantics.
-- [ ] `pm.request` mutable pre-request; `pm.response` read APIs + giới hạn body 10MB.
-- [ ] `pm.test` + `pm.expect` matcher subset; TestResult có `source`.
-- [ ] `pm.sendRequest` bridge (limit 10, timeout chung); setting tắt/bật.
-- [ ] UI: Scripts tab (request), modal script collection/folder, snippet, lint-lite cảnh báo.
-- [ ] UI: Tests tab (summary/group/error), Console tab, script error badges.
-- [ ] Security tests: escape attempts (fs/network/timers), runaway loop, header injection,
+- [x] Script runner: thread, deadline + interrupt, console capture, error collection.
+- [x] Orchestration 3 cấp (collection/folder/request), pre + tests order, re-resolve biến.
+- [x] `pm` scopes: get/set/unset/clear/has/toObject/replaceIn + dirty UI semantics.
+- [x] `pm.request` mutable pre-request; `pm.response` read APIs + giới hạn body 10MB.
+- [x] `pm.test` + `pm.expect` matcher subset; TestResult có `source`.
+- [x] `pm.sendRequest` bridge (limit 10, timeout chung); setting tắt/bật.
+- [x] UI: Scripts tab (request), modal script collection/folder, snippet, lint-lite cảnh báo.
+- [x] UI: Tests tab (summary/group/error), Console tab, script error badges.
+- [x] Security tests: escape attempts (fs/network/timers), runaway loop, header injection,
       script đọc secret qua response? (ghi nhận là by design qua sendRequest), confirm import banner.
-- [ ] Perf: overhead script nhỏ ≤ 20ms; timeout 5s dừng đúng.
+- [ ] Perf: bench overhead release ≤20ms/script nhỏ (dev-build đo 49ms; chuyển M6 perf pass).
+      Timeout đã kiểm chứng.
 
 **Acceptance:** chạy được các script mẫu Postman thông dụng (set token, test status/JSON);
 script treo bị dừng ≤ 5.5s; test results đúng pass/fail kèm source; console hiển thị; script
 lỗi không làm mất response; `pm.sendRequest` hoạt động và bị chặn khi tắt setting; không có
 đường nào chạm filesystem từ JS (kiểm chứng bằng test escape).
+
+**Trạng thái (2026-11-21):** Hoàn tất. Boa 0.21 tạo `Context` mới cho từng script trong
+blocking worker; prelude JS dựng `pm.*`, host bridge native cho console/test/flush/sendRequest.
+Pre chạy collection → folder ngoài → folder trong → request; tests chạy ngược lại và chỉ chạy
+sau HTTP response thành công. Biến môi trường/collection do script đổi được áp dụng ngay cho
+request hiện tại (runtime local vẫn override), đồng thời đánh dấu dirty để user Save.
+
+E2E trên Tauri thật (identifier cách ly) với collection + env import: 11/11 tests pass, source
+đủ 3 cấp; URL/header nhận giá trị `pm.environment.set` ngay trong lần gửi đó; console giữ thứ
+tự 3 cấp; `pm.sendRequest` pass; tắt setting `pm.sendRequest` làm 1 test fail nhưng response
+vẫn hiển thị; pre script `while (true) {}` dừng sau **1.139s** (budget 5s), response 200 vẫn
+giữ nguyên; sandbox test xác nhận `require`/`process`/`fetch`/timers đều undefined.
+Import collection có script sinh warning `SCRIPTS_PRESENT` ("scripts only run when you press
+Send") thay vì chạy tự động. Deferred: auto-persist biến do script set (hiện dirty + Save tay),
+mutation `pm.request.body`, đọc/ghi `pm.cookies` (chỉ `pm.response.cookies`), async
+`pm.sendRequest`; bench overhead riêng để M6 perf pass (dev-build một script tối giản ~49ms,
+suite 11 tests + sendRequest ~290ms).
 
 ### M6 — Polish & release (7–8 ngày)
 

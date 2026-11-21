@@ -18,6 +18,7 @@ import type {
   AppSettings_Serialize,
   Collection_Serialize,
   Environment_Serialize,
+  ScriptScopeVariable,
   Variable_Serialize,
 } from "@/lib/ipc/bindings";
 
@@ -37,6 +38,9 @@ type LibraryState = {
   expandedIds: string[];
   filter: string;
   error: string | null;
+  dirtyEnvironmentIds: string[];
+  dirtyCollectionIds: string[];
+  dirtyGlobals: boolean;
   load: () => Promise<void>;
   refresh: () => Promise<void>;
   markReady: () => void;
@@ -55,6 +59,15 @@ type LibraryState = {
   saveGlobals: (values: Variable_Serialize[]) => Promise<boolean>;
   saveSettings: (settings: AppSettings_Serialize) => Promise<boolean>;
   changeLibraryLocation: (path: string) => Promise<boolean>;
+  applyScriptEnvironment: (
+    id: string,
+    values: ScriptScopeVariable[],
+  ) => void;
+  applyScriptCollectionVariables: (
+    id: string,
+    values: ScriptScopeVariable[],
+  ) => void;
+  applyScriptGlobals: (values: ScriptScopeVariable[]) => void;
   setExpandedIds: (ids: string[]) => void;
   toggleExpanded: (id: string) => void;
   setFilter: (filter: string) => void;
@@ -79,6 +92,30 @@ function sortByName<T extends { name: string }>(items: T[]): T[] {
   );
 }
 
+function mergeScriptVariables(
+  existing: Variable_Serialize[],
+  updates: ScriptScopeVariable[],
+): Variable_Serialize[] {
+  const updateMap = new Map(
+    updates.map((variable) => [variable.key, variable.value]),
+  );
+  const merged: Variable_Serialize[] = [];
+  for (const variable of existing) {
+    if (!variable.enabled) {
+      merged.push(variable);
+      continue;
+    }
+    if (updateMap.has(variable.key)) {
+      merged.push({ ...variable, value: updateMap.get(variable.key) ?? "" });
+      updateMap.delete(variable.key);
+    }
+  }
+  for (const [key, value] of updateMap) {
+    merged.push({ key, value, enabled: true, secret: false });
+  }
+  return merged;
+}
+
 export const useLibraryStore = create<LibraryState>((set, get) => ({
   ready: false,
   loading: false,
@@ -93,6 +130,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   expandedIds: [],
   filter: "",
   error: null,
+  dirtyEnvironmentIds: [],
+  dirtyCollectionIds: [],
+  dirtyGlobals: false,
 
   load: () => {
     if (loadPromise) {
@@ -139,6 +179,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         globals: snapshot.globals,
         activeEnvironmentId: snapshot.activeEnvironmentId,
         warnings: snapshot.warnings,
+        dirtyEnvironmentIds: [],
+        dirtyCollectionIds: [],
+        dirtyGlobals: false,
       });
     } catch (error) {
       set({ error: errorMessage(error) });
@@ -174,6 +217,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
             current.id === collection.id ? collection : current,
           ),
         ),
+        dirtyCollectionIds: state.dirtyCollectionIds.filter(
+          (id) => id !== collection.id,
+        ),
         error: null,
       }));
       return true;
@@ -200,6 +246,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       set((state) => ({
         collections: state.collections.filter((collection) => collection.id !== id),
         expandedIds: state.expandedIds.filter((expanded) => expanded !== id),
+        dirtyCollectionIds: state.dirtyCollectionIds.filter(
+          (dirtyId) => dirtyId !== id,
+        ),
         error: null,
       }));
       return true;
@@ -258,6 +307,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
             current.id === environment.id ? environment : current,
           ),
         ),
+        dirtyEnvironmentIds: state.dirtyEnvironmentIds.filter(
+          (id) => id !== environment.id,
+        ),
         error: null,
       }));
       return true;
@@ -277,6 +329,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         ),
         activeEnvironmentId:
           state.activeEnvironmentId === id ? null : state.activeEnvironmentId,
+        dirtyEnvironmentIds: state.dirtyEnvironmentIds.filter(
+          (dirtyId) => dirtyId !== id,
+        ),
         error: null,
       }));
       return true;
@@ -308,7 +363,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   saveGlobals: async (values) => {
     try {
       await saveGlobalsApi(values);
-      set({ globals: values, error: null });
+      set({ globals: values, dirtyGlobals: false, error: null });
       return true;
     } catch (error) {
       set({ error: errorMessage(error) });
@@ -328,6 +383,55 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return false;
     }
   },
+
+  applyScriptEnvironment: (id, values) =>
+    set((state) => {
+      const environment = state.environments.find((item) => item.id === id);
+      if (!environment) {
+        return {};
+      }
+      const merged = mergeScriptVariables(environment.values, values);
+      if (JSON.stringify(merged) === JSON.stringify(environment.values)) {
+        return {};
+      }
+      return {
+        environments: state.environments.map((item) =>
+          item.id === id ? { ...item, values: merged } : item,
+        ),
+        dirtyEnvironmentIds: state.dirtyEnvironmentIds.includes(id)
+          ? state.dirtyEnvironmentIds
+          : [...state.dirtyEnvironmentIds, id],
+      };
+    }),
+
+  applyScriptCollectionVariables: (id, values) =>
+    set((state) => {
+      const collection = state.collections.find((item) => item.id === id);
+      if (!collection) {
+        return {};
+      }
+      const merged = mergeScriptVariables(collection.variables, values);
+      if (JSON.stringify(merged) === JSON.stringify(collection.variables)) {
+        return {};
+      }
+      return {
+        collections: state.collections.map((item) =>
+          item.id === id ? { ...item, variables: merged } : item,
+        ),
+        dirtyCollectionIds: state.dirtyCollectionIds.includes(id)
+          ? state.dirtyCollectionIds
+          : [...state.dirtyCollectionIds, id],
+      };
+    }),
+
+  applyScriptGlobals: (values) =>
+    set((state) => {
+      const merged = mergeScriptVariables(state.globals, values);
+      if (JSON.stringify(merged) === JSON.stringify(state.globals)) {
+        return {};
+      }
+      return { globals: merged, dirtyGlobals: true };
+    }),
 
   changeLibraryLocation: async (path) => {
     try {

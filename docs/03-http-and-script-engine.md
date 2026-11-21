@@ -146,8 +146,8 @@ Thứ tự quyết định `kind`:
   domain/path/secure/expiry; response `Set-Cookie` (kể cả trong redirect chain) vào jar.
 - Persist debounce 1s; load lúc khởi động; file hỏng → bỏ qua + log, không crash.
 - UI cookie manager: list theo domain, xóa từng cookie / xóa hết; thay đổi áp dụng ngay.
-- Script `pm.cookies` chỉ đọc (v1); `pm.response.cookies` list từ `Set-Cookie` của response
-  hiện tại.
+- Script: `pm.response.cookies` là list read-only từ `Set-Cookie` của response hiện tại.
+  `pm.cookies` (cookie jar) chưa expose ở v1.
 
 ## 5. Cancellation, concurrency, error taxonomy
 
@@ -170,9 +170,9 @@ Thứ tự quyết định `kind`:
 
 ## 6. Script engine — tổng quan
 
-- Engine: Boa (ES2020-ish, thuần Rust). Mỗi lần chạy tạo `Context` mới trong một
-  `std::thread` riêng (Boa Context không `Send`), chạy xong hủy — không tái sử dụng để
-  tránh rò rỉ state giữa các request.
+- Engine: Boa (ES2020-ish, thuần Rust). Mỗi script tạo `Context` mới trong blocking worker
+  (`tokio::task::spawn_blocking`; Boa `Context` không `Send`), chạy xong hủy — không tái sử
+  dụng để tránh rò rỉ state giữa các request.
 - Script có thể khai báo ở **3 cấp**: collection, folder, request. Mỗi lần gửi chạy:
 
 | Phase | Thứ tự chạy | Có `pm.response`? | Được sửa request? |
@@ -184,7 +184,10 @@ Thứ tự quyết định `kind`:
   scope biến runtime của lần gửi đó. Lỗi ở một script dừng script đó, các script còn lại
   vẫn chạy; mọi lỗi được gom vào `scriptErrors[]` kèm `source` (`collection`,
   `folder:<name>`, `request`).
-- Test results gắn `source` tương ứng; UI nhóm theo nguồn.
+- Test results gắn `source` tương ứng; UI nhóm theo nguồn. Tests chỉ chạy khi HTTP response
+  thành công; lỗi mạng/timeout bỏ qua phase tests và giữ response/error của request.
+- Biến do pre script set được re-resolve trước khi gửi: environment/collection/globals được
+  áp dụng vào scope hiện tại, runtime local (`pm.variables`) override scope đã refresh.
 
 - Sandbox:
   - Không expose `require`, `fetch`, `XMLHttpRequest`, `process`, filesystem, `setTimeout`,
@@ -192,9 +195,11 @@ Thứ tự quyết định `kind`:
   - Globals: JS builtins (Object, Array, JSON, Math, Date, Promise, RegExp…), `console`,
     `pm`. Không có biến global tự do nào khác của host.
   - `console.log/info/warn/error` → mảng capture (tối đa 500 entry, mỗi entry 10KB).
-  - Timeout wall-clock mặc định **5s** (cấu hình 0.5–30s) + Boa interrupt handler theo
-    instruction budget. Hết giờ → dừng JS, ghi `scriptErrors[]` với `"Script timed out"`,
-    request vẫn hoàn tất.
+  - Timeout mặc định **5s** (cấu hình 0.5–30s). Boa không có wall-clock interrupt ổn định
+    trên mọi target, nên runner dùng **loop iteration budget** (`timeout_ms × 400`, tối thiểu
+    100k) cộng kiểm tra thời gian còn lại trước mỗi `pm.sendRequest`. Hết budget → dừng JS,
+    ghi `scriptErrors[]` với `"Script timed out"`, request vẫn hoàn tất. Đây là xấp xỉ: script
+    chặn thuần CPU dừng sớm hơn budget; E2E `while (true) {}` dừng ~1.1s với budget 5s.
   - Promise/job queue được drain sau khi script chạy xong, trong cùng deadline.
     **`pm.test` callback phải đồng bộ** ở v1; async callback bị đánh fail với thông báo rõ.
 - Kích thước script tối đa 1MB; đọc response body trong script tối đa 10MB (lớn hơn →
@@ -300,14 +305,14 @@ test đã chạy giữ kết quả.
 | `pm.visualizer` | Không hỗ trợ; import warning |
 | `pm.execution.setNextRequest / skipRequest` | Chưa có runner; gọi → lỗi mô tả |
 | `setTimeout` / async `pm.test` | Không hỗ trợ; lỗi mô tả |
-| `pm.cookies.set` (ghi) | Chưa hỗ trợ; đọc thì có |
+| `pm.cookies` (jar) | Chưa expose; dùng `pm.response.cookies` read-only |
 
 ## 8. Bảo mật script
 
 - Script là **code tin cậy do người dùng/collection cung cấp**. Sandbox bảo vệ máy (không
   fs/process/network trực tiếp) nhưng **không** ngăn script gửi dữ liệu qua `pm.sendRequest`.
-- Import collection lạ: hiện banner "Collection này chứa script. Script chỉ chạy khi bạn
-  bấm Send." Lần gửi đầu tiên của collection mới import có confirm.
+- Import collection lạ: report hiện warning `SCRIPTS_PRESENT` — "Collection contains
+  scripts. Scripts only run when you press Send." Không có script nào tự chạy khi import.
 - Setting `scriptsEnabled` (mặc định bật) để tắt hoàn toàn scripts khi cần.
 - Không log nội dung script ra file log; chỉ log hash/độ dài khi debug.
 
@@ -322,7 +327,7 @@ test đã chạy giữ kết quả.
 | Script size | 1MB |
 | Response body tối đa | 50MB mặc định (tối đa cấu hình 500MB) |
 | Request đồng thời | 6 |
-| Overhead script mục tiêu | ≤ 20ms cho script nhỏ (đo M5) |
+| Overhead script | Dev-build ~49ms/script tối giản (context + prelude); bench release ≤20ms ở M6 |
 
 ## 10. Test & benchmark cho engine
 

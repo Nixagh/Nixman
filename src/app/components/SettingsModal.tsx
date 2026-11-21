@@ -9,6 +9,7 @@ import { useToastStore } from "@/stores/toast";
 import { CookieManagerModal } from "./settings/CookieManagerModal";
 import { HistorySettingsSection } from "./settings/HistorySettingsSection";
 import { NetworkSettingsSection } from "./settings/NetworkSettingsSection";
+import { ScriptsSettingsSection } from "./settings/ScriptsSettingsSection";
 import { Modal } from "./ui/Modal";
 
 export function SettingsModal({ onClose }: { onClose: () => void }) {
@@ -142,6 +143,13 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
 
         {settings ? (
           <HistorySettingsSection
+            settings={settings}
+            saveSettings={saveSettings}
+          />
+        ) : null}
+
+        {settings ? (
+          <ScriptsSettingsSection
             settings={settings}
             saveSettings={saveSettings}
           />

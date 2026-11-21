@@ -28,6 +28,7 @@ function draft(patch: Partial<Draft> = {}): Draft {
     graphqlOperationName: "",
     auth: defaultAuth(),
     settings: { ...FALLBACK_REQUEST_SETTINGS },
+    scripts: { preRequest: "", tests: "" },
     ...patch,
   };
 }

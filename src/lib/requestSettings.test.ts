@@ -29,6 +29,7 @@ function appSettings(patch: Partial<AppSettings_Serialize> = {}): AppSettings_Se
     noProxy: "localhost",
     scriptTimeoutMs: 5_000,
     allowSendRequestInScripts: true,
+    scriptsEnabled: true,
     ...patch,
   };
 }
