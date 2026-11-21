@@ -1,4 +1,4 @@
-import { Copy, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
+import { Copy, Download, Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import type {
@@ -6,6 +6,7 @@ import type {
   Variable_Serialize,
 } from "@/lib/ipc/bindings";
 import { newId } from "@/lib/id";
+import { exportEnvironmentToPostman } from "@/lib/postman";
 import { normalizeEnvironmentColor } from "@/lib/variables";
 import { useDialogStore } from "@/stores/dialog";
 import { useLibraryStore } from "@/stores/library";
@@ -254,6 +255,15 @@ function EnvironmentEditor({
             Set active
           </button>
         )}
+        <button
+          type="button"
+          onClick={() => void exportEnvironmentToPostman(environment)}
+          aria-label="Export environment"
+          title="Export saved environment to Postman"
+          className="flex h-[24px] w-[24px] items-center justify-center rounded text-[var(--text-faint)] hover:text-[var(--text)]"
+        >
+          <Download size={12} />
+        </button>
         <button
           type="button"
           onClick={() => void duplicate()}

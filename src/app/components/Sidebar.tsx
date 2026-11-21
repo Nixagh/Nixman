@@ -3,6 +3,7 @@ import {
   Braces,
   ChevronDown,
   ChevronRight,
+  Download,
   FilePlus2,
   Folder,
   FolderOpen,
@@ -35,6 +36,7 @@ import type {
 } from "@/lib/ipc/bindings";
 import { clearHistory, getHistory } from "@/lib/ipc/http";
 import { methodColor } from "@/lib/method";
+import { exportCollectionToPostman } from "@/lib/postman";
 import { requestSettingsFromApp } from "@/lib/requestSettings";
 import { useAuthEditorStore } from "@/stores/authEditor";
 import { useDialogStore } from "@/stores/dialog";
@@ -574,6 +576,11 @@ function CollectionMenu({ collection }: { collection: Collection }) {
             useAuthEditorStore
               .getState()
               .open(collection.id, null, `Auth · ${collection.name}`),
+        },
+        {
+          label: "Export to Postman…",
+          icon: <Download size={12} />,
+          onSelect: () => void exportCollectionToPostman(collection),
         },
         {
           label: "Rename",

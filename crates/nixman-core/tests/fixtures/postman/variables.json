@@ -1,0 +1,22 @@
+{
+  "info": {
+    "_postman_id": "019ac000-0000-7000-8000-000000000005",
+    "name": "Variables",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "https://api.test", "type": "default" },
+    { "key": "token", "value": "secret-value", "type": "secret" },
+    { "key": "disabledVar", "value": "off", "type": "default", "disabled": true }
+  ],
+  "item": [
+    {
+      "name": "Get",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/me",
+        "header": []
+      }
+    }
+  ]
+}

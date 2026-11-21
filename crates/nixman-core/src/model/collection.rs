@@ -31,6 +31,9 @@ pub struct Collection {
     pub scripts: Scripts,
     #[serde(default)]
     pub items: Vec<Item>,
+    #[serde(flatten)]
+    #[specta(skip)]
+    pub extras: serde_json::Map<String, serde_json::Value>,
 }
 
 fn collection_kind() -> String {
@@ -49,6 +52,7 @@ impl Collection {
             auth: Auth::default(),
             scripts: Scripts::default(),
             items: Vec::new(),
+            extras: serde_json::Map::new(),
         }
     }
 }
@@ -172,7 +176,7 @@ pub struct Scripts {
     pub tests: String,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Variable {
     pub key: String,
@@ -184,7 +188,7 @@ pub struct Variable {
     pub secret: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct Auth {
     #[serde(rename = "type", default = "default_auth_kind")]

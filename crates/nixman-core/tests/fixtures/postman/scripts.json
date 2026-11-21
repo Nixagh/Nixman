@@ -1,0 +1,70 @@
+{
+  "info": {
+    "_postman_id": "019ac000-0000-7000-8000-000000000004",
+    "name": "Scripts",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "pm.collectionVariables.set('fromCollection', '1');",
+          "console.log('collection');"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "Folder scripts",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": ["pm.test('folder', () => true);"]
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "src": "https://example.test/external.js"
+          }
+        }
+      ],
+      "item": [
+        {
+          "name": "Request scripts",
+          "request": {
+            "method": "GET",
+            "url": "https://example.test/scripts"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const _ = require('lodash');",
+                  "setTimeout(() => {}, 10);",
+                  "pm.visualizer.set('<div />');"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": ["pm.test('ok', () => pm.response.to.be.ok);"]
+              }
+            }
+          ],
+          "response": [{ "name": "example", "code": 200 }]
+        }
+      ]
+    }
+  ]
+}

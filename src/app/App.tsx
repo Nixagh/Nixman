@@ -1,16 +1,20 @@
-import { AlertTriangle, X } from "lucide-react";
-import { useEffect } from "react";
+import { AlertTriangle, FileUp, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { applyTheme, resolveTheme } from "@/lib/theme";
 import { useLayoutStore } from "@/stores/layout";
 import { useLibraryStore } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
 import { useThemeStore } from "@/stores/theme";
+import { useToastStore } from "@/stores/toast";
+import { useTransferStore } from "@/stores/transfer";
 
 import { bootstrap } from "./bootstrap";
 import { AuthModalHost } from "./components/auth/AuthModal";
 import { DialogHost } from "./components/DialogHost";
 import { EmptyWorkspace } from "./components/EmptyWorkspace";
+import { TransferHost } from "./components/postman/TransferHost";
 import { RequestWorkspace } from "./components/request/RequestWorkspace";
 import { Sidebar } from "./components/Sidebar";
 import { StatusBar } from "./components/StatusBar";
@@ -30,8 +34,38 @@ export function App() {
   const error = useLibraryStore((state) => state.error);
   const clearError = useLibraryStore((state) => state.setError);
   const { info, status } = useAppInfo();
+  const [draggingFile, setDraggingFile] = useState(false);
 
   useUiStateSync();
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void getCurrentWindow()
+      .onDragDropEvent((event) => {
+        if (event.payload.type === "enter" || event.payload.type === "over") {
+          setDraggingFile(true);
+        } else if (event.payload.type === "leave") {
+          setDraggingFile(false);
+        } else if (event.payload.type === "drop") {
+          setDraggingFile(false);
+          const path = event.payload.paths.find((value) =>
+            value.toLowerCase().endsWith(".json"),
+          );
+          if (path) {
+            useTransferStore.getState().openImport(path);
+          } else {
+            useToastStore
+              .getState()
+              .push("Drop a Postman JSON file to import", "error");
+          }
+        }
+      })
+      .then((cleanup) => {
+        unlisten = cleanup;
+      })
+      .catch(() => undefined);
+    return () => unlisten?.();
+  }, []);
 
   useEffect(() => {
     void bootstrap();
@@ -123,7 +157,21 @@ export function App() {
       <DialogHost />
       <ScopeVariablesModalHost />
       <AuthModalHost />
+      <TransferHost />
       <Toaster />
+      {draggingFile ? (
+        <div className="pointer-events-none fixed inset-0 z-[90] flex items-center justify-center bg-[var(--bg)]/80 p-8 backdrop-blur-sm">
+          <div className="flex flex-col items-center gap-3 rounded-xl border-2 border-dashed border-[var(--accent)]/60 bg-[var(--surface)] px-12 py-10 shadow-[0_24px_64px_rgba(0,0,0,0.35)]">
+            <FileUp size={28} className="text-[var(--accent)]" />
+            <div className="text-[13px] font-medium text-[var(--text)]">
+              Drop Postman JSON to import
+            </div>
+            <p className="text-[10px] text-[var(--text-faint)]">
+              Collection v2.1/v2.0 or environment file
+            </p>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

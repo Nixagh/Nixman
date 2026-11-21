@@ -1,7 +1,7 @@
-import { Braces, History, Plus, Upload } from "lucide-react";
-import type { ReactNode } from "react";
+import { Braces, Plus, Upload } from "lucide-react";
 
 import { useRequestStore } from "@/stores/request";
+import { useTransferStore } from "@/stores/transfer";
 
 import { Logo } from "./Logo";
 
@@ -52,8 +52,14 @@ export function EmptyWorkspace() {
               <span className="flex-1 text-left">New request</span>
               <kbd>Ctrl N</kbd>
             </button>
-            <DisabledAction icon={<Upload size={15} />} title="Import from Postman" milestone="M4" />
-            <DisabledAction icon={<History size={15} />} title="Browse history" milestone="M3" />
+            <button
+              type="button"
+              onClick={() => useTransferStore.getState().openImport()}
+              className="flex h-[34px] w-full items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-3 text-[12px] text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface)]"
+            >
+              <Upload size={15} className="text-[var(--text-muted)]" />
+              <span className="flex-1 text-left">Import from Postman</span>
+            </button>
           </div>
 
           <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-[var(--border)] pt-4 text-[10px] text-[var(--text-faint)]">
@@ -65,27 +71,6 @@ export function EmptyWorkspace() {
           </div>
         </div>
       </div>
-    </div>
-  );
-}
-
-type DisabledActionProps = {
-  icon: ReactNode;
-  title: string;
-  milestone: string;
-};
-
-function DisabledAction({ icon, title, milestone }: DisabledActionProps) {
-  return (
-    <div
-      aria-disabled="true"
-      className="flex h-[34px] cursor-not-allowed items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-3 text-[12px] text-[var(--text-faint)]"
-    >
-      {icon}
-      <span className="flex-1">{title}</span>
-      <span className="rounded-full border border-[var(--border)] px-1.5 py-0.5 text-[9px] uppercase tracking-wide">
-        {milestone}
-      </span>
     </div>
   );
 }

@@ -153,17 +153,24 @@ Download. Deferred duy nhất: Postman GraphQL import/round-trip → M4.
 
 **Mục tiêu:** di chuyển thật từ Postman, không mất dữ liệu âm thầm.
 
-- [ ] Module `postman`: serde models cho v2.1/v2.0, detect schema.
-- [ ] Importer: tree, URL, headers, body modes (gồm GraphQL native), auth, variables, events, extras, warnings.
-- [ ] Static scan script APIs không hỗ trợ; report counts/warnings.
-- [ ] Exporter collection + environment; deterministic output.
-- [ ] UI: Import dialog + drag-drop + report; Export menu + secret confirm.
-- [ ] Fixtures corpus (mục 04 §6) + round-trip tests + perf test 500 request.
-- [ ] Error paths: JSON hỏng, schema lạ, vượt limits.
+- [x] Module `postman`: parser v2.1/v2.0, detect schema/environment/legacy.
+- [x] Importer: tree, URL, headers, body modes (gồm GraphQL native), auth, variables, events, warnings.
+- [x] Static scan script APIs không hỗ trợ; report counts/warnings.
+- [x] Exporter collection + environment; deterministic output.
+- [x] UI: Import dialog + drag-drop + report; Export menu + secret confirm.
+- [x] Fixtures corpus (mục 04 §6) + round-trip tests + perf test 500 request.
+- [x] Error paths: JSON hỏng, schema lạ, v1/globals, vượt limits.
 
 **Acceptance:** import bộ fixture không crash; warning đúng cho oauth2/examples; round-trip
 import→export→import ổn định trên supported subset (gồm GraphQL); import 500 request ≤ 2s;
 collection import mở và gửi được request tới mock.
+
+**Trạng thái (2026-11-21):** Hoàn tất M4. Corpus fixture + 10 integration tests pass; round-trip
+canonical cho collection/auth/bodies/scripts/variables/unicode/empty; import 500 request chạy
+trong ~0.1s; E2E Tauri import `echo-full.json`, mở request lồng nhau, gửi mock
+`/users?limit=10` (query disabled đúng), export lại 1.954 bytes; import environment hiển thị
+secret warning. Giới hạn v1: extras chỉ giữ ở cấp collection, field lạ cấp folder/request
+(ví dụ `protocolProfileBehavior`) bị bỏ; globals/v1 bị từ chối rõ ràng.
 
 ### M5 — Scripting & tests (10 ngày)
 

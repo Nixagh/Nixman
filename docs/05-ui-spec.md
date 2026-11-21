@@ -270,18 +270,19 @@ Trạng thái:
 
 **Import:**
 
-- Entry: TopBar menu, Sidebar `+` menu, hoặc kéo file JSON vào window (drop overlay toàn cửa sổ).
-- Dialog: picker → validate → preview counts + warnings (list cuộn được) → Import.
-- Sau import: report + nút "Open collection" / "Copy report"; collection mới xuất hiện trong
-  tree với highlight tạm thời.
-- File sai/lỗi schema: dialog lỗi rõ lý do, không tạo gì.
+- Entry: nút Upload trên TopBar, nút "Import from Postman" ở empty workspace, hoặc kéo file
+  JSON vào window (drop overlay toàn cửa sổ).
+- Dialog: chọn file hoặc paste path → Import. Hỗ trợ collection v2.1/v2.0 và environment.
+- Sau import: report modal hiển thị counts, thời gian, danh sách warning (code + path + message),
+  cảnh báo secret, nút Copy JSON; collection mới xuất hiện và được expand trong tree.
+- File sai/v1/globals/quá 50MB: lỗi rõ ràng trong dialog, không tạo dữ liệu dở dang.
 
 **Export:**
 
-- Context menu collection → Export; Environment modal → Export; Settings → Export all (Should).
-- File save dialog (mặc định tên `{name}.postman_collection.json` / `{name}.postman_environment.json`).
-- Nếu environment có secret → confirm "File export chứa secret dạng plaintext".
-- Thành công → toast kèm "Show in folder".
+- Context menu collection → "Export to Postman…"; Environment modal → nút Download.
+- File save dialog (mặc định `{name}.postman_collection.json` / `.postman_environment.json`).
+- Nếu collection/environment có secret hoặc auth credential → confirm plaintext trước khi lưu.
+- Thành công → toast kèm số byte đã ghi. Settings → Export all là Should, chưa có ở M4.
 
 ## 12. Settings modal
 

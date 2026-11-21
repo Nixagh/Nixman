@@ -1,0 +1,72 @@
+{
+  "info": {
+    "_postman_id": "019ac000-0000-7000-8000-000000000002",
+    "name": "Auth Kinds",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Bearer",
+      "request": {
+        "method": "GET",
+        "url": "https://example.test/bearer",
+        "auth": {
+          "type": "bearer",
+          "bearer": [{ "key": "token", "value": "{{token}}" }]
+        }
+      }
+    },
+    {
+      "name": "Basic",
+      "request": {
+        "method": "GET",
+        "url": "https://example.test/basic",
+        "auth": {
+          "type": "basic",
+          "basic": [
+            { "key": "username", "value": "alice" },
+            { "key": "password", "value": "secret" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Api key",
+      "request": {
+        "method": "GET",
+        "url": "https://example.test/api-key",
+        "auth": {
+          "type": "apikey",
+          "apikey": [
+            { "key": "key", "value": "X-Api-Key" },
+            { "key": "value", "value": "secret" },
+            { "key": "in", "value": "query" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "OAuth",
+      "request": {
+        "method": "GET",
+        "url": "https://example.test/oauth",
+        "auth": { "type": "oauth2", "oauth2": [] }
+      }
+    },
+    {
+      "name": "Public",
+      "request": {
+        "method": "GET",
+        "url": "https://example.test/public",
+        "auth": { "type": "noauth" }
+      }
+    },
+    {
+      "name": "Inherited",
+      "request": {
+        "method": "GET",
+        "url": "https://example.test/inherited"
+      }
+    }
+  ]
+}

@@ -1,0 +1,96 @@
+{
+  "info": {
+    "_postman_id": "019ac000-0000-7000-8000-000000000003",
+    "name": "Bodies",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Raw JSON",
+      "request": {
+        "method": "POST",
+        "url": "https://example.test/raw",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"name\":\"Nixman\"}",
+          "options": { "raw": { "language": "json" } }
+        }
+      }
+    },
+    {
+      "name": "Raw XML",
+      "request": {
+        "method": "POST",
+        "url": "https://example.test/xml",
+        "body": {
+          "mode": "raw",
+          "raw": "<root />",
+          "options": { "raw": { "language": "xml" } }
+        }
+      }
+    },
+    {
+      "name": "Urlencoded",
+      "request": {
+        "method": "POST",
+        "url": "https://example.test/form",
+        "body": {
+          "mode": "urlencoded",
+          "urlencoded": [
+            { "key": "a", "value": "1" },
+            { "key": "off", "value": "2", "disabled": true }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Multipart",
+      "request": {
+        "method": "POST",
+        "url": "https://example.test/multipart",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            { "key": "name", "type": "text", "value": "nixman" },
+            { "key": "upload", "type": "file", "src": "C:\\tmp\\payload.bin" }
+          ]
+        }
+      }
+    },
+    {
+      "name": "Binary",
+      "request": {
+        "method": "POST",
+        "url": "https://example.test/binary",
+        "body": {
+          "mode": "file",
+          "file": { "src": "C:\\tmp\\payload.bin" }
+        }
+      }
+    },
+    {
+      "name": "GraphQL",
+      "request": {
+        "method": "POST",
+        "url": "https://example.test/graphql",
+        "body": {
+          "mode": "graphql",
+          "graphql": {
+            "query": "query User($id: ID!) { user(id: $id) { id } }",
+            "variables": { "id": 42 },
+            "operationName": "User"
+          }
+        }
+      }
+    },
+    {
+      "name": "Disabled body",
+      "request": {
+        "method": "POST",
+        "url": "https://example.test/disabled",
+        "body": { "mode": "raw", "raw": "ignored", "disabled": true }
+      }
+    }
+  ]
+}

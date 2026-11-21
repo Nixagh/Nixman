@@ -30,7 +30,7 @@ File import tối đa 50MB; JSON lỗi → `IMPORT` error, không tạo collecti
 | `auth` | `auth` | Xem 2.5 |
 | `item[]` | `items[]` | Đệ quy theo 2.2 |
 | `event[]` | `scripts` | `prerequest` → `preRequest`, `test` → `tests` |
-| field lạ khác | `extras` | Chỉ field lạ của object được hỗ trợ; không lưu subtree không hỗ trợ |
+| field lạ khác (cấp collection) | `extras` | Merge lại khi export; không ghi đè field đã map |
 
 `event.script.exec` là mảng dòng → join bằng `\n`. `event.script.src` (script ngoài) →
 warning `EXTERNAL_SCRIPT_SRC`, bỏ qua.
@@ -53,7 +53,7 @@ Object có `request` → **request**; không có `request` và có `item` → **
 | `request.description` | `description` |
 | `event[]` (item) | `scripts` |
 | `response[]` (examples) | **Bỏ** + warning `EXAMPLES_DROPPED` |
-| `protocolProfileBehavior` | `extras.protocolProfileBehavior` (không áp dụng vào engine v1) |
+| `protocolProfileBehavior` | Bỏ (chỉ áp dụng engine Postman); không round-trip v1 |
 
 Folder/collection scripts được hỗ trợ chạy (thứ tự ở [03-http-and-script-engine.md](03-http-and-script-engine.md) §6).
 
@@ -151,6 +151,12 @@ Mã warning:
 | `INVALID_UUID` | ID không phải UUID |
 | `LIMIT_EXCEEDED` | Vượt giới hạn validation (import fail) |
 | `V2_WARNING` | File v2.0 có khác biệt cấu trúc |
+| `METHOD_DEFAULTED` | Request thiếu method → GET |
+| `INVALID_ITEM`, `INVALID_HEADER`, `INVALID_QUERY_ENTRY`, `INVALID_VARIABLE` | Entry không hợp lệ bị bỏ |
+| `ITEM_AMBIGUOUS` | Item vừa có request vừa có item |
+| `UNSUPPORTED_RAW_LANGUAGE` | Raw language lạ → text |
+| `DUPLICATE_ID` | ID đã tồn tại; sinh ID mới |
+| `ENCODING_FALLBACK` | File không phải UTF-8; decode windows-1252 |
 
 **Static scan script** (regex, chỉ cảnh báo): `require(`, `pm.visualizer`, `pm.execution`,
 `setTimeout(`, `setInterval(`, `pm.cookies.set`, `cheerio`, `lodash`, `xml2js`.
@@ -221,13 +227,14 @@ Quy tắc:
 - Method, URL (raw/query/path variables + disabled), headers (kể cả disabled).
 - Body raw/urlencoded/formData/binary (trừ multi-file và path không tồn tại).
 - Auth none/basic/bearer/apiKey/inherit; scripts ở cả 3 cấp; variables (enabled/secret).
-- Field lạ của các object được hỗ trợ (qua `extras`).
+- Field lạ của **collection** được giữ qua `extras`; field lạ cấp folder/request không
+  round-trip v1 (ví dụ `protocolProfileBehavior`) và bị bỏ im lặng.
 
 **Không** đảm bảo (đã cảnh báo ở import):
 
 - OAuth1/OAuth2/AWS/NTLM/Digest/Hawk/EdgeGrid auth, response examples,
   protocolProfileBehavior, multi-file form-data, external script `src`, Postman-specific
-  fields không nằm trong extras policy.
+  fields cấp folder/request, globals import (v1 từ chối rõ ràng).
 
 GraphQL mode **được** round-trip (native `graphql`, không còn downgrade).
 

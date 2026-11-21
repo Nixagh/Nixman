@@ -15,6 +15,9 @@ export const commands = {
 	cookiesClear: (options?: InvokeOptions) => __TAURI_INVOKE<null>("cookies_clear", undefined, options),
 	historyList: (limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<HistoryEntry_Serialize[]>("history_list", { limit }, options),
 	historyClear: (options?: InvokeOptions) => __TAURI_INVOKE<null>("history_clear", undefined, options),
+	postmanImport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("postman_import", { path }, options),
+	postmanExportCollection: (collectionId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PostmanExportReport>("postman_export_collection", { collectionId, path }, options),
+	postmanExportEnvironment: (environmentId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PostmanExportReport>("postman_export_environment", { environmentId, path }, options),
 	librarySnapshot: (options?: InvokeOptions) => __TAURI_INVOKE<LibrarySnapshot_Serialize>("library_snapshot", undefined, options),
 	collectionCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize>("collection_create", { name }, options),
 	collectionSave: (collection: Collection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("collection_save", { collection }, options),
@@ -315,6 +318,29 @@ export type HistoryResponseSnapshot_Serialize = {
 /**  Progress emitted while a request is in flight. */
 export type HttpEvent = { type: "started" } | { type: "progress"; downloadedBytes: number; elapsedMs: number } | { type: "responseHeaders"; status: number; statusText: string; headers: ResponseHeader[]; ttfbMs: number };
 
+export type ImportCounts = {
+	folders: number,
+	requests: number,
+	scripts: number,
+	variables: number,
+};
+
+export type ImportReport = {
+	kind: string,
+	id: string,
+	name: string,
+	counts: ImportCounts,
+	warnings: ImportWarning[],
+	durationMs: number,
+	containsSecrets: boolean,
+};
+
+export type ImportWarning = {
+	path: string,
+	code: string,
+	message: string,
+};
+
 /**  Serialisable error envelope returned to the frontend. */
 export type IpcError = {
 	code: string,
@@ -392,6 +418,11 @@ export type PathVariable_Serialize = {
 	key: string,
 	value: string,
 	enabled: boolean,
+};
+
+export type PostmanExportReport = {
+	bytes: number,
+	containsSecrets: boolean,
 };
 
 export type Request = Request_Serialize | Request_Deserialize;

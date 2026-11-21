@@ -1,5 +1,7 @@
-import { PanelLeft, Search, Settings } from "lucide-react";
+import { PanelLeft, Search, Settings, Upload } from "lucide-react";
 import { useState } from "react";
+
+import { useTransferStore } from "@/stores/transfer";
 
 import { EnvironmentSwitcher } from "./environment/EnvironmentSwitcher";
 import { SettingsModal } from "./SettingsModal";
@@ -44,6 +46,15 @@ export function TopBar({ sidebarCollapsed, onToggleSidebar }: TopBarProps) {
         </div>
 
         <div className="flex flex-1 items-center justify-end gap-1.5">
+          <button
+            type="button"
+            onClick={() => useTransferStore.getState().openImport()}
+            aria-label="Import from Postman"
+            title="Import from Postman"
+            className="flex h-[28px] w-[28px] items-center justify-center rounded-md border border-transparent text-[var(--text-muted)] hover:border-[var(--border)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+          >
+            <Upload size={15} />
+          </button>
           <EnvironmentSwitcher />
           <ThemeMenu />
           <button
