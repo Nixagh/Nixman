@@ -6,6 +6,17 @@ All notable changes to Nixman are documented here. Format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Release publishing now flattens only installer assets, excludes Debian
+  `control.tar.gz`/`data.tar.gz`, writes valid `SHA256SUMS.txt` lines and verifies
+  checksums before uploading.
+- Release tags are validated for semantic version format, matching package/Cargo/
+  Tauri versions, release notes and ancestry in `production` before bundling.
+- The publish job now targets the protected `production` GitHub Environment.
+- Release builds now include Intel and Apple Silicon macOS installers and run
+  platform-specific installer/package smoke checks before upload.
+
 ## [1.0.1] — 2026-11-28
 
 ### Changed
