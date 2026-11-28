@@ -76,8 +76,7 @@ signing/notarization is planned after v1.0. Release notes and QA checklist live 
 - CI runs on development pushes and pull requests, but skips `production` and tags
   so validation/build jobs are not duplicated. Both CI and Release call
   `.github/workflows/quality.yml`.
-- Third-party Actions are pinned to commit SHAs and Dependabot checks Actions, npm
-  and Cargo dependencies weekly.
+- Third-party Actions are pinned to commit SHAs.
 
 Installers are never committed to git; `release/` and `target/` stay ignored.
 
