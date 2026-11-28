@@ -26,7 +26,7 @@ reqwest = { version = "0.12.28", default-features = false, features = [
   "stream",
   "cookies",
 ] }
-reqwest_cookie_store = "0.9"
+reqwest_cookie_store = "0.10"
 serde.workspace = true
 serde_json.workspace = true
 serde_yaml = "0.9"
