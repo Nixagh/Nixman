@@ -66,13 +66,18 @@ signing/notarization is planned after v1.0. Release notes and QA checklist live 
 ## Branching and releases
 
 - `master` — development branch.
-- `production` — release-ready source. Every push runs the **Release** workflow
-  (validation plus unsigned bundles uploaded as GitHub Actions artifacts for 14
-  days).
+- `production` — release-ready source. Every push runs the **Release** workflow,
+  which executes the shared reusable quality gate and uploads unsigned bundles as
+  GitHub Actions artifacts for 14 days.
 - Publishing: merge `master` into `production`, push it, then create and push an
   annotated tag `vX.Y.Z` from `production`. The tagged run builds Windows, macOS
   and Linux installers and creates a GitHub Release with the artifacts and
-  `SHA256SUMS.txt`.
+  `SHA256SUMS.txt`; rerunning the same tag overwrites existing release assets.
+- CI runs on development pushes and pull requests, but skips `production` and tags
+  so validation/build jobs are not duplicated. Both CI and Release call
+  `.github/workflows/quality.yml`.
+- Third-party Actions are pinned to commit SHAs and Dependabot checks Actions, npm
+  and Cargo dependencies weekly.
 
 Installers are never committed to git; `release/` and `target/` stay ignored.
 

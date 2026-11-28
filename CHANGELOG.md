@@ -6,6 +6,14 @@ All notable changes to Nixman are documented here. Format follows
 
 ## [Unreleased]
 
+### Changed
+
+- CI and Release now share a reusable quality gate; CI skips `production` and tags
+  to avoid duplicate validation and bundle jobs.
+- Release jobs have explicit timeouts, reruns overwrite existing GitHub Release
+  assets, and third-party Actions are pinned to commit SHAs.
+- Dependabot now checks GitHub Actions, npm and Cargo dependencies weekly.
+
 ### Added
 
 - Right-click menu on request tabs with Close, Close other tabs, Close all tabs and
