@@ -28,8 +28,7 @@ updates:
       - dependencies
     groups:
       npm-minor-patch:
-        dependency-types:
-          - development
+        dependency-type: development
         update-types:
           - minor
           - patch
