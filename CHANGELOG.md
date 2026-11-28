@@ -6,6 +6,8 @@ All notable changes to Nixman are documented here. Format follows
 
 ## [Unreleased]
 
+## [1.0.1] — 2026-11-28
+
 ### Changed
 
 - CI and Release now share a reusable quality gate; CI skips `production` and tags
