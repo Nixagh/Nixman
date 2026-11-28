@@ -66,9 +66,8 @@ signing/notarization is planned after v1.0. Release notes and QA checklist live 
 ## Branching and releases
 
 - `master` — development branch.
-- `production` — release-ready source. Every push runs the **Release** workflow,
-  which executes the shared reusable quality gate and uploads unsigned bundles as
-  GitHub Actions artifacts for 14 days.
+- `production` — release-ready source. Push to this branch does not build bundles;
+  installers are built by the tagged Release run or a manual Release workflow run.
 - Publishing: merge `master` into `production`, push it, then create and push an
   annotated tag `vX.Y.Z` from `production`. The tagged run builds Windows, macOS
   and Linux installers and creates a GitHub Release with the artifacts and
