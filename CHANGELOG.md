@@ -9,7 +9,8 @@ All notable changes to Nixman are documented here. Format follows
 ### Changed
 
 - CI and Release now share a reusable quality gate; CI skips `production` and tags
-  to avoid duplicate validation and bundle jobs.
+  to avoid duplicate validation and bundle jobs. Release only runs on `v*` tags or
+  manual dispatch, not on production branch pushes.
 - Release jobs have explicit timeouts, reruns overwrite existing GitHub Release
   assets, and third-party Actions are pinned to commit SHAs.
 
