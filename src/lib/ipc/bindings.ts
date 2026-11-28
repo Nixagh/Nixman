@@ -6,6 +6,10 @@ import type { InvokeOptions } from "@tauri-apps/api/core";
 /** Commands */
 export const commands = {
 	appInfo: (options?: InvokeOptions) => __TAURI_INVOKE<AppInfo>("app_info", undefined, options),
+	applicationDataFolder: (options?: InvokeOptions) => __TAURI_INVOKE<ApplicationDataLocation>("application_data_folder", undefined, options),
+	applicationDataChangeLocation: (destination: string, options?: InvokeOptions) => __TAURI_INVOKE<ApplicationDataMigration>("application_data_change_location", { destination }, options),
+	openAppFolder: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("open_app_folder", { path }, options),
+	applicationRestart: (options?: InvokeOptions) => __TAURI_INVOKE<null>("application_restart", undefined, options),
 	sendRequest: (requestId: string, spec: RequestSpec_Deserialize, variables: HeaderEntry_Deserialize[], historyMeta: HistoryMeta_Deserialize, redactValues: string[], onEvent: Channel<HttpEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ResponseEnvelope_Serialize>("send_request", { requestId, spec, variables, historyMeta, redactValues, onEvent }, options),
 	cancelRequest: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_request", { requestId }, options),
 	responseBodyText: (requestId: string, maxBytes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<BodyTextResponse>("response_body_text", { requestId, maxBytes }, options),
@@ -89,6 +93,16 @@ export type AppSettings_Serialize = {
 	scriptsEnabled: boolean,
 	defaultSavePath: string,
 	saveWithoutPrompt: boolean,
+};
+
+export type ApplicationDataLocation = {
+	path: string,
+};
+
+export type ApplicationDataMigration = {
+	sourcePath: string,
+	destinationPath: string,
+	restartRequired: boolean,
 };
 
 export type Auth = Auth_Serialize | Auth_Deserialize;

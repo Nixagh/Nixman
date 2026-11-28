@@ -1,9 +1,10 @@
 import { Plus, X } from "lucide-react";
+import { useRef } from "react";
 
 import { createRow, ensureTrailingRow, type KeyValueRow } from "@/lib/rows";
 import type { ScopeVariable } from "@/lib/variables";
 
-import { TemplateEditor } from "./TemplateEditor";
+import { TemplateEditor, type TemplateEditorHandle } from "./TemplateEditor";
 
 type KeyValueEditorProps = {
   rows: KeyValueRow[];
@@ -24,6 +25,16 @@ export function KeyValueEditor({
   onVariableClick,
   rowLabel = "Row",
 }: KeyValueEditorProps) {
+  const keyEditors = useRef(new Map<string, TemplateEditorHandle>());
+
+  const focusTrailingRow = (next: KeyValueRow[]) => {
+    const trailing = next[next.length - 1];
+    if (!trailing) {
+      return;
+    }
+    requestAnimationFrame(() => keyEditors.current.get(trailing.id)?.focus());
+  };
+
   const update = (id: string, patch: Partial<KeyValueRow>) => {
     const next = rows.map((row) => (row.id === id ? { ...row, ...patch } : row));
     onChange(ensureTrailingRow(next));
@@ -58,6 +69,13 @@ export function KeyValueEditor({
             className="h-3 w-3 accent-[var(--accent)]"
           />
           <TemplateEditor
+            ref={(editor) => {
+              if (editor) {
+                keyEditors.current.set(row.id, editor);
+              } else {
+                keyEditors.current.delete(row.id);
+              }
+            }}
             value={row.key}
             onChange={(value) => update(row.id, { key: value })}
             variables={variables}
@@ -90,7 +108,11 @@ export function KeyValueEditor({
 
       <button
         type="button"
-        onClick={() => onChange(ensureTrailingRow(rows))}
+        onClick={() => {
+          const next = ensureTrailingRow(rows);
+          onChange(next);
+          focusTrailingRow(next);
+        }}
         className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-[11px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
       >
         <Plus size={12} />

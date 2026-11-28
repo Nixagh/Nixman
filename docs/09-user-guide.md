@@ -44,15 +44,16 @@ from the upload button or the empty workspace.
 
 1. Pick a method and enter a URL. `{{variable}}` tokens are highlighted and
    autocomplete from globals, collection, folder and environment scopes. Long URLs
-   wrap inside the bar without a horizontal scrollbar. You can paste a `curl ...`
-   command into the URL field to fill method, URL, headers, body and auth.
+   stay on one line and scroll horizontally inside the URL field. You can paste a
+   `curl ...` command into the URL field to fill method, URL, headers, body and auth.
 2. Use **Params**, **Headers**, **Body**, **Auth**, **Scripts** and **Settings**
    tabs above the request; the Body/Scripts option bars stay visible while scrolling.
 3. Press `Ctrl+Enter` or **Send**. `Ctrl+Enter` is available even while editing.
 4. Inspect the response in Body / Headers / Cookies / Tests / Console.
 5. Response bodies have line numbers and JSON syntax highlighting. Use the Find
    button/`Ctrl+F`, fold JSON objects, or type a path in **JSON filter** such as
-   `data.items[0].name` or `data.items[*].id`.
+   `data.items[0].name` or `data.items[*].id`. Response text can be selected and copied
+   with the mouse/keyboard while the viewer remains read-only.
 6. Request/folder context menus include **Duplicate** for quick copies (new IDs,
    name suffixed with “copy”).
 7. Right-click a request tab for **Close**, **Close other tabs**, **Close all tabs**
@@ -146,7 +147,13 @@ Tree navigation: focus the collection tree, then use `↑/↓`, `→` to expand,
 
 ## 9. Layout and resizing
 
-- Collapse the sidebar with the title-bar button or `Ctrl+B`.
+- On Windows, the custom title bar supports dragging, double-click maximize/restore,
+  minimize and close; macOS/Linux keep their native title bars.
+- Drag a request tab to reorder it. In the collection tree, drag a
+  request/folder into a folder's middle to append, or over the upper/lower half of a
+  row to place it before/after. Cross-collection moves are not supported yet.
+- Collapse the sidebar with the button in its header, or the compact rail button when
+  collapsed; `Ctrl+B` works from anywhere.
 - Drag the splitter between request and response, or focus it and use `↑/↓`.
   Double-click resets the split to 45%.
 - Collapse the response with the chevron in its header.
@@ -159,9 +166,14 @@ Tree navigation: focus the collection tree, then use `↑/↓`, `→` to expand,
 ## 10. Data, downloads and backup
 
 Everything is file-based under the library folder. To back up, copy the folder.
-`settings.json`, `ui-state.json` and `history.jsonl` also live in the app data
+`settings.json`, `ui-state.json`, `history.jsonl` and cookies also live in the app data
 directory. Invalid JSON is reported without overwriting backups (`.bak` files are
 kept on writes).
+
+In **Settings → Application data folder**, choose an existing empty folder to copy and
+verify native app data, then restart Nixman. The original folder is never moved or
+deleted and the Library folder is unchanged. Temporary responses, WebView data, window
+state and logs remain OS-managed.
 
 In **Settings → Downloads**, choose a default save folder and enable **Save
 responses without asking**. Saved files get a timestamp suffix so existing files

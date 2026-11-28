@@ -35,13 +35,18 @@ pub struct AppState {
     pub cancellations: Arc<Mutex<HashMap<String, CancellationToken>>>,
     cache: Arc<Mutex<ResponseCache>>,
     pub responses_dir: PathBuf,
+    pub config_dir: PathBuf,
     pub library: Mutex<Library>,
     pub history: HistoryStore,
+    pub data_operation: Arc<tokio::sync::RwLock<()>>,
 }
 
 impl AppState {
     pub fn new(app: &tauri::AppHandle) -> Result<Self, Box<dyn std::error::Error>> {
-        let app_data_dir = app.path().app_data_dir()?;
+        let app_data_dir = nixman_core::storage::resolve_data_root(
+            &app.path().app_config_dir()?,
+            &app.path().app_data_dir()?,
+        )?;
         let responses_dir = app_data_dir.join("temp").join("responses");
         std::fs::create_dir_all(&responses_dir)?;
         clean_response_dir(&responses_dir);
@@ -61,8 +66,10 @@ impl AppState {
             cancellations: Arc::new(Mutex::new(HashMap::new())),
             cache: Arc::new(Mutex::new(ResponseCache::default())),
             responses_dir,
+            config_dir: app.path().app_config_dir()?,
             library: Mutex::new(library),
             history,
+            data_operation: Arc::new(tokio::sync::RwLock::new(())),
         })
     }
 

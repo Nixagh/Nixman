@@ -19,6 +19,7 @@ import {
   Decoration,
   EditorView,
   ViewPlugin,
+  drawSelection,
   hoverTooltip,
   keymap,
   placeholder as placeholderExtension,
@@ -27,6 +28,7 @@ import {
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useImperativeHandle,
   useRef,
@@ -237,8 +239,8 @@ function variableCompletion(context: CompletionContext): CompletionResult | null
 
 function themeFor(variant: TemplateVariant): Extension {
   const fontSize = variant === "body" ? "11px" : variant === "compact" ? "11px" : "12px";
-  const lineHeight = variant === "body" ? "20px" : variant === "compact" ? "28px" : "18px";
-  const padding = variant === "body" ? "12px" : variant === "compact" ? "0" : "6px 10px";
+  const lineHeight = variant === "body" ? "20px" : variant === "compact" ? "18px" : "18px";
+  const padding = variant === "body" ? "12px" : variant === "compact" ? "5px 0" : "6px 10px";
 
   return EditorView.theme({
     "&": {
@@ -251,19 +253,24 @@ function themeFor(variant: TemplateVariant): Extension {
       fontFamily: "var(--font-code)",
       lineHeight,
       overflow: variant === "url" ? "hidden" : "auto",
-      scrollbarWidth: "none",
+      overflowX: variant === "url" ? "auto" : "hidden",
+      overflowY: variant === "url" ? "hidden" : "auto",
+      scrollbarWidth: variant === "body" ? "thin" : "none",
+      overscrollBehavior: "contain",
     },
     ".cm-scroller::-webkit-scrollbar": {
-      width: "0",
-      height: "0",
+      width: variant === "body" ? "8px" : "0",
+      height: variant === "body" ? "8px" : "0",
     },
     ".cm-content": {
       padding,
       caretColor: "var(--text)",
       minHeight: variant === "body" ? "100%" : "auto",
+      userSelect: "text",
     },
     ".cm-line": {
       padding: "0",
+      ...(variant === "url" ? { whiteSpace: "pre" } : {}),
     },
     ".cm-gutters": {
       backgroundColor: "var(--surface)",
@@ -293,8 +300,12 @@ function themeFor(variant: TemplateVariant): Extension {
       borderRadius: "3px",
       cursor: "pointer",
     },
-    ".cm-selectionBackground, ::selection": {
-      backgroundColor: "color-mix(in srgb, var(--accent) 30%, transparent)",
+    ".cm-cursor": {
+      borderLeftWidth: "1px",
+      borderLeftColor: "var(--text)",
+    },
+    ".cm-selectionLayer .cm-selectionBackground": {
+      backgroundColor: "color-mix(in srgb, var(--accent) 18%, transparent)",
     },
   });
 }
@@ -306,8 +317,9 @@ function extensionsFor(input: {
   placeholder?: string;
   onVariableClickRef: RefObject<(token: string) => void>;
   onPasteRef: RefObject<((text: string) => boolean) | undefined>;
-  onChangeRef: RefObject<(value: string) => void>;
   syncingRef: RefObject<boolean>;
+  scheduleChangeRef: RefObject<(value: string) => void>;
+  flushChangeRef: RefObject<() => void>;
 }): Extension[] {
   const {
     variant,
@@ -316,8 +328,9 @@ function extensionsFor(input: {
     placeholder,
     onVariableClickRef,
     onPasteRef,
-    onChangeRef,
     syncingRef,
+    scheduleChangeRef,
+    flushChangeRef,
   } = input;
 
   const extensions: Extension[] = [
@@ -346,7 +359,7 @@ function extensionsFor(input: {
     }),
     EditorView.updateListener.of((update) => {
       if (update.docChanged && !syncingRef.current) {
-        onChangeRef.current(update.state.doc.toString());
+        scheduleChangeRef.current(update.state.doc.toString());
       }
     }),
     keymap.of(defaultKeymap),
@@ -363,11 +376,15 @@ function extensionsFor(input: {
         event.preventDefault();
         return true;
       },
-      mousedown(event, view) {
-        if (event.button !== 0) {
+      click(event, view) {
+        const selection = view.state.selection.main;
+        if (selection.from !== selection.to) {
           return false;
         }
-        const position = view.posAtCoords({ x: event.clientX, y: event.clientY });
+        const position = view.posAtCoords({
+          x: event.clientX,
+          y: event.clientY,
+        });
         if (position === null) {
           return false;
         }
@@ -379,11 +396,25 @@ function extensionsFor(input: {
         onVariableClickRef.current(info.key);
         return true;
       },
+      keydown(event) {
+        if (
+          (event.ctrlKey || event.metaKey) &&
+          ["Enter", "KeyW", "KeyS"].includes(event.code)
+        ) {
+          flushChangeRef.current();
+        }
+        return false;
+      },
+      blur() {
+        flushChangeRef.current();
+        return false;
+      },
     }),
   ];
 
   if (variant === "body") {
     extensions.push(
+      drawSelection(),
       ...codeExtensions({
         language,
         lineNumbers: true,
@@ -406,7 +437,6 @@ function extensionsFor(input: {
     );
   } else if (variant === "url") {
     extensions.push(
-      EditorView.lineWrapping,
       EditorState.transactionFilter.of((transaction) =>
         transaction.docChanged && transaction.newDoc.lines > 1 ? [] : transaction,
       ),
@@ -446,6 +476,10 @@ export const TemplateEditor = forwardRef<
   const onChangeRef = useRef(onChange);
   const onVariableClickRef = useRef(onVariableClick);
   const onPasteRef = useRef(onPaste);
+  const changeTimerRef = useRef<number | null>(null);
+  const pendingChangeRef = useRef<string | null>(null);
+  const scheduleChangeRef = useRef<(value: string) => void>(() => undefined);
+  const flushChangeRef = useRef<() => void>(() => undefined);
   const initialRef = useRef({
     value,
     variables,
@@ -482,6 +516,54 @@ export const TemplateEditor = forwardRef<
     onChangeRef.current = onChange;
   }, [onChange]);
 
+  const flushChange = useCallback(() => {
+    if (changeTimerRef.current !== null) {
+      window.clearTimeout(changeTimerRef.current);
+      changeTimerRef.current = null;
+    }
+    const pending = pendingChangeRef.current;
+    pendingChangeRef.current = null;
+    if (pending !== null) {
+      onChangeRef.current(pending);
+    }
+  }, []);
+
+  const scheduleChange = useCallback(
+    (next: string) => {
+      if (variant === "body") {
+        onChangeRef.current(next);
+        return;
+      }
+      pendingChangeRef.current = next;
+      if (changeTimerRef.current !== null) {
+        window.clearTimeout(changeTimerRef.current);
+      }
+      changeTimerRef.current = window.setTimeout(() => {
+        changeTimerRef.current = null;
+        const pending = pendingChangeRef.current;
+        pendingChangeRef.current = null;
+        if (pending !== null) {
+          onChangeRef.current(pending);
+        }
+      }, 60);
+    },
+    [variant],
+  );
+
+  useEffect(() => {
+    scheduleChangeRef.current = scheduleChange;
+    flushChangeRef.current = flushChange;
+  }, [scheduleChange, flushChange]);
+
+  useEffect(
+    () => () => {
+      if (changeTimerRef.current !== null) {
+        window.clearTimeout(changeTimerRef.current);
+      }
+    },
+    [],
+  );
+
   useEffect(() => {
     onVariableClickRef.current = onVariableClick;
   }, [onVariableClick]);
@@ -505,8 +587,9 @@ export const TemplateEditor = forwardRef<
         placeholder: initial.placeholder,
         onVariableClickRef,
         onPasteRef,
-        onChangeRef,
         syncingRef,
+        scheduleChangeRef,
+        flushChangeRef,
       }),
     });
     const view = new EditorView({ state, parent: containerRef.current });
@@ -526,6 +609,11 @@ export const TemplateEditor = forwardRef<
     }
     const current = view.state.doc.toString();
     if (current !== value) {
+      if (changeTimerRef.current !== null) {
+        window.clearTimeout(changeTimerRef.current);
+        changeTimerRef.current = null;
+      }
+      pendingChangeRef.current = null;
       syncingRef.current = true;
       view.dispatch({
         changes: { from: 0, to: current.length, insert: value },

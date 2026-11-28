@@ -21,7 +21,8 @@ pub fn history_list(
 
 #[tauri::command]
 #[specta::specta]
-pub fn history_clear(state: State<'_, AppState>) -> Result<(), IpcError> {
+pub async fn history_clear(state: State<'_, AppState>) -> Result<(), IpcError> {
+    let _operation = state.data_operation.clone().write_owned().await;
     state.history.clear()?;
     Ok(())
 }

@@ -19,9 +19,41 @@ All notable changes to Nixman are documented here. Format follows
 - Right-click menu on request tabs with Close, Close other tabs, Close all tabs and
   Force close; confirmations summarize unsaved and running tabs.
 - Format JSON preserves `{{variable}}` tokens, including bare values and keys.
+- Request tabs overflow into a counted `+N` menu instead of a horizontal scrollbar.
+- Consistent custom dropdowns for HTTP method, auth, form-data type, raw language and
+  script snippets, with keyboard navigation and descriptions.
+- Windows-only custom titlebar with drag, minimize, maximize/restore and close controls.
+- Settings can change the native Application data folder using verified copy and restart;
+  the library folder, WebView data, window state and logs are unchanged.
+- Windows titlebar includes the brand icon and a deep drag region; request tabs and
+  collection-tree requests/folders support drag-and-drop reordering/moving.
+- Response bodies are selectable/copyable while remaining read-only; Body editors show
+  a thin vertical scrollbar and a visible dark-mode caret.
+- Search/filter focus uses one subtle rounded border; custom dropdowns use a lighter
+  1px border.
+- Settings opens Library/Application data through a validated app command that accepts
+  normalized Windows verbatim/UNC paths and rejects unrelated folders.
+- Request tabs use pointer-based drag reorder without a grip/tooltip; collection-tree
+  drops now commit reliably on both dragenter and dragover, including before/after moves.
+- Collection-tree dragging now uses pointer events end-to-end, avoiding WebView2 HTML5
+  drag/drop inconsistencies while preserving click, auto-expand and before/after indicators.
+- Editor selection now has a visible light accent background (16% native, 18% CodeMirror)
+  instead of a transparent selection.
+- App chrome is non-selectable by default to prevent accidental highlighting; editors,
+  response content, cURL, paths, header/cookie values and error details remain selectable.
+- Sidebar toggle moved out of the titlebar into the expanded Sidebar header and a compact
+  collapsed-sidebar rail.
+- URL stays on one horizontally scrollable line; URL/Params/Headers debounce high-frequency
+  updates and allow text selection across variable tokens without opening the editor.
 
 ### Fixed
 
+- Add row now focuses the trailing blank key cell instead of doing nothing when the
+  table already has its editable blank row.
+- Compact Params/Headers/Body editors now use an 18px line box centered in the 28px row,
+  so caret and selection height match the text instead of filling the whole row.
+- Empty Body editors no longer show a viewport-sized native selection/caret; Search
+  input focus uses a thin rounded accent border.
 - Release builds no longer lose CodeMirror layout and syntax colors: Tauri's injected
   `style-src` nonce is disabled so `'unsafe-inline'` stays effective for editor
   runtime styles.

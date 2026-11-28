@@ -1,5 +1,4 @@
-import { AlertTriangle, FileUp, X } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { AlertTriangle, FileUp, PanelLeft, X } from "lucide-react";import { lazy, Suspense, useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { applyTheme, resolveTheme } from "@/lib/theme";
@@ -79,6 +78,8 @@ export function App() {
   useGlobalShortcuts();
 
   useEffect(() => {
+    if (!("__TAURI_INTERNALS__" in window)) return;
+
     let unlisten: (() => void) | undefined;
     void getCurrentWindow()
       .onDragDropEvent((event) => {
@@ -128,12 +129,12 @@ export function App() {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)] transition-colors duration-200">
-      <TopBar sidebarCollapsed={sidebarCollapsed} onToggleSidebar={toggleSidebar} />
+      <TopBar />
 
       {error ? (
         <div className="flex shrink-0 items-center gap-2 border-b border-[var(--danger)]/30 bg-[var(--danger)]/10 px-3 py-1.5 text-[11px] text-[var(--danger)]">
           <AlertTriangle size={13} />
-          <span className="min-w-0 flex-1 truncate" title={error}>
+          <span className="selectable min-w-0 flex-1 truncate" title={error}>
             {error}
           </span>
           <button
@@ -155,18 +156,33 @@ export function App() {
           aria-hidden={sidebarCollapsed}
           inert={sidebarCollapsed}
         >
-          <Sidebar />
+          <Sidebar onToggleSidebar={toggleSidebar} />
         </div>
-        <main className="flex min-w-0 flex-1 flex-col">
-          {!ready ? (
-            <WorkspaceSkeleton />
-          ) : requestOpen ? (
-            <Suspense fallback={<WorkspaceSkeleton />}>
-              <RequestWorkspace />
-            </Suspense>
-          ) : (
-            <EmptyWorkspace />
-          )}
+        <main className="flex min-w-0 flex-1">
+          {sidebarCollapsed ? (
+            <div className="flex w-8 shrink-0 flex-col items-center border-r border-[var(--border)] bg-[var(--surface)] pt-1.5">
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                aria-label="Show sidebar"
+                title="Show sidebar (Ctrl+B)"
+                className="flex h-6 w-6 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+              >
+                <PanelLeft size={15} />
+              </button>
+            </div>
+          ) : null}
+          <div className="flex min-w-0 flex-1 flex-col">
+            {!ready ? (
+              <WorkspaceSkeleton />
+            ) : requestOpen ? (
+              <Suspense fallback={<WorkspaceSkeleton />}>
+                <RequestWorkspace />
+              </Suspense>
+            ) : (
+              <EmptyWorkspace />
+            )}
+          </div>
         </main>
       </div>
       <StatusBar info={info} status={status} />

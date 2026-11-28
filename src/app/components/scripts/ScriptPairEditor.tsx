@@ -9,6 +9,7 @@ import {
 import type { ScopeVariable } from "@/lib/variables";
 
 import { TemplateEditor } from "../request/TemplateEditor";
+import { SelectMenu } from "../ui/SelectMenu";
 
 const UNSUPPORTED_APIS = [
   "require(",
@@ -85,35 +86,36 @@ export function ScriptPairEditor({
 
           <div className="ml-auto flex items-center gap-1">
             <Wand2 size={11} className="text-[var(--text-faint)]" />
-            <select
-              aria-label="Insert script snippet"
+            <SelectMenu
               value=""
-              onChange={(event) => {
-                insertFromMenu(event.target.value);
-                event.currentTarget.value = "";
-              }}
-              className="h-[24px] max-w-[160px] rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 text-[9px] text-[var(--text-muted)] outline-none hover:text-[var(--text)] focus:border-[var(--accent)]"
-            >
-              <option value="">Snippets…</option>
-              <optgroup label="Pre-request">
-                {SCRIPT_SNIPPETS.filter(
-                  (snippet) => snippet.phase === "preRequest",
-                ).map((snippet) => (
-                  <option key={snippet.id} value={snippet.id} title={snippet.description}>
-                    {snippet.label}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Tests">
-                {SCRIPT_SNIPPETS.filter(
-                  (snippet) => snippet.phase === "tests",
-                ).map((snippet) => (
-                  <option key={snippet.id} value={snippet.id} title={snippet.description}>
-                    {snippet.label}
-                  </option>
-                ))}
-              </optgroup>
-            </select>
+              onValueChange={insertFromMenu}
+              options={[
+                {
+                  label: "Pre-request",
+                  options: SCRIPT_SNIPPETS.filter(
+                    (snippet) => snippet.phase === "preRequest",
+                  ).map((snippet) => ({
+                    value: snippet.id,
+                    label: snippet.label,
+                    description: snippet.description,
+                  })),
+                },
+                {
+                  label: "Tests",
+                  options: SCRIPT_SNIPPETS.filter(
+                    (snippet) => snippet.phase === "tests",
+                  ).map((snippet) => ({
+                    value: snippet.id,
+                    label: snippet.label,
+                    description: snippet.description,
+                  })),
+                },
+              ]}
+              ariaLabel="Insert script snippet"
+              placeholder="Snippets…"
+              triggerClassName="h-[24px] max-w-[160px] rounded px-1.5 text-[9px] text-[var(--text-muted)]"
+              contentClassName="w-[280px]"
+            />
           </div>
         </div>
 

@@ -1,5 +1,6 @@
 import { FileUp, Plus, X } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { useRef } from "react";
 
 import {
   createBodyRow,
@@ -8,7 +9,8 @@ import {
 } from "@/lib/body";
 import type { ScopeVariable } from "@/lib/variables";
 
-import { TemplateEditor } from "../request/TemplateEditor";
+import { TemplateEditor, type TemplateEditorHandle } from "../request/TemplateEditor";
+import { SelectMenu } from "../ui/SelectMenu";
 
 export function BodyEntriesEditor({
   rows,
@@ -25,9 +27,18 @@ export function BodyEntriesEditor({
   allowFiles: boolean;
   label: string;
 }) {
+  const keyEditors = useRef(new Map<string, TemplateEditorHandle>());
   const grid = allowFiles
     ? "grid-cols-[18px_minmax(70px,0.8fr)_minmax(150px,1.6fr)_78px_24px]"
     : "grid-cols-[18px_minmax(80px,0.9fr)_minmax(150px,1.4fr)_24px]";
+
+  const focusTrailingRow = (next: BodyEntryRow[]) => {
+    const trailing = next[next.length - 1];
+    if (!trailing) {
+      return;
+    }
+    requestAnimationFrame(() => keyEditors.current.get(trailing.id)?.focus());
+  };
 
   const update = (id: string, patch: Partial<BodyEntryRow>) => {
     onChange(
@@ -78,6 +89,13 @@ export function BodyEntriesEditor({
             className="h-3 w-3 accent-[var(--accent)]"
           />
           <TemplateEditor
+            ref={(editor) => {
+              if (editor) {
+                keyEditors.current.set(row.id, editor);
+              } else {
+                keyEditors.current.delete(row.id);
+              }
+            }}
             value={row.key}
             onChange={(key) => update(row.id, { key })}
             variables={variables}
@@ -120,19 +138,25 @@ export function BodyEntriesEditor({
             />
           )}
           {allowFiles ? (
-            <select
+            <SelectMenu
               value={row.type}
-              onChange={(event) =>
+              onValueChange={(type) =>
                 update(row.id, {
-                  type: event.target.value === "file" ? "file" : "text",
+                  type: type === "file" ? "file" : "text",
                 })
               }
-              aria-label={`${label} type ${index + 1}`}
-              className="h-[24px] rounded border border-[var(--border)] bg-[var(--surface-2)] px-1 text-[9px] text-[var(--text-muted)] outline-none"
-            >
-              <option value="text">Text</option>
-              <option value="file">File</option>
-            </select>
+              options={[
+                {
+                  options: [
+                    { value: "text", label: "Text" },
+                    { value: "file", label: "File" },
+                  ],
+                },
+              ]}
+              ariaLabel={`${label} type ${index + 1}`}
+              triggerClassName="h-[24px] w-[78px] rounded px-1 text-[9px] text-[var(--text-muted)]"
+              contentClassName="w-[120px]"
+            />
           ) : null}
           <button
             type="button"
@@ -146,7 +170,11 @@ export function BodyEntriesEditor({
       ))}
       <button
         type="button"
-        onClick={() => onChange(ensureBodyTrailingRow(rows))}
+        onClick={() => {
+          const next = ensureBodyTrailingRow(rows);
+          onChange(next);
+          focusTrailingRow(next);
+        }}
         className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left text-[11px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
       >
         <Plus size={12} />

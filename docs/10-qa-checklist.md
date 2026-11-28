@@ -134,3 +134,72 @@ before publishing. Mark each item with date, OS and result.
   1423/1664px, scripts 1433/1624px) while window scroll stayed 0; snippets menu inserts
   status test.
 - Frontend tests: 60; OpenAPI/Rust suites unchanged.
+
+## 12. UI and Application data evidence (2026-11-28, isolated `dev.nixman.qa2`)
+
+- Add row focused `Param key 1`, `Header key 1` and `URL encoded key 1`; no duplicate
+  trailing blank rows were created.
+- Body caret measured 1×13px inside a 192.66px editor after CodeMirror custom selection
+  drawing was enabled; Search focus measured 1px border, 6px radius and no outline.
+- Method, auth type, form-data type and snippet dropdowns opened by keyboard and preserved
+  selected values; snippet insertion switched to the correct script phase.
+- Request tabs showed `+7` at 1280×720 and `+3` at 800×600 with no horizontal tab scroll;
+  Windows titlebar minimize/maximize/close controls were visible.
+- Application data migration copied settings/UI state/history/cookies, wrote a pending
+  pointer, restarted, promoted the pointer and preserved source data. A second migration
+  preserved all 5 open tabs; the external library stayed in its original folder.
+- Frontend: 69 tests passed; Rust workspace: 74 tests passed; Clippy passed with warnings
+  denied; production frontend and isolated release binary built successfully.
+
+## 13. Drag, editor and folder-opener evidence (2026-11-28, isolated `dev.nixman.qa3`)
+
+- Windows titlebar rendered the brand icon and deep drag region; native mousedown was
+  prevented by Tauri's drag handler and `start_dragging` was permitted.
+- Native mouse drag changed request-tab order; tree drop moved `request-a` into
+  `Folder B`, and a before-drop moved `request-b` ahead of `Folder A` in persisted data.
+- Body caret measured `rgb(230,233,238)` at 1px; editor scrollbar was `thin`.
+- Response viewer had `contenteditable=false`, selected/copied response text, and rejected
+  an attempted edit without changing the body.
+- Search/filter focus measured 1px rounded border with no stacked outline; dropdown
+  content measured 1px light border.
+- Safe folder opener accepted the normalized Application data path and rejected an
+  unrelated `C:\\Windows` path; Settings Open produced no “Not allowed” toast.
+- Frontend: 91 tests passed; Rust workspace: 74 tests passed; Clippy passed with warnings
+  denied; production frontend and isolated release binary built successfully.
+
+## 14. Drag reliability and input responsiveness evidence (2026-11-28, isolated `dev.nixman.qa4`)
+
+- Request tabs had no grip icon or drag tooltip; native pointer drag changed tab order.
+- Tree native drag moved `request-a` into `Folder B`; a native before-drop on `Folder A`
+  emitted `drop` and persisted `request-b` ahead of the folder.
+- Long URL rendered one `.cm-line`, 30px editor height, `white-space: pre`, with internal
+  horizontal scroll; a 360+ character insert produced no long tasks.
+- URL, Params and Headers selected `{{...}}` tokens by mouse without opening the variable
+  dialog; URL token was verified after scrolling the single-line editor to its start.
+- Frontend: 91 tests passed; production frontend and isolated release binary built.
+
+## 15. Pointer tree and selection background evidence (2026-11-28, isolated `dev.nixman.qa5`)
+
+- Native mouse pointer drag moved `request-a` into `Folder B` and moved `request-b`
+  before `Folder A`; persisted snapshot matched both operations.
+- URL/Params/Headers selection remained functional; native selection background measured
+  `color(srgb ... / 0.16)` and no variable dialog opened while dragging.
+- CodeMirror custom selection opacity reduced from 30% to 18%; native selection from
+  transparent to 16% accent.
+- Frontend: 91 tests passed; typecheck/lint/build and isolated release binary passed.
+
+## 16. Compact editor caret evidence (2026-11-28, isolated `dev.nixman.qa6`)
+
+- Params, Headers and URL-encoded Body editors measured `.cm-line` height 18px inside
+  a 28px content row with 5px top/bottom padding; selection background remained the
+  light 16% accent.
+- Frontend: 91 tests passed; production frontend and isolated release binary built.
+
+## 17. Selection zones and sidebar toggle evidence (2026-11-28, isolated `dev.nixman.qa7`)
+
+- App body/sidebar labels/request tabs computed `user-select: none`; mouse drag on UI
+  labels produced no text selection.
+- Compact inputs computed `user-select: text` and selected populated text successfully.
+- Expanded state placed Hide sidebar inside the Sidebar header; collapsed state showed
+  Show sidebar in a 32px rail, with Sidebar width 0 and no titlebar toggle.
+- Frontend: 91 tests passed; typecheck/lint/build and isolated release binary passed.
