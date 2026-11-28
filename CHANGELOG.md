@@ -14,6 +14,11 @@ All notable changes to Nixman are documented here. Format follows
   assets, and third-party Actions are pinned to commit SHAs.
 - Dependabot now checks GitHub Actions, npm and Cargo dependencies weekly.
 
+### Security
+
+- Upgrade `url` to 2.5.9 for RUSTSEC-2026-0592 and `cookie` to 0.18.3 for
+  RUSTSEC-2026-0594.
+
 ### Added
 
 - Right-click menu on request tabs with Close, Close other tabs, Close all tabs and
