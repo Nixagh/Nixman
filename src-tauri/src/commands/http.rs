@@ -38,6 +38,9 @@ pub async fn send_request(
     redact_values: Vec<String>,
     on_event: Channel<HttpEvent>,
 ) -> Result<ResponseEnvelope, IpcError> {
+    // Keep history/cookie writes and response creation in the same quiescent
+    // section as application-data migration.
+    let _data_operation = state.data_operation.clone().read_owned().await;
     http::validate_request_id(&request_id)?;
     let started = std::time::Instant::now();
     let (spec, missing) = nixman_core::vars::resolve_spec(spec, &variables);
@@ -158,18 +161,20 @@ pub fn cookies_list(state: State<'_, AppState>) -> Vec<CookieInfo> {
 
 #[tauri::command]
 #[specta::specta]
-pub fn cookie_delete(
+pub async fn cookie_delete(
     state: State<'_, AppState>,
     domain: String,
     path: String,
     name: String,
 ) -> Result<bool, IpcError> {
+    let _operation = state.data_operation.clone().write_owned().await;
     Ok(state.engine.delete_cookie(&domain, &path, &name)?)
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn cookies_clear(state: State<'_, AppState>) -> Result<(), IpcError> {
+pub async fn cookies_clear(state: State<'_, AppState>) -> Result<(), IpcError> {
+    let _operation = state.data_operation.clone().write_owned().await;
     state.engine.clear_cookies()?;
     Ok(())
 }

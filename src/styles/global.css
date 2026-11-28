@@ -120,6 +120,20 @@ button:not(:disabled) {
   cursor: pointer;
 }
 
+body {
+  user-select: none;
+}
+
+input,
+textarea,
+[contenteditable="true"],
+.cm-content,
+pre,
+code,
+.selectable {
+  user-select: text;
+}
+
 kbd {
   border: 1px solid var(--border-strong);
   border-radius: 4px;
@@ -134,9 +148,31 @@ kbd {
   background: color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
+.cm-content::selection,
+.cm-content *::selection {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
 *:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none;
+}
+
+.search-palette-input:focus,
+.search-palette-input:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  outline: none;
+}
+
+div:has(> input[aria-label="Filter collections"]):focus-within,
+div:has(> input[aria-label="Filter history"]):focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
 }
 
 *::-webkit-scrollbar {

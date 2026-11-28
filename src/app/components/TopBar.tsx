@@ -1,6 +1,16 @@
-import { PanelLeft, Search, Settings, Upload } from "lucide-react";
+import {
+  Copy,
+  Minus,
+  Search,
+  Settings,
+  Square,
+  Upload,
+  X,
+} from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
+import brandIcon from "../../../assets/app-icon.png";
 import { UI_EVENTS } from "@/lib/uiEvents";
 import { useSearchPaletteStore } from "@/stores/searchPalette";
 import { useTransferStore } from "@/stores/transfer";
@@ -14,14 +24,54 @@ const SettingsModal = lazy(() =>
   })),
 );
 
-type TopBarProps = {
-  sidebarCollapsed: boolean;
-  onToggleSidebar: () => void;
-};
-
-export function TopBar({ sidebarCollapsed, onToggleSidebar }: TopBarProps) {
+export function TopBar() {
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [windowsTitlebar] = useState(
+    () =>
+      "__TAURI_INTERNALS__" in window && navigator.userAgent.includes("Windows"),
+  );
+  const [maximized, setMaximized] = useState(false);
   const openPalette = useSearchPaletteStore((state) => state.openPalette);
+
+  useEffect(() => {
+    if (
+      !("__TAURI_INTERNALS__" in window) ||
+      !navigator.userAgent.includes("Windows")
+    ) {
+      return;
+    }
+
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+
+    const appWindow = getCurrentWindow();
+    void appWindow
+      .isMaximized()
+      .then(setMaximized)
+      .catch(() => undefined);
+    void appWindow
+      .onResized(() => {
+        void appWindow.isMaximized().then(setMaximized).catch(() => undefined);
+      })
+      .then((cleanup) => {
+        if (disposed) {
+          cleanup();
+        } else {
+          unlisten = cleanup;
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, []);
+
+  const toggleMaximize = () => {
+    if (!windowsTitlebar || !("__TAURI_INTERNALS__" in window)) return;
+    void getCurrentWindow().toggleMaximize().catch(() => undefined);
+  };
 
   useEffect(() => {
     const openSettings = () => setSettingsOpen(true);
@@ -32,18 +82,28 @@ export function TopBar({ sidebarCollapsed, onToggleSidebar }: TopBarProps) {
 
   return (
     <>
-      <header className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-2.5 transition-colors duration-200">
-        <div className="flex flex-1 items-center">
-          <button
-            type="button"
-            onClick={onToggleSidebar}
-            aria-label={sidebarCollapsed ? "Show sidebar" : "Hide sidebar"}
-            aria-pressed={!sidebarCollapsed}
-            title={`${sidebarCollapsed ? "Show" : "Hide"} sidebar (Ctrl+B)`}
-            className="flex h-[28px] w-[28px] items-center justify-center rounded-md border border-transparent text-[var(--text-muted)] transition-colors hover:border-[var(--border)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-          >
-            <PanelLeft size={16} />
-          </button>
+      <header
+        data-tauri-drag-region={windowsTitlebar ? "deep" : undefined}
+        className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-2.5 transition-colors duration-200"
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          {windowsTitlebar ? (
+            <div
+              data-tauri-drag-region="deep"
+              className="flex shrink-0 items-center gap-2 select-none"
+            >
+              <img
+                src={brandIcon}
+                alt=""
+                aria-hidden="true"
+                draggable={false}
+                className="h-[18px] w-[18px] rounded-[4px]"
+              />
+              <span className="truncate text-[12px] font-semibold text-[var(--text-muted)]">
+                Nixman
+              </span>
+            </div>
+          ) : null}
         </div>
 
         <div className="w-[min(560px,42vw)] shrink-0">
@@ -83,6 +143,41 @@ export function TopBar({ sidebarCollapsed, onToggleSidebar }: TopBarProps) {
           >
             <Settings size={15} />
           </button>
+          {windowsTitlebar ? (
+            <div className="ml-1 flex h-11 items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  void getCurrentWindow().minimize().catch(() => undefined);
+                }}
+                aria-label="Minimize window"
+                title="Minimize"
+                className="flex h-11 w-11 items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+              >
+                <Minus size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={toggleMaximize}
+                aria-label={maximized ? "Restore window" : "Maximize window"}
+                title={maximized ? "Restore" : "Maximize"}
+                className="flex h-11 w-11 items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+              >
+                {maximized ? <Copy size={13} /> : <Square size={13} />}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  void getCurrentWindow().close().catch(() => undefined);
+                }}
+                aria-label="Close window"
+                title="Close"
+                className="flex h-11 w-11 items-center justify-center text-[var(--text-muted)] hover:bg-[var(--danger)] hover:text-white"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ) : null}
         </div>
       </header>
 

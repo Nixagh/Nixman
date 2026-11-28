@@ -1,5 +1,6 @@
 import { create } from "zustand";
 
+import { commands } from "@/lib/ipc/bindings";
 import {
   activateEnvironment as activateEnvironmentApi,
   changeLibraryLocation,
@@ -15,6 +16,7 @@ import {
   saveSettings as saveSettingsApi,
 } from "@/lib/ipc/library";
 import type {
+  ApplicationDataMigration,
   AppSettings_Serialize,
   Collection_Serialize,
   Environment_Serialize,
@@ -29,6 +31,7 @@ type LibraryState = {
   loading: boolean;
   root: string;
   appDataDir: string;
+  changingApplicationData: boolean;
   collections: Collection_Serialize[];
   environments: Environment_Serialize[];
   globals: Variable_Serialize[];
@@ -59,6 +62,8 @@ type LibraryState = {
   saveGlobals: (values: Variable_Serialize[]) => Promise<boolean>;
   saveSettings: (settings: AppSettings_Serialize) => Promise<boolean>;
   changeLibraryLocation: (path: string) => Promise<boolean>;
+  changeApplicationDataLocation: (path: string) => Promise<ApplicationDataMigration | null>;
+  setChangingApplicationData: (changing: boolean) => void;
   applyScriptEnvironment: (
     id: string,
     values: ScriptScopeVariable[],
@@ -75,6 +80,29 @@ type LibraryState = {
 };
 
 let loadPromise: Promise<void> | null = null;
+let latestUiStateJson: string | null = null;
+let uiStateSaveQueue: Promise<void> = Promise.resolve();
+
+export function rememberUiState(stateJson: string): void {
+  latestUiStateJson = stateJson;
+}
+
+export function queueUiStateSave(stateJson: string): Promise<void> {
+  rememberUiState(stateJson);
+  const save = uiStateSaveQueue.then(async () => {
+    await commands.uiStateSave(stateJson);
+  });
+  uiStateSaveQueue = save.catch(() => undefined);
+  return save;
+}
+
+export async function flushUiStateSave(): Promise<void> {
+  await uiStateSaveQueue;
+  if (latestUiStateJson !== null) {
+    await queueUiStateSave(latestUiStateJson);
+    await uiStateSaveQueue;
+  }
+}
 
 function errorMessage(error: unknown): string {
   if (error && typeof error === "object" && "message" in error) {
@@ -121,6 +149,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   loading: false,
   root: "",
   appDataDir: "",
+  changingApplicationData: false,
   collections: [],
   environments: [],
   globals: [],
@@ -456,6 +485,23 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       return false;
     }
   },
+
+  changeApplicationDataLocation: async (path) => {
+    set({ changingApplicationData: true });
+    try {
+      await flushUiStateSave();
+      const result = await commands.applicationDataChangeLocation(path);
+      set({ error: null });
+      return result;
+    } catch (error) {
+      set({ changingApplicationData: false, error: errorMessage(error) });
+      useToastStore.getState().push(errorMessage(error), "error");
+      return null;
+    }
+  },
+
+  setChangingApplicationData: (changing) =>
+    set({ changingApplicationData: changing }),
 
   setExpandedIds: (ids) => set({ expandedIds: [...new Set(ids)] }),
 

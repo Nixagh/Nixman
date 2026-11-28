@@ -5,13 +5,11 @@ import {
   ChevronsUpDown,
   Download,
   FileUp,
-  Plus,
   Redo2,
   Save,
   Search,
   Send,
   Undo2,
-  X,
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -63,6 +61,7 @@ import { useToastStore } from "@/stores/toast";
 
 import { ResponsePane } from "../response/ResponsePane";
 import { ScriptPairEditor } from "../scripts/ScriptPairEditor";
+import { SelectMenu } from "../ui/SelectMenu";
 import { VariableDialog, type VariableScopeOption } from "../variables/VariableDialog";
 import { AuthEditor } from "./AuthEditor";
 import { BodyEntriesEditor } from "./BodyEntriesEditor";
@@ -70,6 +69,7 @@ import { RequestInspector } from "./RequestInspector";
 import { ResponseSplitter } from "./ResponseSplitter";
 import { KeyValueEditor } from "./KeyValueEditor";
 import { RequestSettingsEditor } from "./RequestSettingsEditor";
+import { RequestTabStrip } from "./RequestTabStrip";
 import { SaveRequestDialog } from "./SaveRequestDialog";
 import {
   TemplateEditor,
@@ -440,81 +440,32 @@ export function RequestWorkspace() {
           });
         }}
       >
-        <div className="flex min-w-0 flex-1 items-end gap-1 overflow-x-auto">
-          {tabs.map((value) => {
-            const active = value.id === activeTabId;
-            return (
-              <div
-                key={value.id}
-                data-request-tab-id={value.id}
-                className={`flex h-[30px] shrink-0 items-center gap-1.5 rounded-t-md border border-b-0 px-2.5 text-[11px] ${
-                  active
-                    ? "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
-                    : "border-transparent text-[var(--text-muted)] hover:bg-[var(--surface)]/60"
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => activateTab(value.id)}
-                  aria-current={active ? "page" : undefined}
-                  className="flex items-center gap-1.5"
-                >
-                  <span
-                    className="font-mono text-[9px] font-bold"
-                    style={{ color: methodColor(value.draft.method) }}
-                  >
-                    {value.draft.method}
-                  </span>
-                  <span className="max-w-[140px] truncate">{value.name}</span>
-                  {value.dirty ? (
-                    <span className="h-1 w-1 rounded-full bg-[var(--warning)]" />
-                  ) : null}
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void closeTabWithConfirm(value.id)
-                  }
-                  aria-label={`Close ${value.name}`}
-                  className="flex h-4 w-4 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-                >
-                  <X size={11} />
-                </button>
-              </div>
-            );
-          })}
-          <button
-            type="button"
-            onClick={newTab}
-            aria-label="New request"
-            title="New request (Ctrl+N)"
-            className="mb-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
-          >
-            <Plus size={14} />
-          </button>
-        </div>
+        <RequestTabStrip
+          tabs={tabs}
+          activeTabId={activeTabId}
+          onActivate={activateTab}
+          onNew={newTab}
+          onClose={(tabId) => void closeTabWithConfirm(tabId)}
+        />
       </div>
 
       <div className="flex min-h-[52px] shrink-0 items-start gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
-        <div className="relative">
-          <select
-            value={tab.draft.method}
-            onChange={(event) => setMethod(event.target.value)}
-            aria-label="HTTP method"
-            className="h-[32px] appearance-none rounded-md border border-[var(--border)] bg-[var(--surface-2)] pl-2 pr-6 font-mono text-[11px] font-bold outline-none hover:border-[var(--border-strong)]"
-            style={{ color: methodColor(tab.draft.method) }}
-          >
-            {HTTP_METHODS.map((method) => (
-              <option key={method} value={method} className="text-[var(--text)]">
-                {method}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            size={12}
-            className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-faint)]"
-          />
-        </div>
+        <SelectMenu
+          value={tab.draft.method}
+          onValueChange={setMethod}
+          options={[
+            {
+              options: HTTP_METHODS.map((method) => ({
+                value: method,
+                label: method,
+                color: methodColor(method),
+              })),
+            },
+          ]}
+          ariaLabel="HTTP method"
+          triggerClassName="h-[32px] w-[88px] pr-1 font-mono text-[11px] font-bold"
+          contentClassName="w-[120px]"
+        />
 
         <TemplateEditor
           value={tab.draft.url}
@@ -524,7 +475,7 @@ export function RequestWorkspace() {
           onPaste={importCurl}
           placeholder="https://api.example.com/users  —  or paste a cURL command"
           ariaLabel="Request URL"
-          className="no-scrollbar min-h-[32px] max-h-[96px] min-w-0 flex-1 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
+          className="no-scrollbar h-[32px] min-w-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
         />
 
         <button
@@ -965,20 +916,21 @@ function BodyEditor({
 
         {mode === "raw" ? (
           <>
-            <select
+            <SelectMenu
               value={language}
-              onChange={(event) =>
-                onLanguage(event.target.value as RawLanguage)
-              }
-              aria-label="Raw body language"
-              className="ml-1 h-[26px] rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-1.5 text-[10px] text-[var(--text-muted)] outline-none"
-            >
-              {RAW_LANGUAGES.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
+              onValueChange={(next) => onLanguage(next as RawLanguage)}
+              options={[
+                {
+                  options: RAW_LANGUAGES.map((item) => ({
+                    value: item.id,
+                    label: item.label,
+                  })),
+                },
+              ]}
+              ariaLabel="Raw body language"
+              triggerClassName="ml-1 h-[26px] rounded-md text-[10px] text-[var(--text-muted)]"
+              contentClassName="w-[140px]"
+            />
             {language === "json" ? (
               <button
                 type="button"

@@ -233,7 +233,7 @@ export function SearchPalette() {
             onKeyDown={onKeyDown}
             aria-label="Global search"
             placeholder="Search requests by name, URL or collection…"
-            className="h-7 min-w-0 flex-1 border-0 bg-transparent text-[12px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
+            className="search-palette-input h-7 min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1 text-[12px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)] focus:outline-none"
           />
           <kbd>Ctrl K</kbd>
         </div>

@@ -68,6 +68,8 @@ import { createRow, ensureTrailingRow, type KeyValueRow } from "@/lib/rows";
 import { buildUrlWithParams, normalizeUrl, parseQueryParams, stripQuery } from "@/lib/url";
 import { mergeVariables, toHeaderEntries } from "@/lib/variables";
 
+import { reorderTabs as reorderVisibleTabs } from "@/app/components/request/tabStripLayout";
+
 import { useLibraryStore } from "./library";
 import { useToastStore } from "./toast";
 
@@ -125,6 +127,12 @@ type RequestState = {
     name: string,
   ) => void;
   activateTab: (id: string) => void;
+  reorderTabs: (
+    draggedId: string,
+    targetId: string,
+    position: "before" | "after",
+    visibleIds: string[],
+  ) => void;
   setActiveEditorTab: (tab: RequestTab) => void;
   setMethod: (method: string) => void;
   applyCurlImport: (parsed: ParsedCurl) => void;
@@ -437,6 +445,18 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     })),
 
   activateTab: (id) => set({ activeTabId: id }),
+
+  reorderTabs: (draggedId, targetId, position, visibleIds) =>
+    set((state) => {
+      const tabs = reorderVisibleTabs({
+        tabs: state.tabs,
+        visibleIds,
+        draggedId,
+        targetId,
+        position,
+      });
+      return tabs === state.tabs ? {} : { tabs };
+    }),
 
   setActiveEditorTab: (editorTab) => {
     const state = get();

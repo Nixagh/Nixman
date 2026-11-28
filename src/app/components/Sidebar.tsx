@@ -12,13 +12,23 @@ import {
   FolderPlus,
   KeyRound,
   MoreHorizontal,
+  PanelLeft,
   Pencil,
   Plus,
   RefreshCw,
   Search,
   Trash2,
 } from "lucide-react";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 
 import {
   addItem,
@@ -28,9 +38,13 @@ import {
   duplicateItem,
   findItem,
   newFolderItem,
+  moveItem,
   newRequestItem,
   removeItem,
   renameItem,
+  treeItemDropPosition,
+  validateTreeItemMove,
+  type TreeItemDropTarget,
 } from "@/lib/collection";
 import type {
   Collection_Serialize as Collection,
@@ -49,7 +63,7 @@ import { useScopeVariablesStore } from "@/stores/scopeVariables";
 import { useScriptEditorStore } from "@/stores/scriptEditor";
 import { useToastStore } from "@/stores/toast";
 
-export function Sidebar() {
+export function Sidebar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
   const collections = useLibraryStore((state) => state.collections);
   const expandedIds = useLibraryStore((state) => state.expandedIds);
   const filter = useLibraryStore((state) => state.filter);
@@ -68,6 +82,403 @@ export function Sidebar() {
   const [historyError, setHistoryError] = useState<string | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
   const typeahead = useRef({ buffer: "", timer: 0 });
+  const [draggedItem, setDraggedItem] = useState<{
+    collectionId: string;
+    itemId: string;
+  } | null>(null);
+  const draggedItemRef = useRef<{
+    collectionId: string;
+    itemId: string;
+  } | null>(null);
+  const [dropTarget, setDropTarget] = useState<TreeDropTarget | null>(null);
+  const dropTargetRef = useRef<TreeDropTarget | null>(null);
+  const hoverTimer = useRef<number | null>(null);
+  const hoveredFolderId = useRef<string | null>(null);
+  const [pointerSession, setPointerSession] = useState<{
+    collectionId: string;
+    itemId: string;
+    startX: number;
+    startY: number;
+  } | null>(null);
+  const suppressTreeClickRef = useRef(false);
+
+  useEffect(
+    () => () => {
+      if (hoverTimer.current !== null) {
+        window.clearTimeout(hoverTimer.current);
+      }
+    },
+    [],
+  );
+
+  const clearDropTarget = useCallback(() => {
+    if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+    }
+    hoveredFolderId.current = null;
+    dropTargetRef.current = null;
+    setDropTarget(null);
+  }, []);
+
+  const handleDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+      clearDropTarget();
+    }
+  };
+
+  const startItemPointerDown = (
+    event: ReactPointerEvent<HTMLDivElement>,
+    collectionId: string,
+    itemId: string,
+  ) => {
+    if (
+      event.button !== 0 ||
+      (event.target instanceof Element &&
+        event.target.closest("button, input, [contenteditable='true']"))
+    ) {
+      return;
+    }
+    setPointerSession({
+      collectionId,
+      itemId,
+      startX: event.clientX,
+      startY: event.clientY,
+    });
+  };
+
+  const startItemDrag = (
+    event: DragEvent<HTMLDivElement>,
+    collectionId: string,
+    itemId: string,
+  ) => {
+    if (
+      event.target instanceof Element &&
+      event.target.closest("button, input, [contenteditable='true']")
+    ) {
+      event.preventDefault();
+      return;
+    }
+    event.dataTransfer.effectAllowed = "move";
+    event.dataTransfer.setData("application/x-nixman-tree-item", itemId);
+    draggedItemRef.current = { collectionId, itemId };
+    setDraggedItem({ collectionId, itemId });
+  };
+
+  const dragOverItem = (
+    event: DragEvent<HTMLDivElement>,
+    collectionId: string,
+    parentId: string | null,
+    itemId: string,
+    kind: "request" | "folder",
+  ) => {
+    if (!draggedItemRef.current) {
+      return;
+    }
+    const draggedItem = draggedItemRef.current;
+    if (draggedItem.collectionId !== collectionId) {
+      event.dataTransfer.dropEffect = "none";
+      dropTargetRef.current = null;
+      setDropTarget(null);
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    event.dataTransfer.dropEffect = "move";
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const offset = (event.clientY - bounds.top) / bounds.height;
+    const position =
+      kind === "folder" && offset >= 0.25 && offset <= 0.75
+        ? "inside"
+        : treeItemDropPosition(event.clientY, bounds.top, bounds.height);
+    const targetParentId =
+      position === "inside"
+        ? kind === "folder"
+          ? itemId
+          : null
+        : parentId;
+    const target: TreeDropTarget = {
+      collectionId,
+      itemId,
+      kind,
+      parentId: targetParentId,
+      beforeId: position === "inside" ? undefined : itemId,
+      position,
+    };
+    const collection = useLibraryStore
+      .getState()
+      .collections.find((value) => value.id === collectionId);
+    if (
+      !collection ||
+      validateTreeItemMove(collection, draggedItem.itemId, target)
+    ) {
+      event.dataTransfer.dropEffect = "none";
+      dropTargetRef.current = null;
+      setDropTarget(null);
+      return;
+    }
+    setDropTarget(target);
+    dropTargetRef.current = target;
+    if (
+      position === "inside" &&
+      kind === "folder" &&
+      itemId !== draggedItem.itemId
+    ) {
+      if (hoveredFolderId.current !== itemId) {
+        if (hoverTimer.current !== null) {
+          window.clearTimeout(hoverTimer.current);
+        }
+        hoveredFolderId.current = itemId;
+      }
+      if (hoverTimer.current === null) {
+        hoverTimer.current = window.setTimeout(() => {
+          const library = useLibraryStore.getState();
+          if (!library.expandedIds.includes(itemId)) {
+            library.setExpandedIds([...library.expandedIds, itemId]);
+          }
+          hoverTimer.current = null;
+          hoveredFolderId.current = null;
+        }, 550);
+      }
+    } else if (hoverTimer.current !== null) {
+      window.clearTimeout(hoverTimer.current);
+      hoverTimer.current = null;
+      hoveredFolderId.current = null;
+    }
+  };
+
+  const dragOverCollection = (
+    event: DragEvent<HTMLDivElement>,
+    collectionId: string,
+  ) => {
+    if (!draggedItemRef.current || draggedItemRef.current.collectionId !== collectionId) {
+      if (draggedItemRef.current) {
+        event.dataTransfer.dropEffect = "none";
+        dropTargetRef.current = null;
+        setDropTarget(null);
+      }
+      return;
+    }
+    const draggedItem = draggedItemRef.current;
+    event.preventDefault();
+    event.stopPropagation();
+    const target: TreeDropTarget = {
+      collectionId,
+      itemId: collectionId,
+      kind: "collection",
+      parentId: null,
+      position: "inside",
+    };
+    const collection = useLibraryStore
+      .getState()
+      .collections.find((value) => value.id === collectionId);
+    if (!collection || validateTreeItemMove(collection, draggedItem.itemId, target)) {
+      event.dataTransfer.dropEffect = "none";
+      dropTargetRef.current = null;
+      setDropTarget(null);
+      return;
+    }
+    event.dataTransfer.dropEffect = "move";
+    setDropTarget(target);
+    dropTargetRef.current = target;
+  };
+
+  const commitTreeDrop = useCallback(
+    async (
+      source: { collectionId: string; itemId: string },
+      target: TreeDropTarget,
+    ) => {
+      if (source.collectionId !== target.collectionId) {
+        return;
+      }
+      const state = useLibraryStore.getState();
+      const collection = state.collections.find(
+        (value) => value.id === target.collectionId,
+      );
+      if (!collection) {
+        return;
+      }
+      const moved = moveItem(collection, source.itemId, target);
+      if (!moved || moved === collection) {
+        return;
+      }
+      const saved = await state.saveCollection(moved);
+      if (!saved) {
+        return;
+      }
+      const expanded = useLibraryStore.getState().expandedIds;
+      const ids = [target.collectionId, target.parentId].filter(
+        (value): value is string => Boolean(value),
+      );
+      useLibraryStore
+        .getState()
+        .setExpandedIds([...new Set([...ids, ...expanded])]);
+      requestAnimationFrame(() => {
+        const escaped = CSS.escape(source.itemId);
+        document
+          .querySelector<HTMLElement>(
+            `[data-tree-row][data-collection-id="${CSS.escape(target.collectionId)}"][data-item-id="${escaped}"]`,
+          )
+          ?.focus();
+      });
+    },
+    [],
+  );
+
+  const dropItem = async (
+    event: DragEvent<HTMLDivElement>,
+    collectionId: string,
+  ) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const source = draggedItemRef.current;
+    const target =
+      dropTargetRef.current?.collectionId === collectionId
+        ? dropTargetRef.current
+        : null;
+    draggedItemRef.current = null;
+    setDraggedItem(null);
+    clearDropTarget();
+    if (!source || !target) {
+      return;
+    }
+    await commitTreeDrop(source, target);
+  };
+
+  useEffect(() => {
+    if (!pointerSession) {
+      return;
+    }
+    const previousUserSelect = document.body.style.userSelect;
+    let active = false;
+    const onMove = (event: PointerEvent) => {
+      if (
+        !active &&
+        Math.hypot(
+          event.clientX - pointerSession.startX,
+          event.clientY - pointerSession.startY,
+        ) < 6
+      ) {
+        return;
+      }
+      active = true;
+      document.body.style.userSelect = "none";
+      const source = {
+        collectionId: pointerSession.collectionId,
+        itemId: pointerSession.itemId,
+      };
+      draggedItemRef.current = source;
+      setDraggedItem(source);
+      const row = document
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLElement>("[data-tree-row]");
+      const targetCollectionId = row?.dataset.collectionId;
+      if (!row || !targetCollectionId || targetCollectionId !== source.collectionId) {
+        clearDropTarget();
+        return;
+      }
+      let target: TreeDropTarget;
+      if (row.dataset.treeDepth === "0") {
+        target = {
+          collectionId: targetCollectionId,
+          itemId: targetCollectionId,
+          kind: "collection",
+          parentId: null,
+          position: "inside",
+        };
+      } else {
+        const itemId = row.dataset.itemId;
+        const kind = row.dataset.treeKind;
+        if (!itemId || (kind !== "folder" && kind !== "request")) {
+          clearDropTarget();
+          return;
+        }
+        const bounds = row.getBoundingClientRect();
+        const offset = (event.clientY - bounds.top) / bounds.height;
+        const position =
+          kind === "folder" && offset >= 0.25 && offset <= 0.75
+            ? "inside"
+            : treeItemDropPosition(event.clientY, bounds.top, bounds.height);
+        target = {
+          collectionId: targetCollectionId,
+          itemId,
+          kind,
+          parentId:
+            position === "inside"
+              ? kind === "folder"
+                ? itemId
+                : null
+              : row.dataset.treeParentId || null,
+          beforeId: position === "inside" ? undefined : itemId,
+          position,
+        };
+      }
+      const collection = useLibraryStore
+        .getState()
+        .collections.find((value) => value.id === targetCollectionId);
+      if (!collection || validateTreeItemMove(collection, source.itemId, target)) {
+        clearDropTarget();
+        return;
+      }
+      dropTargetRef.current = target;
+      setDropTarget(target);
+      if (
+        target.position === "inside" &&
+        target.kind === "folder" &&
+        target.parentId &&
+        target.parentId !== source.itemId
+      ) {
+        const folderId = target.parentId;
+        if (hoveredFolderId.current !== folderId) {
+          if (hoverTimer.current !== null) {
+            window.clearTimeout(hoverTimer.current);
+          }
+          hoveredFolderId.current = folderId;
+        }
+        if (hoverTimer.current === null) {
+          hoverTimer.current = window.setTimeout(() => {
+            const library = useLibraryStore.getState();
+            if (!library.expandedIds.includes(folderId)) {
+              library.setExpandedIds([...library.expandedIds, folderId]);
+            }
+            hoverTimer.current = null;
+            hoveredFolderId.current = null;
+          }, 550);
+        }
+      } else if (hoverTimer.current !== null) {
+        window.clearTimeout(hoverTimer.current);
+        hoverTimer.current = null;
+        hoveredFolderId.current = null;
+      }
+    };
+    const finish = () => {
+      if (active) {
+        suppressTreeClickRef.current = true;
+        window.setTimeout(() => {
+          suppressTreeClickRef.current = false;
+        }, 0);
+        const source = draggedItemRef.current;
+        const target = dropTargetRef.current;
+        if (source && target) {
+          void commitTreeDrop(source, target);
+        }
+      }
+      document.body.style.userSelect = previousUserSelect;
+      draggedItemRef.current = null;
+      setDraggedItem(null);
+      clearDropTarget();
+      setPointerSession(null);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    return () => {
+      document.body.style.userSelect = previousUserSelect;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+    };
+  }, [pointerSession, clearDropTarget, commitTreeDrop]);
 
   useEffect(() => {
     if (section !== "history") {
@@ -282,9 +693,27 @@ export function Sidebar() {
   };
 
   return (
-    <aside className="flex w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] transition-colors duration-200 xl:w-[280px]">
-      <div className="flex h-[38px] items-center border-b border-[var(--border)] px-2">
-        <div className="flex flex-1 rounded-md bg-[var(--surface-2)] p-0.5 text-[11px]">
+    <aside
+      onClickCapture={(event) => {
+        if (suppressTreeClickRef.current) {
+          event.preventDefault();
+          event.stopPropagation();
+          suppressTreeClickRef.current = false;
+        }
+      }}
+      className="flex w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] transition-colors duration-200 xl:w-[280px]"
+    >
+      <div className="flex h-[38px] items-center gap-1 border-b border-[var(--border)] px-2">
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          aria-label="Hide sidebar"
+          title="Hide sidebar (Ctrl+B)"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+        >
+          <PanelLeft size={15} />
+        </button>
+        <div className="flex min-w-0 flex-1 rounded-md bg-[var(--surface-2)] p-0.5 text-[11px]">
           <button
             type="button"
             onClick={() => setSection("collections")}
@@ -487,6 +916,19 @@ export function Sidebar() {
               query={query}
               dirty={dirtyCollectionIds.includes(collection.id)}
               onToggle={() => toggleExpanded(collection.id)}
+              draggedItem={draggedItem}
+              dropTarget={dropTarget}
+              onItemDragStart={startItemDrag}
+              onItemPointerDown={startItemPointerDown}
+              onItemDragEnd={() => {
+                draggedItemRef.current = null;
+                setDraggedItem(null);
+                clearDropTarget();
+              }}
+              onItemDragOver={dragOverItem}
+              onCollectionDragOver={dragOverCollection}
+              onDrop={(event) => void dropItem(event, collection.id)}
+              onDragLeave={handleDragLeave}
             />
           ))
         )}
@@ -539,8 +981,43 @@ function historyDayLabel(ts: string): string {
   });
 }
 
-type CollectionNodeProps = {
+type TreeDropTarget = TreeItemDropTarget & {
+  collectionId: string;
+  itemId: string;
+  kind: "collection" | "folder" | "request";
+};
+
+type TreeDndProps = {
+  draggedItem: { collectionId: string; itemId: string } | null;
+  dropTarget: TreeDropTarget | null;
+  onItemDragStart: (
+    event: DragEvent<HTMLDivElement>,
+    collectionId: string,
+    itemId: string,
+  ) => void;
+  onItemPointerDown: (
+    event: ReactPointerEvent<HTMLDivElement>,
+    collectionId: string,
+    itemId: string,
+  ) => void;
+  onItemDragEnd: () => void;
+  onItemDragOver: (
+    event: DragEvent<HTMLDivElement>,
+    collectionId: string,
+    parentId: string | null,
+    itemId: string,
+    kind: "request" | "folder",
+  ) => void;
+  onDrop: (event: DragEvent<HTMLDivElement>) => void;
+  onDragLeave: (event: DragEvent<HTMLDivElement>) => void;
+};
+
+type CollectionNodeProps = TreeDndProps & {
   collection: Collection;
+  onCollectionDragOver: (
+    event: DragEvent<HTMLDivElement>,
+    collectionId: string,
+  ) => void;
   expanded: boolean;
   forceExpanded: boolean;
   expandedIds: string[];
@@ -557,6 +1034,15 @@ function CollectionNode({
   query,
   dirty,
   onToggle,
+  draggedItem,
+  dropTarget,
+  onItemDragStart,
+  onItemPointerDown,
+  onItemDragEnd,
+  onItemDragOver,
+  onCollectionDragOver,
+  onDrop,
+  onDragLeave,
 }: CollectionNodeProps) {
   const items = filterItems(collection.items, query);
   const nameMatches = matchesText(collection.name, query);
@@ -582,8 +1068,17 @@ function CollectionNode({
         data-tree-depth={0}
         data-tree-expandable="true"
         data-tree-expanded={String(expanded)}
-        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] text-[var(--text)] outline-none hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+        className={`group relative flex h-[28px] items-center gap-1 rounded px-1 text-[12px] outline-none hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
+          dropTarget?.collectionId === collection.id &&
+          dropTarget.itemId === collection.id
+            ? "bg-[var(--accent)]/10 ring-1 ring-inset ring-[var(--accent)]"
+            : ""
+        }`}
         onClick={onToggle}
+        onDragOver={(event) => onCollectionDragOver(event, collection.id)}
+        onDragEnter={(event) => onCollectionDragOver(event, collection.id)}
+        onDrop={onDrop}
+        onDragLeave={onDragLeave}
       >
         <button
           type="button"
@@ -628,10 +1123,19 @@ function CollectionNode({
               collectionId={collection.id}
               collection={collection}
               item={item}
+              parentId={null}
               depth={1}
               expandedIds={expandedIds}
               forceExpanded={forceExpanded}
               query={query}
+              draggedItem={draggedItem}
+              dropTarget={dropTarget}
+              onItemDragStart={onItemDragStart}
+              onItemPointerDown={onItemPointerDown}
+              onItemDragEnd={onItemDragEnd}
+              onItemDragOver={onItemDragOver}
+              onDrop={onDrop}
+              onDragLeave={onDragLeave}
             />
           ))}
           {visibleItems.length === 0 ? (
@@ -645,10 +1149,11 @@ function CollectionNode({
   );
 }
 
-type TreeItemProps = {
+type TreeItemProps = TreeDndProps & {
   collectionId: string;
   collection: Collection;
   item: Item;
+  parentId: string | null;
   depth: number;
   expandedIds: string[];
   forceExpanded: boolean;
@@ -659,11 +1164,39 @@ function TreeItem({
   collectionId,
   collection,
   item,
+  parentId,
   depth,
   expandedIds,
   forceExpanded,
   query,
+  draggedItem,
+  dropTarget,
+  onItemDragStart,
+  onItemPointerDown,
+  onItemDragEnd,
+  onItemDragOver,
+  onDrop,
+  onDragLeave,
 }: TreeItemProps) {
+  const isDragging =
+    draggedItem?.collectionId === collectionId && draggedItem.itemId === item.id;
+  const isTarget =
+    dropTarget?.collectionId === collectionId && dropTarget.itemId === item.id;
+  const dropProps = {
+    draggable: false,
+    onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) =>
+      onItemPointerDown(event, collectionId, item.id),
+    onDragStart: (event: DragEvent<HTMLDivElement>) =>
+      onItemDragStart(event, collectionId, item.id),
+    onDragEnd: onItemDragEnd,
+    onDragOver: (event: DragEvent<HTMLDivElement>) =>
+      onItemDragOver(event, collectionId, parentId, item.id, item.type),
+    onDragEnter: (event: DragEvent<HTMLDivElement>) =>
+      onItemDragOver(event, collectionId, parentId, item.id, item.type),
+    onDrop,
+    onDragLeave: onDragLeave,
+  };
+
   if (item.type === "request") {
     return (
       <div
@@ -675,13 +1208,15 @@ function TreeItem({
         data-tree-kind="request"
         data-collection-id={collectionId}
         data-item-id={item.id}
+        data-tree-parent-id={parentId ?? ""}
         data-tree-depth={depth}
         data-tree-expandable="false"
-        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] outline-none hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+        className={`group relative flex h-[28px] items-center gap-1 rounded px-1 text-[12px] outline-none hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${isDragging ? "opacity-40" : ""}`}
         style={{ paddingLeft: depth * 10 }}
         onClick={() =>
           useRequestStore.getState().openRequest(collectionId, item.id)
         }
+        {...dropProps}
       >
         <span
           className="w-[30px] shrink-0 font-mono text-[9px] font-bold"
@@ -691,6 +1226,7 @@ function TreeItem({
         </span>
         <span className="min-w-0 flex-1 truncate text-[var(--text)]">{item.name}</span>
         <RequestMenu collection={collection} requestId={item.id} name={item.name} />
+        <DropIndicator target={dropTarget} collectionId={collectionId} itemId={item.id} />
       </div>
     );
   }
@@ -712,12 +1248,18 @@ function TreeItem({
         data-tree-kind="folder"
         data-collection-id={collectionId}
         data-item-id={item.id}
+        data-tree-parent-id={parentId ?? ""}
         data-tree-depth={depth}
         data-tree-expandable="true"
         data-tree-expanded={String(expanded)}
-        className="group flex h-[28px] items-center gap-1 rounded px-1 text-[12px] text-[var(--text)] outline-none hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+        className={`group relative flex h-[28px] items-center gap-1 rounded px-1 text-[12px] outline-none hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${isDragging ? "opacity-40" : ""} ${
+          isTarget && dropTarget?.position === "inside"
+            ? "bg-[var(--accent)]/10 ring-1 ring-inset ring-[var(--accent)]"
+            : ""
+        }`}
         style={{ paddingLeft: depth * 10 }}
         onClick={() => useLibraryStore.getState().toggleExpanded(item.id)}
+        {...dropProps}
       >
         <span className="flex h-5 w-5 items-center justify-center text-[var(--text-faint)]">
           {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -737,6 +1279,7 @@ function TreeItem({
           </span>
         ) : null}
         <FolderMenu collection={collection} folderId={item.id} name={item.name} />
+        <DropIndicator target={dropTarget} collectionId={collectionId} itemId={item.id} />
       </div>
 
       {expanded ? (
@@ -750,15 +1293,51 @@ function TreeItem({
               collectionId={collectionId}
               collection={collection}
               item={child}
+              parentId={item.id}
               depth={depth + 1}
               expandedIds={expandedIds}
               forceExpanded={forceExpanded}
               query={query}
+              draggedItem={draggedItem}
+              dropTarget={dropTarget}
+              onItemDragStart={onItemDragStart}
+              onItemPointerDown={onItemPointerDown}
+              onItemDragEnd={onItemDragEnd}
+              onItemDragOver={onItemDragOver}
+              onDrop={onDrop}
+              onDragLeave={onDragLeave}
             />
           ))}
         </div>
       ) : null}
     </div>
+  );
+}
+
+function DropIndicator({
+  target,
+  collectionId,
+  itemId,
+}: {
+  target: TreeDropTarget | null;
+  collectionId: string;
+  itemId: string;
+}) {
+  if (
+    !target ||
+    target.collectionId !== collectionId ||
+    target.itemId !== itemId ||
+    target.position === "inside"
+  ) {
+    return null;
+  }
+  return (
+    <span
+      aria-hidden="true"
+      className={`pointer-events-none absolute left-1 right-1 h-0.5 rounded bg-[var(--accent)] ${
+        target.position === "before" ? "-top-px" : "-bottom-px"
+      }`}
+    />
   );
 }
 

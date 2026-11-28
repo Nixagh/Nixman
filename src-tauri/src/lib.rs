@@ -9,6 +9,10 @@ use tauri_specta::Builder;
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new().commands(tauri_specta::collect_commands![
         commands::app::app_info,
+        commands::app::application_data_folder,
+        commands::app::application_data_change_location,
+        commands::app::open_app_folder,
+        commands::app::application_restart,
         commands::http::send_request,
         commands::http::cancel_request,
         commands::http::response_body_text,
@@ -57,6 +61,16 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(builder.invoke_handler())
         .setup(|app| {
+            let window = app
+                .get_webview_window("main")
+                .ok_or("main window was not created")?;
+
+            // Configure decorations while the window is still hidden so Windows
+            // never flashes the native titlebar before the custom titlebar renders.
+            #[cfg(target_os = "windows")]
+            window.set_decorations(false)?;
+            window.show()?;
+
             logging::init(app.handle());
             app.manage(state::AppState::new(app.handle())?);
             tracing::info!(

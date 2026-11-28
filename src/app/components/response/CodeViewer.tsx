@@ -1,7 +1,7 @@
 import { foldAll, unfoldAll } from "@codemirror/language";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorState } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, drawSelection } from "@codemirror/view";
 import { forwardRef, useEffect, useImperativeHandle, useRef } from "react";
 
 import {
@@ -66,10 +66,12 @@ export const CodeViewer = forwardRef<CodeViewerHandle, CodeViewerProps>(
             readOnly: true,
             wrap: true,
           }),
+          drawSelection(),
           codeEditorTheme("viewer"),
           EditorView.contentAttributes.of({
             "aria-label": ariaLabel,
             spellcheck: "false",
+            tabindex: "0",
           }),
         ],
       });

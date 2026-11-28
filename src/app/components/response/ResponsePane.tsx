@@ -524,7 +524,7 @@ export function ResponsePane() {
                         className="grid grid-cols-[minmax(110px,0.8fr)_minmax(0,1.4fr)] gap-3 border-b border-[var(--border)] px-3 py-1.5 last:border-b-0"
                       >
                         <div className="min-w-0">
-                          <div className="truncate font-mono text-[10px] text-[var(--text)]">
+                          <div className="selectable truncate font-mono text-[10px] text-[var(--text)]">
                             {cookie.name || "(invalid)"}
                           </div>
                           <div className="truncate text-[9px] text-[var(--text-faint)]">
@@ -534,7 +534,7 @@ export function ResponsePane() {
                           </div>
                         </div>
                         <div className="min-w-0">
-                          <div className="break-all font-mono text-[10px] text-[var(--text-muted)]">
+                          <div className="selectable break-all font-mono text-[10px] text-[var(--text-muted)]">
                             {cookie.value}
                           </div>
                           <div className="mt-0.5 flex flex-wrap gap-1.5 text-[9px] text-[var(--text-faint)]">
@@ -655,7 +655,7 @@ export function ResponsePane() {
                       <span className="truncate font-mono text-[9px] text-[var(--text-faint)]">
                         {entry.source}
                       </span>
-                      <span className="whitespace-pre-wrap break-words font-mono text-[10px] text-[var(--text-muted)]">
+                      <span className="selectable whitespace-pre-wrap break-words font-mono text-[10px] text-[var(--text-muted)]">
                         {entry.message}
                       </span>
                     </div>
@@ -668,10 +668,10 @@ export function ResponsePane() {
                       key={`${header.key}-${index}`}
                       className="grid grid-cols-[minmax(120px,0.8fr)_minmax(0,1.4fr)] gap-3 border-b border-[var(--border)] px-3 py-1.5 last:border-b-0"
                     >
-                      <span className="truncate font-mono text-[10px] text-[var(--text-muted)]">
+                      <span className="selectable truncate font-mono text-[10px] text-[var(--text-muted)]">
                         {header.key}
                       </span>
-                      <span className="break-all font-mono text-[10px] text-[var(--text)]">
+                      <span className="selectable break-all font-mono text-[10px] text-[var(--text)]">
                         {header.value}
                       </span>
                     </div>

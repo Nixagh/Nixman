@@ -185,6 +185,153 @@ function removeFromItems(items: Item[], itemId: string): boolean {
   return false;
 }
 
+export type TreeItemPosition = "before" | "after" | "inside";
+
+export type TreeItemDropTarget = {
+  parentId: string | null;
+  beforeId?: string;
+  position: TreeItemPosition;
+};
+
+export function treeItemDropPosition(
+  clientY: number,
+  rowTop: number,
+  rowHeight: number,
+): "before" | "after" {
+  return clientY < rowTop + rowHeight / 2 ? "before" : "after";
+}
+
+export function itemContainsId(item: Item, itemId: string): boolean {
+  return (
+    item.id === itemId ||
+    (item.type === "folder" && item.items.some((child) => itemContainsId(child, itemId)))
+  );
+}
+
+export function findItemParentId(
+  collection: Collection,
+  itemId: string,
+): string | null | undefined {
+  const find = (items: Item[], parentId: string | null): string | null | undefined => {
+    for (const item of items) {
+      if (item.id === itemId) {
+        return parentId;
+      }
+      if (item.type === "folder") {
+        const found = find(item.items, item.id);
+        if (found !== undefined) {
+          return found;
+        }
+      }
+    }
+    return undefined;
+  };
+  return find(collection.items, null);
+}
+
+export function validateTreeItemMove(
+  collection: Collection,
+  itemId: string,
+  target: TreeItemDropTarget,
+): string | null {
+  const source = findItem(collection, itemId);
+  if (!source) {
+    return "The dragged item no longer exists.";
+  }
+  if (target.position === "inside") {
+    if (!target.parentId) {
+      return null;
+    }
+    const parent = findItem(collection, target.parentId);
+    if (!parent || parent.type !== "folder") {
+      return "The destination folder no longer exists.";
+    }
+    if (source.type === "folder" && itemContainsId(source, target.parentId)) {
+      return "A folder cannot be moved into itself or one of its descendants.";
+    }
+    return null;
+  }
+
+  if (!target.beforeId) {
+    return "The drop position is no longer available.";
+  }
+  const items = target.parentId
+    ? findItem(collection, target.parentId)
+    : null;
+  const siblings = target.parentId
+    ? items?.type === "folder"
+      ? items.items
+      : []
+    : collection.items;
+  if (!siblings.some((item) => item.id === target.beforeId)) {
+    return "The drop position is no longer available.";
+  }
+  if (source.type === "folder" && itemContainsId(source, target.beforeId)) {
+    return "A folder cannot be moved into itself or one of its descendants.";
+  }
+  return null;
+}
+
+export function moveItem(
+  collection: Collection,
+  itemId: string,
+  target: TreeItemDropTarget,
+): Collection | null {
+  if (validateTreeItemMove(collection, itemId, target)) {
+    return null;
+  }
+  if (target.beforeId === itemId) {
+    return collection;
+  }
+
+  const next = structuredClone(collection) as Collection;
+  const sourceParentId = findItemParentId(next, itemId);
+  const sourceSiblings = sourceParentId
+    ? findFolderIn(next.items, sourceParentId)?.items
+    : next.items;
+  const sourceIndex = sourceSiblings?.findIndex((item) => item.id === itemId) ?? -1;
+  if (!sourceSiblings || sourceIndex === -1) {
+    return null;
+  }
+  const [source] = sourceSiblings.splice(sourceIndex, 1);
+  if (!source) {
+    return null;
+  }
+
+  if (target.position === "inside") {
+    if (!target.parentId) {
+      next.items.push(source);
+      return next;
+    }
+    const parent = findFolderIn(next.items, target.parentId);
+    if (!parent) {
+      return null;
+    }
+    parent.items.push(source);
+    return next;
+  }
+
+  const targetParentId = target.parentId;
+  const destinationSiblings = targetParentId
+    ? findFolderIn(next.items, targetParentId)?.items
+    : next.items;
+  if (!destinationSiblings) {
+    return null;
+  }
+  const targetIndex = destinationSiblings.findIndex(
+    (item) => item.id === target.beforeId,
+  );
+  if (targetIndex === -1) {
+    return null;
+  }
+  destinationSiblings.splice(
+    targetIndex + (target.position === "after" ? 1 : 0),
+    0,
+    source,
+  );
+  return next;
+}
+
 export function updateRequestItem(
   collection: Collection,
   requestId: string,
@@ -279,7 +426,7 @@ export function newRequestItem(
   method: string,
   rawUrl: string,
   settings: RequestSettings_Serialize = DEFAULT_SETTINGS,
-): Item {
+): Extract<Item, { type: "request" }> {
   return {
     type: "request",
     id: newId(),
@@ -295,7 +442,7 @@ export function newRequestItem(
   };
 }
 
-export function newFolderItem(name: string): Item {
+export function newFolderItem(name: string): Extract<Item, { type: "folder" }> {
   return {
     type: "folder",
     id: newId(),

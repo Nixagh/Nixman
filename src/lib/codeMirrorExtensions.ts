@@ -93,6 +93,7 @@ export function codeEditorTheme(variant: "editor" | "viewer"): Extension {
       padding: variant === "viewer" ? "6px 0" : "10px 0",
       caretColor: "var(--text)",
       minHeight: "100%",
+      userSelect: "text",
     },
     "&.cm-focused": {
       outline: "none",
@@ -117,8 +118,12 @@ export function codeEditorTheme(variant: "editor" | "viewer"): Extension {
     ".cm-activeLine": {
       backgroundColor: "color-mix(in srgb, var(--accent) 5%, transparent)",
     },
-    ".cm-selectionBackground, ::selection": {
-      backgroundColor: "color-mix(in srgb, var(--accent) 30%, transparent)",
+    ".cm-cursor": {
+      borderLeftWidth: "1px",
+      borderLeftColor: "var(--text)",
+    },
+    ".cm-selectionLayer .cm-selectionBackground": {
+      backgroundColor: "color-mix(in srgb, var(--accent) 18%, transparent)",
     },
     ".cm-panels": {
       backgroundColor: "var(--surface-2)",

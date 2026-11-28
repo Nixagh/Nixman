@@ -23,7 +23,8 @@
     "tauri": "tauri",
     "icon": "tauri icon assets/app-icon.png",
     "gen:bindings": "cargo run --manifest-path src-tauri/Cargo.toml --bin export_bindings",
-    "checksums": "node scripts/release-checksums.mjs"
+    "checksums": "node scripts/release-checksums.mjs",
+    "clean": "cargo clean"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

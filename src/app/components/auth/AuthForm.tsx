@@ -1,5 +1,7 @@
 import { AUTH_KINDS, type AuthDraft } from "@/lib/auth";
 
+import { SelectMenu } from "../ui/SelectMenu";
+
 export function AuthForm({
   value,
   onChange,
@@ -16,20 +18,20 @@ export function AuthForm({
         <span className="text-[10px] uppercase tracking-[0.06em] text-[var(--text-faint)]">
           Auth type
         </span>
-        <select
+        <SelectMenu
           value={value.type}
-          onChange={(event) =>
-            update({ type: event.target.value as AuthDraft["type"] })
-          }
-          aria-label="Auth type"
-          className="h-[30px] rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[12px] outline-none focus:border-[var(--accent)]"
-        >
-          {AUTH_KINDS.map((kind) => (
-            <option key={kind.id} value={kind.id}>
-              {kind.label}
-            </option>
-          ))}
-        </select>
+          onValueChange={(type) => update({ type })}
+          options={[
+            {
+              options: AUTH_KINDS.map((kind) => ({
+                value: kind.id,
+                label: kind.label,
+              })),
+            },
+          ]}
+          ariaLabel="Auth type"
+          triggerClassName="h-[30px] w-full rounded-md text-[12px]"
+        />
       </label>
 
       {value.type === "inherit" ? (
@@ -92,17 +94,20 @@ export function AuthForm({
             <span className="text-[10px] uppercase tracking-[0.06em] text-[var(--text-faint)]">
               Add to
             </span>
-            <select
+            <SelectMenu
               value={value.in}
-              onChange={(event) =>
-                update({ in: event.target.value as AuthDraft["in"] })
-              }
-              aria-label="API key location"
-              className="h-[30px] rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[12px] outline-none focus:border-[var(--accent)]"
-            >
-              <option value="header">Header</option>
-              <option value="query">Query parameter</option>
-            </select>
+              onValueChange={(location) => update({ in: location })}
+              options={[
+                {
+                  options: [
+                    { value: "header", label: "Header" },
+                    { value: "query", label: "Query parameter" },
+                  ],
+                },
+              ]}
+              ariaLabel="API key location"
+              triggerClassName="h-[30px] w-full rounded-md text-[12px]"
+            />
           </label>
         </>
       ) : null}
