@@ -5,11 +5,13 @@ import {
   ChevronsUpDown,
   Download,
   FileUp,
+  Plug,
   Redo2,
   Save,
   Search,
   Send,
   Undo2,
+  Unplug,
 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -47,6 +49,7 @@ import { collectUsedVariableKeys } from "@/lib/requestVariables";
 import {
   isDynamicVariable,
   mergeVariables,
+  toHeaderEntries,
   type ScopeVariable,
 } from "@/lib/variables";
 import { useAuthEditorStore } from "@/stores/authEditor";
@@ -58,6 +61,9 @@ import {
   type RequestTab,
 } from "@/stores/request";
 import { useToastStore } from "@/stores/toast";
+import { useWebSocketStore } from "@/stores/websocket";
+import { buildWsConnectSpec } from "@/lib/websocket";
+import type { Item_Serialize } from "@/lib/ipc/bindings";
 
 import { ResponsePane } from "../response/ResponsePane";
 import { ScriptPairEditor } from "../scripts/ScriptPairEditor";
@@ -71,6 +77,7 @@ import { KeyValueEditor } from "./KeyValueEditor";
 import { RequestSettingsEditor } from "./RequestSettingsEditor";
 import { RequestTabStrip } from "./RequestTabStrip";
 import { SaveRequestDialog } from "./SaveRequestDialog";
+import { WebSocketPane } from "./WebSocketPane";
 import {
   TemplateEditor,
   type TemplateEditorHandle,
@@ -122,6 +129,12 @@ export function RequestWorkspace() {
   const saveActive = useRequestStore((state) => state.saveActive);
   const undo = useRequestStore((state) => state.undo);
   const redo = useRequestStore((state) => state.redo);
+  const wsSession = useWebSocketStore((state) =>
+    tab ? state.sessions[tab.id] : undefined,
+  );
+  const wsConnect = useWebSocketStore((state) => state.connect);
+  const wsReconnect = useWebSocketStore((state) => state.reconnect);
+  const wsDisconnect = useWebSocketStore((state) => state.disconnect);
 
   const collections = useLibraryStore((state) => state.collections);
   const environments = useLibraryStore((state) => state.environments);
@@ -219,6 +232,13 @@ export function RequestWorkspace() {
     return null;
   }
 
+  const isWebSocket = tab.draft.protocol === "websocket";
+  const editorTabs = isWebSocket
+    ? TABS.filter((editorTab) => !["body", "scripts"].includes(editorTab.id))
+    : TABS;
+  const currentEditorTab = editorTabs.some((editorTab) => editorTab.id === tab.activeEditorTab)
+    ? tab.activeEditorTab
+    : "headers";
   const collection = findCollection(collections, tab.collectionId);
   const environment =
     environments.find((value) => value.id === activeEnvironmentId) ?? null;
@@ -237,6 +257,31 @@ export function RequestWorkspace() {
     environmentColor: environment?.color ?? null,
   });
 
+  const folderScopeOptions: VariableScopeOption[] = [];
+  const collectFolderScopes = (
+    items: Item_Serialize[],
+    parentFolderId?: string,
+  ) => {
+    for (const item of items) {
+      if (item.type !== "folder") {
+        continue;
+      }
+      folderScopeOptions.push({
+        id: `folder:${item.id}`,
+        kind: "folder",
+        label: `Folder · ${item.name}`,
+        collectionId: collection?.id,
+        folderId: item.id,
+        parentFolderId,
+        variables: item.variables,
+      });
+      collectFolderScopes(item.items, item.id);
+    }
+  };
+  if (collection) {
+    collectFolderScopes(collection.items);
+  }
+
   const scopeOptions: VariableScopeOption[] = [
     { id: "globals", kind: "globals", label: "Globals", variables: globals },
     ...(collection
@@ -250,14 +295,7 @@ export function RequestWorkspace() {
           },
         ]
       : []),
-    ...folderChain.map((folder) => ({
-      id: `folder:${folder.id}`,
-      kind: "folder" as const,
-      label: `Folder · ${folder.name}`,
-      collectionId: collection?.id,
-      folderId: folder.id,
-      variables: folder.variables,
-    })),
+    ...folderScopeOptions,
     ...(environment
       ? [
           {
@@ -277,11 +315,17 @@ export function RequestWorkspace() {
     folders: folderChain,
     collection,
   }).auth;
-  const curlPreview = generateCurl({
-    ...tab.draft,
-    auth: effectiveAuth,
-    variables,
-  });
+  const curlPreview = isWebSocket
+    ? ""
+    : generateCurl({
+        ...tab.draft,
+        auth: effectiveAuth,
+        variables,
+      });
+  const wsSpec = isWebSocket
+    ? buildWsConnectSpec(tab.draft, effectiveAuth)
+    : null;
+  const wsVariables = toHeaderEntries(variables);
   const usedVariableKeys = new Set(
     collectUsedVariableKeys(tab.draft, [
       collection?.scripts.preRequest ?? "",
@@ -370,7 +414,7 @@ export function RequestWorkspace() {
   };
 
   const importCurl = (text: string): boolean => {
-    if (!looksLikeCurl(text)) {
+    if (isWebSocket || !looksLikeCurl(text)) {
       return false;
     }
     const result = parseCurl(text);
@@ -450,30 +494,36 @@ export function RequestWorkspace() {
       </div>
 
       <div className="flex min-h-[52px] shrink-0 items-start gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
-        <SelectMenu
-          value={tab.draft.method}
-          onValueChange={setMethod}
-          options={[
-            {
-              options: HTTP_METHODS.map((method) => ({
-                value: method,
-                label: method,
-                color: methodColor(method),
-              })),
-            },
-          ]}
-          ariaLabel="HTTP method"
-          triggerClassName="h-[32px] w-[88px] pr-1 font-mono text-[11px] font-bold"
-          contentClassName="w-[120px]"
-        />
+        {isWebSocket ? (
+          <span className="flex h-[32px] w-[88px] items-center justify-center rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 font-mono text-[11px] font-bold text-[var(--accent)]">
+            WS
+          </span>
+        ) : (
+          <SelectMenu
+            value={tab.draft.method}
+            onValueChange={setMethod}
+            options={[
+              {
+                options: HTTP_METHODS.map((method) => ({
+                  value: method,
+                  label: method,
+                  color: methodColor(method),
+                })),
+              },
+            ]}
+            ariaLabel="HTTP method"
+            triggerClassName="h-[32px] w-[88px] pr-1 font-mono text-[11px] font-bold"
+            contentClassName="w-[120px]"
+          />
+        )}
 
         <TemplateEditor
           value={tab.draft.url}
           onChange={setUrl}
           variables={variables}
           onVariableClick={openVariable}
-          onPaste={importCurl}
-          placeholder="https://api.example.com/users  —  or paste a cURL command"
+          onPaste={isWebSocket ? undefined : importCurl}
+          placeholder={isWebSocket ? "wss://api.example.com/ws" : "https://api.example.com/users  —  or paste a cURL command"}
           ariaLabel="Request URL"
           className="no-scrollbar h-[32px] min-w-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
         />
@@ -513,7 +563,31 @@ export function RequestWorkspace() {
           <Save size={13} />
         </button>
 
-        {tab.response.phase === "loading" ? (
+        {isWebSocket && wsSpec ? (
+          wsSession && ["connecting", "open", "closing"].includes(wsSession.phase) ? (
+            <button
+              type="button"
+              onClick={() => void wsDisconnect(tab.id, 1000, "")}
+              disabled={wsSession.phase === "connecting" || wsSession.phase === "closing"}
+              className="h-[32px] min-w-[104px] rounded-md border border-[var(--danger)]/50 px-3 text-[11px] font-medium text-[var(--danger)] hover:bg-[var(--danger)]/10 disabled:opacity-60"
+            >
+              {wsSession.phase === "open" ? "Disconnect" : wsSession.phase === "closing" ? "Closing…" : "Connecting…"}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() =>
+                void (wsSession?.phase === "closed" || wsSession?.phase === "error"
+                  ? wsReconnect(tab.id, wsSpec, wsVariables)
+                  : wsConnect(tab.id, wsSpec, wsVariables))
+              }
+              className="flex h-[32px] min-w-[104px] items-center justify-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--accent-hover)]"
+            >
+              {wsSession?.phase === "closed" || wsSession?.phase === "error" ? <Unplug size={12} /> : <Plug size={12} />}
+              {wsSession?.phase === "closed" || wsSession?.phase === "error" ? "Reconnect" : "Connect"}
+            </button>
+          )
+        ) : tab.response.phase === "loading" ? (
           <button
             type="button"
             onClick={cancel}
@@ -568,8 +642,8 @@ export function RequestWorkspace() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--surface)]">
           <div className="flex h-9 shrink-0 items-stretch gap-0.5 border-b border-[var(--border)] px-2">
-            {TABS.map((editorTab) => {
-              const active = editorTab.id === tab.activeEditorTab;
+            {editorTabs.map((editorTab) => {
+              const active = editorTab.id === currentEditorTab;
               const count =
                 editorTab.id === "params"
                   ? enabledParams
@@ -620,7 +694,7 @@ export function RequestWorkspace() {
                 : "overflow-auto p-3"
             }`}
           >
-            {tab.activeEditorTab === "params" ? (
+            {currentEditorTab === "params" ? (
               <div className="flex flex-col gap-2">
                 <p className="text-[10px] text-[var(--text-faint)]">
                   Query params stay in sync with the URL.
@@ -637,7 +711,7 @@ export function RequestWorkspace() {
               </div>
             ) : null}
 
-            {tab.activeEditorTab === "headers" ? (
+            {currentEditorTab === "headers" ? (
               <div className="flex flex-col gap-2">
                 <p className="text-[10px] text-[var(--text-faint)]">
                   Disabled rows are kept but not sent.
@@ -654,7 +728,7 @@ export function RequestWorkspace() {
               </div>
             ) : null}
 
-            {tab.activeEditorTab === "body" ? (
+            {currentEditorTab === "body" ? (
               <BodyEditor
                 mode={tab.draft.bodyMode}
                 body={tab.draft.bodyText}
@@ -677,7 +751,7 @@ export function RequestWorkspace() {
               />
             ) : null}
 
-            {tab.activeEditorTab === "auth" ? (
+            {currentEditorTab === "auth" ? (
               <div className="flex flex-col gap-2">
                 <p className="text-[10px] text-[var(--text-faint)]">
                   Auth is resolved from this request, its folders, then the
@@ -694,7 +768,7 @@ export function RequestWorkspace() {
               </div>
             ) : null}
 
-            {tab.activeEditorTab === "scripts" ? (
+            {currentEditorTab === "scripts" ? (
               <div className="flex min-h-0 flex-1 flex-col gap-2">
                 <p className="shrink-0 text-[10px] text-[var(--text-faint)]">
                   Collection and folder scripts run around this request. Maximum
@@ -717,22 +791,34 @@ export function RequestWorkspace() {
               </div>
             ) : null}
 
-            {tab.activeEditorTab === "settings" ? (
+            {currentEditorTab === "settings" ? (
               <RequestSettingsEditor
                 settings={tab.draft.settings}
                 onChange={setRequestSettings}
                 appSettings={appSettings}
+                protocol={tab.draft.protocol}
               />
             ) : null}
           </div>
         </div>
 
         {tab.responseCollapsed ? null : <ResponseSplitter />}
-        <ResponsePane />
+        {isWebSocket && wsSpec ? (
+          <WebSocketPane
+            tabId={tab.id}
+            spec={wsSpec}
+            variables={wsVariables}
+            collapsed={tab.responseCollapsed}
+            onToggleCollapsed={useRequestStore.getState().toggleResponseCollapsed}
+          />
+        ) : (
+          <ResponsePane />
+        )}
         </div>
         <RequestInspector
           variables={inspectorVariables}
           curl={curlPreview}
+          showCurl={!isWebSocket}
           onSaveVariable={saveInspectorVariable}
           onEditVariable={openVariable}
         />

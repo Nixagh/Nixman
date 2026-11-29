@@ -59,6 +59,8 @@ pub struct HeaderEntry {
     pub value: String,
     #[serde(default = "default_true")]
     pub enabled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_ref: Option<String>,
 }
 
 fn default_true() -> bool {

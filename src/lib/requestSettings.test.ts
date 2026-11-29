@@ -32,6 +32,7 @@ function appSettings(patch: Partial<AppSettings_Serialize> = {}): AppSettings_Se
     scriptsEnabled: true,
     defaultSavePath: "",
     saveWithoutPrompt: false,
+    keychainEnabled: false,
     ...patch,
   };
 }
@@ -42,6 +43,8 @@ describe("request settings", () => {
       followRedirects: false,
       maxRedirects: 3,
       timeoutMs: 15_000,
+      connectTimeoutMs: 10_000,
+      subprotocols: [],
       verifyTls: false,
       http2: false,
     });
@@ -53,6 +56,18 @@ describe("request settings", () => {
       timeoutMs: 5_000,
       followRedirects: true,
       verifyTls: true,
+    });
+  });
+
+  it("normalizes WebSocket timeout and subprotocols", () => {
+    expect(
+      normalizeRequestSettings({
+        connectTimeoutMs: 2_500,
+        subprotocols: [" chat ", "", "chat", "superchat"],
+      }),
+    ).toMatchObject({
+      connectTimeoutMs: 2_500,
+      subprotocols: ["chat", "superchat"],
     });
   });
 

@@ -1,10 +1,10 @@
 use std::time::Instant;
 
 use nixman_core::{
-    model::{Auth, Collection, Item, RequestBody, Variable},
+    model::{Auth, Collection, Item, Request, RequestBody, RequestProtocol, Variable},
     postman::{
-        ImportPayload, collection_contains_secrets, export_collection, export_environment,
-        import_postman,
+        ImportPayload, collection_contains_secrets, export_collection,
+        export_collection_with_warnings, export_environment, import_postman,
     },
 };
 
@@ -49,6 +49,53 @@ fn warning_codes(report: &nixman_core::postman::ImportReport) -> Vec<&str> {
         .iter()
         .map(|warning| warning.code.as_str())
         .collect()
+}
+
+#[test]
+fn export_skips_non_http_requests_and_reports_paths_in_order() {
+    let mut collection = Collection::new("Mixed protocols");
+    collection.items.push(Item::Request(Request::new(
+        "HTTP first",
+        "GET",
+        "https://example.test/first",
+    )));
+    let mut nested = nixman_core::model::Folder::new("Nested");
+    let mut websocket = Request::new("Live socket", "GET", "wss://example.test/live");
+    websocket.protocol = RequestProtocol::Websocket;
+    nested.items.push(Item::Request(websocket));
+    nested.items.push(Item::Request(Request::new(
+        "HTTP nested",
+        "POST",
+        "https://example.test/nested",
+    )));
+    let mut grpc = Request::new("RPC", "POST", "grpc://example.test/service");
+    grpc.protocol = RequestProtocol::Grpc;
+    collection.items.push(Item::Folder(nested));
+    collection.items.push(Item::Request(grpc));
+    collection.items.push(Item::Request(Request::new(
+        "HTTP last",
+        "GET",
+        "https://example.test/last",
+    )));
+
+    let (exported, warnings) = export_collection_with_warnings(&collection);
+    let items = exported["item"].as_array().expect("items");
+    assert_eq!(items.len(), 3);
+    assert_eq!(items[0]["name"], "HTTP first");
+    assert_eq!(items[1]["name"], "Nested");
+    assert_eq!(items[1]["item"][0]["name"], "HTTP nested");
+    assert_eq!(items[2]["name"], "HTTP last");
+    assert_eq!(warnings.len(), 2);
+    assert_eq!(warnings[0].code, "UNSUPPORTED_PROTOCOL");
+    assert_eq!(warnings[0].path, "Mixed protocols/Nested/Live socket");
+    assert_eq!(warnings[1].path, "Mixed protocols/RPC");
+    assert_eq!(
+        export_collection(&collection)["item"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
 }
 
 #[test]
@@ -313,6 +360,7 @@ fn variable_fixture_maps_secret_and_disabled() {
             value: "secret-value".to_owned(),
             enabled: true,
             secret: true,
+            secret_ref: None,
         }
     );
     assert!(!variables[2].enabled);

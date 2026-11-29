@@ -1,6 +1,8 @@
 import { Eye, EyeOff, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 
+import { revealSecret } from "@/lib/ipc/secrets";
+import { useToastStore } from "@/stores/toast";
 import {
   emptyVariableRow,
   type VariableRow,
@@ -30,16 +32,26 @@ export function VariableTable({
     onChange(next.length > 0 ? next : [emptyVariableRow()]);
   };
 
-  const toggleReveal = (id: string) => {
-    setRevealed((current) => {
-      const next = new Set(current);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
+  const toggleReveal = async (row: VariableRow) => {
+    if (revealed.has(row.id)) {
+      update(row.id, row.secretRef ? { value: "" } : {});
+      setRevealed((current) => {
+        const next = new Set(current);
+        next.delete(row.id);
+        return next;
+      });
+      return;
+    }
+    if (row.secretRef) {
+      try {
+        const value = await revealSecret(row.secretRef);
+        update(row.id, { value });
+      } catch (error) {
+        useToastStore.getState().push(error instanceof Error ? error.message : String(error), "error");
+        return;
       }
-      return next;
-    });
+    }
+    setRevealed((current) => new Set(current).add(row.id));
   };
 
   return (
@@ -76,7 +88,7 @@ export function VariableTable({
           <input
             value={row.value}
             onChange={(event) => update(row.id, { value: event.target.value })}
-            placeholder="value"
+            placeholder={row.secretRef ? "OS keychain" : "value"}
             type={row.secret && !revealed.has(row.id) ? "password" : "text"}
             spellCheck={false}
             className="h-[28px] min-w-0 border-0 bg-transparent font-mono text-[11px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)]"
@@ -93,7 +105,7 @@ export function VariableTable({
           </label>
           <button
             type="button"
-            onClick={() => toggleReveal(row.id)}
+            onClick={() => void toggleReveal(row)}
             aria-label={revealed.has(row.id) ? "Hide value" : "Reveal value"}
             className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-faint)] hover:text-[var(--text)]"
           >

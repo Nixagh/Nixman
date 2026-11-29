@@ -3,10 +3,11 @@ use std::collections::HashSet;
 use nixman_core::{
     error::CoreError,
     postman::{
-        ImportPayload, ImportReport, ImportWarning, PostmanExportReport,
-        collection_contains_secrets, decode_import_bytes, export_collection, export_environment,
-        import_document,
+        ImportPayload, ImportReport, ImportWarning, PostmanExportReport, PostmanExportWarning,
+        collection_contains_secrets, decode_import_bytes, export_collection_with_warnings,
+        export_environment_with_warnings, import_document,
     },
+    secrets::{protect_collection, protect_environment},
 };
 use tauri::State;
 
@@ -70,6 +71,8 @@ pub async fn postman_import(
             report.contains_secrets = collection_contains_secrets(&collection);
             report.id = collection.id.clone();
             report.name = collection.name.clone();
+            let enabled = library.settings().keychain_enabled;
+            protect_collection(state.secret_store.as_ref(), &mut collection, enabled)?;
             library.save_collection(&collection)?;
             report
         }
@@ -96,6 +99,8 @@ pub async fn postman_import(
             report.contains_secrets = environment.values.iter().any(|variable| variable.secret);
             report.id = environment.id.clone();
             report.name = environment.name.clone();
+            let enabled = library.settings().keychain_enabled;
+            protect_environment(state.secret_store.as_ref(), &mut environment, enabled)?;
             library.save_environment(&environment)?;
             report
         }
@@ -134,11 +139,8 @@ pub fn postman_export_collection(
             retryable: false,
         })?;
     let contains_secrets = collection_contains_secrets(collection);
-    write_export(
-        path.as_str(),
-        &export_collection(collection),
-        contains_secrets,
-    )
+    let (value, warnings) = export_collection_with_warnings(collection);
+    write_export(path.as_str(), &value, contains_secrets, warnings)
 }
 
 #[tauri::command]
@@ -162,18 +164,19 @@ pub fn postman_export_environment(
             message: "environment no longer exists".to_owned(),
             retryable: false,
         })?;
-    let contains_secrets = environment.values.iter().any(|variable| variable.secret);
-    write_export(
-        path.as_str(),
-        &export_environment(environment),
-        contains_secrets,
-    )
+    let contains_secrets = environment
+        .values
+        .iter()
+        .any(|variable| variable.secret || variable.secret_ref.is_some());
+    let (value, warnings) = export_environment_with_warnings(environment);
+    write_export(path.as_str(), &value, contains_secrets, warnings)
 }
 
 fn write_export(
     path: &str,
     value: &serde_json::Value,
     contains_secrets: bool,
+    warnings: Vec<PostmanExportWarning>,
 ) -> Result<PostmanExportReport, IpcError> {
     let path = path.trim();
     if path.is_empty() {
@@ -194,6 +197,7 @@ fn write_export(
     Ok(PostmanExportReport {
         bytes: json.len().min(u32::MAX as usize) as u32,
         contains_secrets,
+        warnings,
     })
 }
 

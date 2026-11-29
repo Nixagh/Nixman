@@ -7,6 +7,8 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+use crate::model::collection::SCHEMA_VERSION;
+use crate::model::environment::SCHEMA_VERSION as ENVIRONMENT_SCHEMA_VERSION;
 use crate::{
     error::{CoreError, CoreResult},
     model::{AppSettings, Collection, Environment, Item, LibrarySnapshot, RequestBody, Variable},
@@ -117,12 +119,24 @@ impl Library {
     }
 
     pub fn save_collection(&self, collection: &Collection) -> CoreResult<()> {
+        if collection.schema_version > SCHEMA_VERSION {
+            return Err(CoreError::Validation(format!(
+                "collection schema version {} is newer than supported version {}",
+                collection.schema_version, SCHEMA_VERSION
+            )));
+        }
         validate_collection(collection)?;
         let path = self
             .root
             .join(COLLECTIONS_DIR)
             .join(format!("{}.json", collection.id));
-        write_json_atomic(&path, collection)
+        if collection.schema_version == SCHEMA_VERSION {
+            write_json_atomic(&path, collection)
+        } else {
+            let mut migrated = collection.clone();
+            migrated.schema_version = SCHEMA_VERSION;
+            write_json_atomic(&path, &migrated)
+        }
     }
 
     pub fn delete_collection(&self, id: &str) -> CoreResult<()> {
@@ -138,6 +152,12 @@ impl Library {
     }
 
     pub fn save_environment(&self, environment: &Environment) -> CoreResult<()> {
+        if environment.schema_version > ENVIRONMENT_SCHEMA_VERSION {
+            return Err(CoreError::Validation(format!(
+                "environment schema version {} is newer than supported version {}",
+                environment.schema_version, ENVIRONMENT_SCHEMA_VERSION
+            )));
+        }
         validate_name(&environment.name, "environment")?;
         validate_file_id(&environment.id)?;
         if let Some(color) = &environment.color
@@ -156,7 +176,13 @@ impl Library {
             .root
             .join(ENVIRONMENTS_DIR)
             .join(format!("{}.json", environment.id));
-        write_json_atomic(&path, environment)
+        if environment.schema_version == ENVIRONMENT_SCHEMA_VERSION {
+            write_json_atomic(&path, environment)
+        } else {
+            let mut migrated = environment.clone();
+            migrated.schema_version = ENVIRONMENT_SCHEMA_VERSION;
+            write_json_atomic(&path, &migrated)
+        }
     }
 
     pub fn delete_environment(&mut self, id: &str) -> CoreResult<()> {
@@ -193,7 +219,7 @@ impl Library {
         }
 
         let file = GlobalsFile {
-            schema_version: 1,
+            schema_version: SCHEMA_VERSION,
             kind: "globals".to_owned(),
             values,
         };
@@ -340,9 +366,30 @@ fn copy_json_dir(from: &Path, to: &Path) -> CoreResult<()> {
 
 fn read_collections(dir: &Path, warnings: &mut Vec<String>) -> CoreResult<Vec<Collection>> {
     let mut items = Vec::new();
-    for (path, content) in read_json_files(dir, warnings)? {
-        match serde_json::from_str::<Collection>(&content) {
-            Ok(collection) if collection.kind == "collection" => items.push(collection),
+    for (path, bytes) in read_json_bytes_files(dir, warnings)? {
+        match serde_json::from_slice::<Collection>(&bytes) {
+            Ok(collection) if collection.kind == "collection" => {
+                if collection.schema_version > SCHEMA_VERSION {
+                    warnings.push(format!(
+                        "{}: collection schema version {} is newer than supported version {}; collection skipped",
+                        path.display(), collection.schema_version, SCHEMA_VERSION
+                    ));
+                } else if collection.schema_version < SCHEMA_VERSION {
+                    let old_version = collection.schema_version;
+                    let mut migrated = collection;
+                    migrated.schema_version = SCHEMA_VERSION;
+                    write_migration_backup(&path, &bytes, old_version, false)?;
+                    write_json_atomic(&path, &migrated)?;
+                    warnings.push(format!(
+                        "{}: migrated collection schema to version {}",
+                        path.display(),
+                        SCHEMA_VERSION
+                    ));
+                    items.push(migrated);
+                } else {
+                    items.push(collection);
+                }
+            }
             Ok(_) => warnings.push(format!("{}: not a collection file", path.display())),
             Err(error) => warnings.push(format!("{}: {error}", path.display())),
         }
@@ -353,9 +400,30 @@ fn read_collections(dir: &Path, warnings: &mut Vec<String>) -> CoreResult<Vec<Co
 
 fn read_environments(dir: &Path, warnings: &mut Vec<String>) -> CoreResult<Vec<Environment>> {
     let mut items = Vec::new();
-    for (path, content) in read_json_files(dir, warnings)? {
-        match serde_json::from_str::<Environment>(&content) {
-            Ok(environment) if environment.kind == "environment" => items.push(environment),
+    for (path, bytes) in read_json_bytes_files(dir, warnings)? {
+        match serde_json::from_slice::<Environment>(&bytes) {
+            Ok(environment) if environment.kind == "environment" => {
+                if environment.schema_version > ENVIRONMENT_SCHEMA_VERSION {
+                    warnings.push(format!(
+                        "{}: environment schema version {} is newer than supported version {}; environment skipped",
+                        path.display(), environment.schema_version, ENVIRONMENT_SCHEMA_VERSION
+                    ));
+                } else if environment.schema_version < ENVIRONMENT_SCHEMA_VERSION {
+                    let old_version = environment.schema_version;
+                    let mut migrated = environment;
+                    migrated.schema_version = ENVIRONMENT_SCHEMA_VERSION;
+                    write_migration_backup(&path, &bytes, old_version, false)?;
+                    write_json_atomic(&path, &migrated)?;
+                    warnings.push(format!(
+                        "{}: migrated environment schema to version {}",
+                        path.display(),
+                        ENVIRONMENT_SCHEMA_VERSION
+                    ));
+                    items.push(migrated);
+                } else {
+                    items.push(environment);
+                }
+            }
             Ok(_) => warnings.push(format!("{}: not an environment file", path.display())),
             Err(error) => warnings.push(format!("{}: {error}", path.display())),
         }
@@ -364,7 +432,10 @@ fn read_environments(dir: &Path, warnings: &mut Vec<String>) -> CoreResult<Vec<E
     Ok(items)
 }
 
-fn read_json_files(dir: &Path, warnings: &mut Vec<String>) -> CoreResult<Vec<(PathBuf, String)>> {
+fn read_json_bytes_files(
+    dir: &Path,
+    warnings: &mut Vec<String>,
+) -> CoreResult<Vec<(PathBuf, Vec<u8>)>> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -382,7 +453,7 @@ fn read_json_files(dir: &Path, warnings: &mut Vec<String>) -> CoreResult<Vec<(Pa
         if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
             continue;
         }
-        match fs::read_to_string(&path) {
+        match fs::read(&path) {
             Ok(content) => files.push((path, content)),
             Err(error) => warnings.push(format!("{}: {error}", path.display())),
         }
@@ -391,14 +462,58 @@ fn read_json_files(dir: &Path, warnings: &mut Vec<String>) -> CoreResult<Vec<(Pa
 }
 
 fn read_globals(path: &Path, warnings: &mut Vec<String>) -> CoreResult<Vec<Variable>> {
-    match read_json_optional::<GlobalsFile>(path) {
-        Ok(Some(file)) => Ok(file.values),
-        Ok(None) => Ok(Vec::new()),
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
             warnings.push(format!("{}: {error}", path.display()));
-            Ok(Vec::new())
+            return Ok(Vec::new());
         }
+    };
+    let mut file = match serde_json::from_slice::<GlobalsFile>(&bytes) {
+        Ok(file) => file,
+        Err(error) => {
+            warnings.push(format!("{}: {error}", path.display()));
+            return Ok(Vec::new());
+        }
+    };
+    if file.schema_version > SCHEMA_VERSION {
+        warnings.push(format!(
+            "{}: globals schema version {} is newer than supported version {}; globals skipped",
+            path.display(),
+            file.schema_version,
+            SCHEMA_VERSION
+        ));
+        return Ok(Vec::new());
     }
+    if file.schema_version < SCHEMA_VERSION {
+        let old_version = file.schema_version;
+        file.schema_version = SCHEMA_VERSION;
+        write_migration_backup(path, &bytes, old_version, true)?;
+        write_json_atomic(path, &file)?;
+        warnings.push(format!(
+            "{}: migrated globals schema to version {}",
+            path.display(),
+            SCHEMA_VERSION
+        ));
+    }
+    Ok(file.values)
+}
+
+fn write_migration_backup(
+    path: &Path,
+    bytes: &[u8],
+    old_version: u32,
+    legacy_zero_uses_v1: bool,
+) -> CoreResult<()> {
+    let backup_version = if old_version == 0 && legacy_zero_uses_v1 {
+        1
+    } else {
+        old_version
+    };
+    let backup = path.with_extension(format!("json.v{backup_version}.bak"));
+    fs::write(&backup, bytes)
+        .map_err(|error| CoreError::Io(format!("cannot back up {}: {error}", backup.display())))
 }
 
 fn validate_collection(collection: &Collection) -> CoreResult<()> {
@@ -538,6 +653,15 @@ fn validate_name(name: &str, label: &str) -> CoreResult<()> {
     Ok(())
 }
 
+pub fn export_collection_json(collection: &Collection) -> CoreResult<Vec<u8>> {
+    let mut exported = collection.clone();
+    crate::secrets::redact_collection_secrets(&mut exported);
+    let mut bytes = serde_json::to_vec_pretty(&exported)
+        .map_err(|error| CoreError::Export(format!("cannot encode Nixman collection: {error}")))?;
+    bytes.push(b'\n');
+    Ok(bytes)
+}
+
 fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> CoreResult<()> {
     let mut data = serde_json::to_vec_pretty(value)
         .map_err(|err| CoreError::Parse(format!("cannot serialize {}: {err}", path.display())))?;
@@ -640,7 +764,7 @@ fn read_json_optional<T: DeserializeOwned>(path: &Path) -> CoreResult<Option<T>>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{HeaderEntry, Request, Variable};
+    use crate::model::{HeaderEntry, Request, RequestProtocol, Variable};
 
     fn library() -> (tempfile::TempDir, Library) {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -688,6 +812,349 @@ mod tests {
     }
 
     #[test]
+    fn migrates_v1_collections_with_exact_backup_and_defaults() {
+        let (_dir, library) = library();
+        let path = library.root().join("collections").join("legacy.json");
+        let original = br#"{
+  "id": "legacy",
+  "name": "Legacy",
+  "items": [
+    {"type":"folder","id":"folder","name":"Nested","items":[
+      {"type":"request","id":"request","name":"Old HTTP","protocol":null,"method":"GET","url":{"raw":"https://example.test"}}
+    ]}
+  ]
+}"#;
+        fs::write(&path, original).expect("write legacy");
+
+        let snapshot = library.snapshot().expect("snapshot");
+        assert_eq!(snapshot.collections.len(), 1);
+        let collection = &snapshot.collections[0];
+        assert_eq!(collection.schema_version, SCHEMA_VERSION);
+        let Item::Folder(folder) = &collection.items[0] else {
+            panic!("expected folder");
+        };
+        let Item::Request(request) = &folder.items[0] else {
+            panic!("expected request");
+        };
+        assert_eq!(request.protocol, RequestProtocol::Http);
+        assert_eq!(request.settings.connect_timeout_ms, 10_000);
+        assert!(request.settings.subprotocols.is_empty());
+        assert_eq!(
+            fs::read(path.with_extension("json.v1.bak")).expect("read backup"),
+            original
+        );
+        let persisted: Collection =
+            serde_json::from_slice(&fs::read(&path).expect("read migrated")).expect("json");
+        assert_eq!(persisted.schema_version, SCHEMA_VERSION);
+        assert!(
+            snapshot
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("migrated collection schema"))
+        );
+
+        let second = library.snapshot().expect("second snapshot");
+        assert_eq!(second.collections[0].schema_version, SCHEMA_VERSION);
+        assert_eq!(
+            fs::read(path.with_extension("json.v1.bak")).expect("backup unchanged"),
+            original
+        );
+    }
+
+    #[test]
+    fn migrates_older_files_with_exact_backups() {
+        let (_dir, library) = library();
+        let old_version = SCHEMA_VERSION - 1;
+        let collection_path = library.root().join("collections").join("legacy.json");
+        let environment_path = library.root().join("environments").join("legacy.json");
+        let globals_path = library.root().join("globals.json");
+        let collection_bytes = format!(
+            r#"{{"schemaVersion":{old_version},"kind":"collection","id":"legacy","name":"Legacy","items":[]}}"#
+        );
+        let environment_bytes = format!(
+            r#"{{"schemaVersion":{old_version},"kind":"environment","id":"legacy","name":"Legacy","values":[]}}"#
+        );
+        let globals_bytes =
+            format!(r#"{{"schemaVersion":{old_version},"kind":"globals","values":[]}}"#);
+        fs::write(&collection_path, &collection_bytes).expect("collection");
+        fs::write(&environment_path, &environment_bytes).expect("environment");
+        fs::write(&globals_path, &globals_bytes).expect("globals");
+
+        let snapshot = library.snapshot().expect("snapshot");
+        assert_eq!(snapshot.collections[0].schema_version, SCHEMA_VERSION);
+        assert_eq!(
+            snapshot.environments[0].schema_version,
+            ENVIRONMENT_SCHEMA_VERSION
+        );
+        for (path, original) in [
+            (&collection_path, collection_bytes.as_str()),
+            (&environment_path, environment_bytes.as_str()),
+            (&globals_path, globals_bytes.as_str()),
+        ] {
+            assert_eq!(
+                fs::read(path.with_extension(format!("json.v{old_version}.bak"))).expect("backup"),
+                original.as_bytes()
+            );
+            let migrated: serde_json::Value =
+                serde_json::from_slice(&fs::read(path).expect("migrated")).expect("json");
+            assert_eq!(migrated["schemaVersion"], SCHEMA_VERSION);
+        }
+        let globals: GlobalsFile =
+            serde_json::from_slice(&fs::read(&globals_path).expect("globals")).expect("json");
+        assert_eq!(globals.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn future_environments_and_globals_are_unchanged() {
+        let (_dir, library) = library();
+        let future_version = ENVIRONMENT_SCHEMA_VERSION + 1;
+        let environment_path = library.root().join("environments").join("future.json");
+        let globals_path = library.root().join("globals.json");
+        let environment = format!(
+            r#"{{"schemaVersion":{future_version},"kind":"environment","id":"future","name":"Future","values":[]}}"#
+        );
+        let globals = format!(
+            r#"{{"schemaVersion":{},"kind":"globals","values":[]}}"#,
+            SCHEMA_VERSION + 1
+        );
+        fs::write(&environment_path, &environment).expect("environment");
+        fs::write(&globals_path, &globals).expect("globals");
+
+        let snapshot = library.snapshot().expect("snapshot");
+        assert!(snapshot.environments.is_empty());
+        assert!(snapshot.globals.is_empty());
+        assert_eq!(
+            fs::read(&environment_path).expect("unchanged"),
+            environment.as_bytes()
+        );
+        assert_eq!(
+            fs::read(&globals_path).expect("unchanged"),
+            globals.as_bytes()
+        );
+        assert!(
+            !environment_path
+                .with_extension(format!("json.v{future_version}.bak"))
+                .exists()
+        );
+        assert!(
+            !globals_path
+                .with_extension(format!("json.v{}.bak", SCHEMA_VERSION + 1))
+                .exists()
+        );
+
+        let mut future = Environment::new("Future");
+        future.id = "future".to_owned();
+        future.schema_version = future_version;
+        assert!(library.save_environment(&future).is_err());
+        assert_eq!(
+            fs::read(&environment_path).expect("unchanged"),
+            environment.as_bytes()
+        );
+    }
+
+    #[test]
+    fn native_secret_refs_roundtrip_and_exports_omit_values() {
+        let (_dir, library) = library();
+        let mut collection = Collection::new("Secure export");
+        collection.variables.push(Variable {
+            key: "token".to_owned(),
+            value: String::new(),
+            enabled: true,
+            secret: true,
+            secret_ref: Some("nixman:variable".to_owned()),
+        });
+        let mut request = Request::new("Secure", "GET", "https://example.test");
+        request.headers.push(HeaderEntry {
+            key: "X-Token".to_owned(),
+            value: String::new(),
+            enabled: true,
+            secret_ref: Some("nixman:header".to_owned()),
+        });
+        collection.items.push(Item::Request(request));
+        library.save_collection(&collection).expect("save");
+
+        let snapshot = library.snapshot().expect("snapshot");
+        let mut loaded = snapshot.collections[0].clone();
+        assert_eq!(
+            loaded.variables[0].secret_ref.as_deref(),
+            Some("nixman:variable")
+        );
+        loaded.variables[0].value = "do-not-export".to_owned();
+        loaded.auth.kind = "bearer".to_owned();
+        loaded.auth.token_ref = Some("nixman:auth".to_owned());
+        loaded.auth.token = Some("also-do-not-export".to_owned());
+        let Item::Request(request) = &mut loaded.items[0] else {
+            panic!("expected request");
+        };
+        request.headers[0].value = "header-do-not-export".to_owned();
+
+        let native: serde_json::Value =
+            serde_json::from_slice(&export_collection_json(&loaded).expect("native"))
+                .expect("json");
+        assert_eq!(native["variables"][0]["value"], "");
+        assert_eq!(native["variables"][0]["secretRef"], "nixman:variable");
+        assert!(native["auth"].get("token").is_none());
+        assert_eq!(native["auth"]["tokenRef"], "nixman:auth");
+        assert_eq!(native["items"][0]["headers"][0]["value"], "");
+        assert_eq!(
+            native["items"][0]["headers"][0]["secretRef"],
+            "nixman:header"
+        );
+        let serialized = serde_json::to_string(&native).expect("json");
+        assert!(!serialized.contains("do-not-export"));
+
+        let (postman, warnings) = crate::postman::export_collection_with_warnings(&loaded);
+        let serialized = serde_json::to_string(&postman).expect("json");
+        assert!(!serialized.contains("do-not-export"));
+        assert!(!serialized.contains("also-do-not-export"));
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.code == "KEYCHAIN_SECRET_OMITTED")
+        );
+
+        let mut environment = Environment::new("Secure environment");
+        environment.values.push(Variable {
+            key: "token".to_owned(),
+            value: "environment-do-not-export".to_owned(),
+            enabled: true,
+            secret: true,
+            secret_ref: Some("nixman:environment".to_owned()),
+        });
+        let (postman, warnings) = crate::postman::export_environment_with_warnings(&environment);
+        assert_eq!(postman["values"][0]["value"], "");
+        assert!(
+            !serde_json::to_string(&postman)
+                .expect("json")
+                .contains("do-not-export")
+        );
+        assert!(
+            warnings
+                .iter()
+                .any(|warning| warning.code == "KEYCHAIN_SECRET_OMITTED")
+        );
+    }
+
+    #[test]
+    fn save_normalizes_old_environment_and_legacy_globals_use_v1_backup() {
+        let (_dir, library) = library();
+        let mut environment = Environment::new("Legacy environment");
+        environment.schema_version = ENVIRONMENT_SCHEMA_VERSION - 1;
+        library
+            .save_environment(&environment)
+            .expect("save environment");
+        let environment_path = library
+            .root()
+            .join("environments")
+            .join(format!("{}.json", environment.id));
+        let persisted: Environment =
+            serde_json::from_slice(&fs::read(&environment_path).expect("environment"))
+                .expect("json");
+        assert_eq!(persisted.schema_version, ENVIRONMENT_SCHEMA_VERSION);
+
+        let globals_path = library.root().join("globals.json");
+        let original = br#"{"kind":"globals","values":[]}"#;
+        fs::write(&globals_path, original).expect("legacy globals");
+        assert!(library.snapshot().expect("snapshot").globals.is_empty());
+        assert_eq!(
+            fs::read(globals_path.with_extension("json.v1.bak")).expect("backup"),
+            original
+        );
+        let globals: GlobalsFile =
+            serde_json::from_slice(&fs::read(&globals_path).expect("globals")).expect("json");
+        assert_eq!(globals.schema_version, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn rejects_future_collection_without_overwrite() {
+        let (_dir, library) = library();
+        let path = library.root().join("collections").join("future.json");
+        let future_version = SCHEMA_VERSION + 1;
+        let original = format!(
+            r#"{{"schemaVersion":{future_version},"kind":"collection","id":"future","name":"Future","items":[]}}"#
+        );
+        fs::write(&path, &original).expect("write future");
+        let snapshot = library.snapshot().expect("snapshot");
+        assert!(snapshot.collections.is_empty());
+        assert!(
+            snapshot
+                .warnings
+                .iter()
+                .any(|warning| warning.contains("newer than supported"))
+        );
+        assert_eq!(fs::read(&path).expect("unchanged"), original.as_bytes());
+        assert!(
+            !path
+                .with_extension(format!("json.v{future_version}.bak"))
+                .exists()
+        );
+
+        let mut future = Collection::new("Future");
+        future.id = "future".to_owned();
+        future.schema_version = future_version;
+        assert!(library.save_collection(&future).is_err());
+        assert_eq!(
+            fs::read(&path).expect("still unchanged"),
+            original.as_bytes()
+        );
+    }
+
+    #[test]
+    fn save_normalizes_schema_one_and_native_websocket_roundtrips() {
+        let (_dir, library) = library();
+        let mut collection = Collection::new("Sockets");
+        collection.schema_version = 1;
+        let mut request = Request::new("Socket", "GET", "wss://example.test/socket");
+        request.protocol = RequestProtocol::Websocket;
+        request.settings.connect_timeout_ms = 2_500;
+        request.settings.subprotocols = vec!["chat".to_owned()];
+        collection.items.push(Item::Request(request));
+        library.save_collection(&collection).expect("save");
+
+        let path = library
+            .root()
+            .join("collections")
+            .join(format!("{}.json", collection.id));
+        let persisted: Collection =
+            serde_json::from_slice(&fs::read(&path).expect("read")).expect("json");
+        assert_eq!(persisted.schema_version, SCHEMA_VERSION);
+        let snapshot = library.snapshot().expect("snapshot");
+        let Item::Request(loaded) = &snapshot.collections[0].items[0] else {
+            panic!("expected request");
+        };
+        assert_eq!(loaded.protocol, RequestProtocol::Websocket);
+        assert_eq!(loaded.settings.connect_timeout_ms, 2_500);
+        assert_eq!(loaded.settings.subprotocols, ["chat"]);
+        let serialized = serde_json::to_value(loaded).expect("serialize");
+        assert_eq!(serialized["protocol"], "websocket");
+    }
+
+    #[test]
+    fn native_export_preserves_websocket_and_extras() {
+        let (_dir, library) = library();
+        let mut collection = Collection::new("Export");
+        collection
+            .extras
+            .insert("x-nixman".to_owned(), serde_json::json!({ "keep": true }));
+        let mut request = Request::new("Socket", "GET", "wss://example.test/socket");
+        request.protocol = RequestProtocol::Websocket;
+        request.settings.connect_timeout_ms = 2_500;
+        request.settings.subprotocols = vec!["chat".to_owned()];
+        collection.items.push(Item::Request(request));
+        library.save_collection(&collection).expect("save");
+
+        let snapshot = library.snapshot().expect("snapshot");
+        let bytes = export_collection_json(&snapshot.collections[0]).expect("export");
+        assert_eq!(bytes.last(), Some(&b'\n'));
+        let value: serde_json::Value = serde_json::from_slice(&bytes).expect("json");
+        assert_eq!(value["schemaVersion"], SCHEMA_VERSION);
+        assert_eq!(value["items"][0]["protocol"], "websocket");
+        assert_eq!(value["items"][0]["settings"]["connectTimeoutMs"], 2500);
+        assert_eq!(value["items"][0]["settings"]["subprotocols"][0], "chat");
+        assert_eq!(value["x-nixman"]["keep"], true);
+    }
+
+    #[test]
     fn reports_corrupt_collection_files() {
         let (_dir, library) = library();
         fs::write(
@@ -709,12 +1176,18 @@ mod tests {
     fn environment_activation_and_globals_roundtrip() {
         let (_dir, mut library) = library();
         let environment = library.create_environment("Staging").expect("env");
+        assert_eq!(environment.schema_version, ENVIRONMENT_SCHEMA_VERSION);
+        assert_eq!(
+            serde_json::to_value(&environment).expect("serialize")["schemaVersion"],
+            ENVIRONMENT_SCHEMA_VERSION
+        );
         library
             .save_globals(vec![Variable {
                 key: "region".to_owned(),
                 value: "ap-southeast-1".to_owned(),
                 enabled: true,
                 secret: false,
+                secret_ref: None,
             }])
             .expect("globals");
         library
@@ -806,6 +1279,7 @@ mod tests {
             key: "Accept".to_owned(),
             value: "application/json".to_owned(),
             enabled: true,
+            secret_ref: None,
         });
         collection.items.push(Item::Request(request));
         library.save_collection(&collection).expect("save");

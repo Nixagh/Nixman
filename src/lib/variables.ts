@@ -9,6 +9,7 @@ export type ScopeVariable = {
   key: string;
   value: string;
   secret: boolean;
+  secretRef?: string | null;
   scope: VariableScope;
   scopeId?: string;
   scopeLabel: string;
@@ -62,6 +63,7 @@ export function mergeVariables(input: {
         key,
         value: variable.value,
         secret: variable.secret,
+        secretRef: variable.secretRef,
         scope,
         scopeId,
         scopeLabel,
@@ -102,6 +104,22 @@ export function variableColor(variable?: ScopeVariable): string {
   }
 }
 
+const SCOPE_COLORS: Record<VariableScope, string> = {
+  globals: "var(--var-global)",
+  collection: "var(--var-collection)",
+  folder: "var(--var-folder)",
+  environment: "var(--var-environment)",
+};
+
+export function variableScopeColor(
+  scope: VariableScope,
+  environmentColor?: string | null,
+): string {
+  return scope === "environment"
+    ? normalizeEnvironmentColor(environmentColor) ?? SCOPE_COLORS.environment
+    : SCOPE_COLORS[scope];
+}
+
 export function isDynamicVariable(token: string): boolean {
   return (DYNAMIC_VARIABLES as readonly string[]).includes(token);
 }
@@ -113,6 +131,7 @@ export function toHeaderEntries(
     key: variable.key,
     value: variable.value,
     enabled: true,
+    ...(variable.secretRef ? { secretRef: variable.secretRef } : {}),
   }));
 }
 

@@ -10,7 +10,6 @@ const extensions = new Set([
   ".appimage",
   ".deb",
   ".rpm",
-  ".tar.gz",
 ]);
 
 async function walk(directory) {

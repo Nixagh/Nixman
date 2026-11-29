@@ -97,17 +97,23 @@ export function buildScriptResponse(input: {
 export function buildScriptScopes(input: {
   collection: Collection_Serialize | null;
   environment: Environment_Serialize | null;
-  globals: ScopeVariable[] | Array<{ key: string; value: string }>;
+  globals: ScopeVariable[] | Array<{ key: string; value: string; secretRef?: string | null }>;
   merged: ScopeVariable[];
 }): ScriptScopes_Deserialize {
   const enabled = (
-    values: Array<{ key: string; value: string; enabled?: boolean }> | undefined,
+    values: Array<{
+      key: string;
+      value: string;
+      enabled?: boolean;
+      secretRef?: string | null;
+    }> | undefined,
   ): ScriptScopeVariable[] =>
     (values ?? [])
       .filter((variable) => variable.enabled !== false && variable.key.trim() !== "")
       .map((variable) => ({
         key: variable.key.trim(),
         value: variable.value,
+        ...(variable.secretRef ? { secretRef: variable.secretRef } : {}),
       }));
 
   return {
@@ -118,10 +124,12 @@ export function buildScriptScopes(input: {
       .map((variable) => ({
         key: variable.key.trim(),
         value: variable.value,
+        ...(variable.secretRef ? { secretRef: variable.secretRef } : {}),
       })),
     runtime: input.merged.map((variable) => ({
       key: variable.key,
       value: variable.value,
+      ...(variable.secretRef ? { secretRef: variable.secretRef } : {}),
     })),
   };
 }
@@ -133,6 +141,7 @@ export function scriptVariables(
     key: variable.key,
     value: variable.value,
     enabled: true,
+    ...(variable.secretRef ? { secretRef: variable.secretRef } : {}),
   }));
 }
 
@@ -144,15 +153,24 @@ export function resolveScriptVariableEntries(
   const baseValues = new Map(
     base.map((variable) => [variable.key, variable.value]),
   );
+  const refs = new Map(
+    [...base, ...refreshed].map((variable) => [variable.key, variable.secretRef]),
+  );
   const merged = new Map(
     refreshed.map((variable) => [variable.key, variable.value]),
   );
   for (const variable of runtime) {
     if (baseValues.get(variable.key) !== variable.value) {
       merged.set(variable.key, variable.value);
+      refs.set(variable.key, variable.secretRef);
     }
   }
-  return [...merged].map(([key, value]) => ({ key, value, enabled: true }));
+  return [...merged].map(([key, value]) => ({
+    key,
+    value,
+    enabled: true,
+    ...(refs.get(key) ? { secretRef: refs.get(key) } : {}),
+  }));
 }
 
 export function applyScriptScopes(

@@ -1,12 +1,13 @@
 # Nixman
 
-A fast, local-first HTTP client built with Rust and Tauri. No accounts, no cloud, no AI,
+A fast, local-first HTTP and WebSocket client built with Rust and Tauri. No accounts, no cloud, no AI,
 no telemetry — collections live as JSON files you can read, diff, and commit.
 
-> Status: v1.0.0 — HTTP client, collections/environments, auth/body/cookies/history,
-> Postman + OpenAPI/Swagger import, Boa scripting/tests, global search, JSON
-> viewer/filter, keyboard-first tree navigation and release packaging are
-> implemented. Dogfood/QA sign-off is the final step before tagging. See
+> Status: v1.1.0 — HTTP and WebSocket clients, collections/environments, OS keychain,
+> OAuth2 PKCE, auth/body/cookies/history, Postman + OpenAPI/Swagger import, Boa
+> scripting/tests, global search, JSON viewer/filter, keyboard-first tree navigation
+> and release packaging are implemented. Dogfood/QA sign-off is the final step before
+> tagging. See
 > [docs/README.md](docs/README.md) for the plan and
 > [docs/09-user-guide.md](docs/09-user-guide.md) for usage.
 >
@@ -45,7 +46,7 @@ npm run dev
 | `npm run verify` | Frontend + Rust + cargo-deny + bindings verification |
 | `npm run check:bindings` | Regenerate and verify typed IPC bindings |
 | `npm run release:build` | Build installers, checksum and collect into `release/v<version>/` |
-| `npm run version:bump -- 1.0.1` | Update version in package/Cargo/Tauri files |
+| `npm run version:bump -- 1.1.1` | Update version in package/Cargo/Tauri files |
 | `npm run gen:bindings` | Regenerate typed IPC bindings from Rust |
 | `npm run icon` | Regenerate app icons from `assets/app-icon.png` |
 | `npm run checksums` | Write SHA-256 checksums for built installer artifacts |
@@ -59,8 +60,8 @@ npm run checksums
 
 Artifacts are written under `target/release/bundle/` (NSIS/MSI on Windows,
 DMG/APP on macOS, AppImage/DEB/RPM on Linux). The build is unsigned; code
-signing/notarization is planned after v1.0. Release notes and QA checklist live in
-[docs/releases/v1.0.0.md](docs/releases/v1.0.0.md) and
+signing/notarization is planned for a later release. Release notes and QA checklist live in
+[docs/releases/v1.1.0.md](docs/releases/v1.1.0.md) and
 [docs/10-qa-checklist.md](docs/10-qa-checklist.md).
 
 ## Branching and releases
@@ -76,6 +77,20 @@ signing/notarization is planned after v1.0. Release notes and QA checklist live 
   so validation/build jobs are not duplicated. Both CI and Release call
   `.github/workflows/quality.yml`.
 - Third-party Actions are pinned to commit SHAs.
+- Before bundling, release tags must match every package/Cargo/Tauri version, have
+  `docs/releases/vX.Y.Z.md`, and be contained in `origin/production`.
+- The publish job uses the `production` GitHub Environment so required reviewers
+  can approve publication.
+- Release bundles cover Windows x64, Intel and Apple Silicon macOS, and Linux x64;
+  the workflow smoke-tests the Windows NSIS install/uninstall flow and validates
+  macOS DMG and Linux package contents before upload.
+
+Required GitHub settings before the next release:
+
+- Enable the `PROD` ruleset for `production`, require a pull request and the
+  `Quality / ...` status checks, and block deletion/force pushes.
+- Restrict creation of `v*` tags to release maintainers.
+- Create the `production` Environment with required reviewers.
 
 Installers are never committed to git; `release/` and `target/` stay ignored.
 

@@ -3,14 +3,15 @@ import { useState } from "react";
 import type { Variable_Serialize } from "@/lib/ipc/bindings";
 import {
   isDynamicVariable,
-  normalizeEnvironmentColor,
   type ScopeVariable,
   type VariableScope,
 } from "@/lib/variables";
 import { useLibraryStore } from "@/stores/library";
 import { useToastStore } from "@/stores/toast";
+import { revealSecret } from "@/lib/ipc/secrets";
 
 import { Modal } from "../ui/Modal";
+import { VariableScopeTree } from "./VariableScopeTree";
 
 export type VariableScopeOption = {
   id: string;
@@ -18,16 +19,10 @@ export type VariableScopeOption = {
   label: string;
   collectionId?: string;
   folderId?: string;
+  parentFolderId?: string;
   environmentId?: string;
   color?: string | null;
   variables: Variable_Serialize[];
-};
-
-const scopeColor: Record<VariableScope, string> = {
-  globals: "var(--var-global)",
-  collection: "var(--var-collection)",
-  folder: "var(--var-folder)",
-  environment: "var(--var-environment)",
 };
 
 type VariableDialogProps = {
@@ -76,8 +71,13 @@ export function VariableDialog({
   const [value, setValue] = useState(existing?.value ?? "");
   const [secret, setSecret] = useState(existing?.secret ?? false);
   const [saving, setSaving] = useState(false);
+  const [revealing, setRevealing] = useState(false);
 
   const option = options.find((item) => item.id === optionId) ?? options[0];
+  const selectedVariable = option?.variables.find(
+    (item) => item.key.trim() === key.trim(),
+  );
+  const secretRef = selectedVariable?.secretRef ?? existing?.secretRef ?? null;
   const keyLocked = token !== "";
 
   const save = async () => {
@@ -89,7 +89,13 @@ export function VariableDialog({
     setSaving(true);
     const nextValues = [...option.variables];
     const index = nextValues.findIndex((item) => item.key.trim() === trimmedKey);
-    const nextValue = { key: trimmedKey, value, enabled: true, secret };
+    const nextValue = {
+      key: trimmedKey,
+      value,
+      enabled: true,
+      secret,
+      ...(index >= 0 && secretRef ? { secretRef } : {}),
+    };
     if (index >= 0) {
       nextValues[index] = nextValue;
     } else {
@@ -146,6 +152,20 @@ export function VariableDialog({
     }
   };
 
+  const reveal = async () => {
+    if (!secretRef || revealing) {
+      return;
+    }
+    setRevealing(true);
+    try {
+      setValue(await revealSecret(secretRef));
+    } catch (error) {
+      useToastStore.getState().push(error instanceof Error ? error.message : String(error), "error");
+    } finally {
+      setRevealing(false);
+    }
+  };
+
   const changeScope = (nextId: string) => {
     setOptionId(nextId);
     const next = options.find((item) => item.id === nextId);
@@ -160,7 +180,7 @@ export function VariableDialog({
     <Modal
       title={existing ? `Edit {{${token}}}` : `Create {{${token || "variable"}}}`}
       onClose={onClose}
-      widthClass="max-w-[440px]"
+      widthClass="max-w-[520px]"
       footer={
         <>
           <button
@@ -182,37 +202,17 @@ export function VariableDialog({
       }
     >
       <div className="flex flex-col gap-3 p-4">
-        <label className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
           <span className="text-[10px] uppercase tracking-[0.06em] text-[var(--text-faint)]">
             Scope
           </span>
-          <select
+          <VariableScopeTree
+            key={option?.id ?? ""}
+            options={options}
             value={option?.id ?? ""}
-            onChange={(event) => changeScope(event.target.value)}
-            className="h-[30px] rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[12px] outline-none focus:border-[var(--accent)]"
-          >
-            {options.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-          {option ? (
-            <span className="flex items-center gap-1.5 text-[10px] text-[var(--text-faint)]">
-              <span
-                className="h-1.5 w-1.5 rounded-full"
-                style={{
-                  backgroundColor:
-                    option.kind === "environment"
-                      ? normalizeEnvironmentColor(option.color) ??
-                        scopeColor.environment
-                      : scopeColor[option.kind],
-                }}
-              />
-              {option.kind}
-            </span>
-          ) : null}
-        </label>
+            onChange={changeScope}
+          />
+        </div>
 
         <label className="flex flex-col gap-1">
           <span className="text-[10px] uppercase tracking-[0.06em] text-[var(--text-faint)]">
@@ -236,12 +236,23 @@ export function VariableDialog({
             value={value}
             onChange={(event) => setValue(event.target.value)}
             autoFocus
-            placeholder="https://api.example.com"
+            placeholder={secretRef ? "Stored in OS keychain" : "https://api.example.com"}
             spellCheck={false}
             type={secret ? "password" : "text"}
             className="h-[30px] rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2.5 font-mono text-[12px] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)]"
           />
         </label>
+
+        {secretRef ? (
+          <button
+            type="button"
+            onClick={() => void reveal()}
+            disabled={revealing}
+            className="h-[28px] self-start rounded-md border border-[var(--border)] px-2.5 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:opacity-50"
+          >
+            {revealing ? "Revealing…" : "Reveal OS keychain secret"}
+          </button>
+        ) : null}
 
         <label className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
           <input

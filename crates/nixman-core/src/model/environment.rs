@@ -1,6 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-use super::collection::{Variable, default_schema_version};
+use super::collection::Variable;
+
+pub const SCHEMA_VERSION: u32 = 2;
+
+fn default_schema_version() -> u32 {
+    1
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -24,7 +30,7 @@ fn environment_kind() -> String {
 impl Environment {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
-            schema_version: super::collection::SCHEMA_VERSION,
+            schema_version: SCHEMA_VERSION,
             kind: environment_kind(),
             id: super::new_id(),
             name: name.into(),

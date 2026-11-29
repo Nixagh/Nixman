@@ -1,13 +1,29 @@
 use serde_json::{Map, Value, json};
 
 use crate::model::{
-    Auth, Collection, Environment, Folder, HeaderEntry, Item, Request, RequestBody, Scripts,
-    Variable,
+    Auth, Collection, Environment, Folder, HeaderEntry, Item, Request, RequestBody,
+    RequestProtocol, Scripts, Variable,
 };
 
-use super::COLLECTION_SCHEMA;
+use super::{COLLECTION_SCHEMA, PostmanExportWarning};
 
 pub fn export_collection(collection: &Collection) -> Value {
+    export_collection_with_warnings(collection).0
+}
+
+pub fn export_collection_with_warnings(
+    collection: &Collection,
+) -> (Value, Vec<PostmanExportWarning>) {
+    let mut warnings = Vec::new();
+    if has_secret_refs(collection) {
+        warnings.push(PostmanExportWarning {
+            path: collection.name.clone(),
+            code: "KEYCHAIN_SECRET_OMITTED".to_owned(),
+            message: "OS-keychain secret values were omitted from this Postman export.".to_owned(),
+        });
+    }
+    let mut collection = collection.clone();
+    crate::secrets::redact_collection_secrets(&mut collection);
     let mut root = Map::new();
     root.insert(
         "info".to_owned(),
@@ -20,7 +36,11 @@ pub fn export_collection(collection: &Collection) -> Value {
     );
     root.insert(
         "item".to_owned(),
-        Value::Array(collection.items.iter().map(export_item).collect()),
+        Value::Array(export_items(
+            &collection.items,
+            &collection.name,
+            &mut warnings,
+        )),
     );
     if !collection.variables.is_empty() {
         root.insert(
@@ -35,51 +55,184 @@ pub fn export_collection(collection: &Collection) -> Value {
         root.insert("auth".to_owned(), auth);
     }
     merge_extras(&mut root, &collection.extras);
-    Value::Object(root)
+    (Value::Object(root), warnings)
 }
 
 pub fn export_environment(environment: &Environment) -> Value {
-    json!({
-        "id": environment.id,
-        "name": environment.name,
-        "values": environment.values.iter().map(export_variable).collect::<Vec<_>>(),
-        "_postman_variable_scope": "environment",
-    })
+    export_environment_with_warnings(environment).0
+}
+
+pub fn export_environment_with_warnings(
+    environment: &Environment,
+) -> (Value, Vec<PostmanExportWarning>) {
+    let mut warnings = Vec::new();
+    if environment
+        .values
+        .iter()
+        .any(|variable| variable.secret_ref.is_some())
+    {
+        warnings.push(PostmanExportWarning {
+            path: environment.name.clone(),
+            code: "KEYCHAIN_SECRET_OMITTED".to_owned(),
+            message: "OS-keychain secret values were omitted from this Postman export.".to_owned(),
+        });
+    }
+    let mut environment = environment.clone();
+    crate::secrets::redact_environment_secrets(&mut environment);
+    (
+        json!({
+            "id": environment.id,
+            "name": environment.name,
+            "values": environment.values.iter().map(export_variable).collect::<Vec<_>>(),
+            "_postman_variable_scope": "environment",
+        }),
+        warnings,
+    )
 }
 
 pub fn collection_contains_secrets(collection: &Collection) -> bool {
-    collection.variables.iter().any(|variable| variable.secret)
+    has_secret_refs(collection)
+        || collection.variables.iter().any(|variable| variable.secret)
         || auth_has_secret(&collection.auth)
         || items_have_secrets(&collection.items)
+}
+
+fn has_secret_refs(collection: &Collection) -> bool {
+    collection
+        .variables
+        .iter()
+        .any(|variable| variable.secret_ref.is_some())
+        || auth_has_refs(&collection.auth)
+        || items_have_refs(&collection.items)
+}
+
+fn items_have_refs(items: &[Item]) -> bool {
+    items.iter().any(|item| match item {
+        Item::Folder(folder) => {
+            folder
+                .variables
+                .iter()
+                .any(|variable| variable.secret_ref.is_some())
+                || auth_has_refs(&folder.auth)
+                || items_have_refs(&folder.items)
+        }
+        Item::Request(request) => {
+            auth_has_refs(&request.auth)
+                || request
+                    .headers
+                    .iter()
+                    .any(|entry| entry.secret_ref.is_some())
+                || request
+                    .url
+                    .query
+                    .iter()
+                    .any(|entry| entry.secret_ref.is_some())
+                || matches!(
+                    &request.body,
+                    RequestBody::Urlencoded { entries }
+                        if entries.iter().any(|entry| entry.secret_ref.is_some())
+                )
+        }
+    })
+}
+
+fn auth_has_refs(auth: &Auth) -> bool {
+    auth.password_ref.is_some()
+        || auth.token_ref.is_some()
+        || auth.value_ref.is_some()
+        || auth
+            .oauth2
+            .as_ref()
+            .is_some_and(|oauth2| oauth2.token_ref.is_some())
 }
 
 fn items_have_secrets(items: &[Item]) -> bool {
     items.iter().any(|item| match item {
         Item::Folder(folder) => {
-            folder.variables.iter().any(|variable| variable.secret)
+            folder
+                .variables
+                .iter()
+                .any(|variable| variable.secret || variable.secret_ref.is_some())
                 || auth_has_secret(&folder.auth)
                 || items_have_secrets(&folder.items)
         }
-        Item::Request(request) => auth_has_secret(&request.auth),
+        Item::Request(request) => {
+            auth_has_secret(&request.auth)
+                || request
+                    .headers
+                    .iter()
+                    .any(|entry| entry.secret_ref.is_some())
+                || request
+                    .url
+                    .query
+                    .iter()
+                    .any(|entry| entry.secret_ref.is_some())
+                || matches!(
+                    &request.body,
+                    RequestBody::Urlencoded { entries }
+                        if entries.iter().any(|entry| entry.secret_ref.is_some())
+                )
+        }
     })
 }
 
 fn auth_has_secret(auth: &Auth) -> bool {
-    auth.password
-        .as_deref()
-        .is_some_and(|value| !value.is_empty())
+    auth.password_ref.is_some()
+        || auth.token_ref.is_some()
+        || auth.value_ref.is_some()
+        || auth
+            .oauth2
+            .as_ref()
+            .is_some_and(|oauth2| oauth2.token_ref.is_some())
+        || auth
+            .password
+            .as_deref()
+            .is_some_and(|value| !value.is_empty())
         || auth.token.as_deref().is_some_and(|value| !value.is_empty())
         || auth.value.as_deref().is_some_and(|value| !value.is_empty())
 }
 
-fn export_item(item: &Item) -> Value {
+fn export_items(
+    items: &[Item],
+    parent_path: &str,
+    warnings: &mut Vec<PostmanExportWarning>,
+) -> Vec<Value> {
+    items
+        .iter()
+        .filter_map(|item| export_item(item, parent_path, warnings))
+        .collect()
+}
+
+fn export_item(
+    item: &Item,
+    parent_path: &str,
+    warnings: &mut Vec<PostmanExportWarning>,
+) -> Option<Value> {
     match item {
-        Item::Folder(folder) => export_folder(folder),
-        Item::Request(request) => export_request(request),
+        Item::Folder(folder) => Some(export_folder(folder, parent_path, warnings)),
+        Item::Request(request) if request.protocol == RequestProtocol::Http => {
+            Some(export_request(request))
+        }
+        Item::Request(request) => {
+            warnings.push(PostmanExportWarning {
+                path: format!("{parent_path}/{}", request.name),
+                code: "UNSUPPORTED_PROTOCOL".to_owned(),
+                message: format!(
+                    "Request '{}' uses unsupported protocol '{:?}' and was skipped.",
+                    request.name, request.protocol
+                ),
+            });
+            None
+        }
     }
 }
 
-fn export_folder(folder: &Folder) -> Value {
+fn export_folder(
+    folder: &Folder,
+    parent_path: &str,
+    warnings: &mut Vec<PostmanExportWarning>,
+) -> Value {
+    let path = format!("{parent_path}/{}", folder.name);
     let mut object = Map::new();
     object.insert("name".to_owned(), Value::String(folder.name.clone()));
     if !folder.description.is_empty() {
@@ -90,7 +243,7 @@ fn export_folder(folder: &Folder) -> Value {
     }
     object.insert(
         "item".to_owned(),
-        Value::Array(folder.items.iter().map(export_item).collect()),
+        Value::Array(export_items(&folder.items, &path, warnings)),
     );
     if !folder.variables.is_empty() {
         object.insert(

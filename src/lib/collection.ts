@@ -27,6 +27,8 @@ const DEFAULT_SETTINGS: RequestSettings_Serialize = {
   followRedirects: true,
   maxRedirects: 10,
   timeoutMs: 30_000,
+  connectTimeoutMs: 10_000,
+  subprotocols: [],
   verifyTls: true,
   http2: true,
 };
@@ -432,6 +434,7 @@ export function newRequestItem(
     id: newId(),
     name,
     description: "",
+    protocol: "http",
     method,
     url: { raw: rawUrl, query: [], pathVariables: [] },
     headers: [],
@@ -621,6 +624,7 @@ export function draftFromRequest(request: Request): Draft {
   }
 
   return {
+    protocol: request.protocol ?? "http",
     method: request.method,
     url: request.url.raw,
     params: ensureTrailingRow(params),
@@ -703,6 +707,7 @@ export function requestFromDraft(input: {
     id: requestId,
     name,
     description: existing?.description ?? "",
+    protocol: draft.protocol,
     method: draft.method,
     url: {
       raw: buildUrlWithParams(draft.url, draft.params),

@@ -43,6 +43,8 @@ function baseInput() {
       followRedirects: false,
       maxRedirects: 10,
       timeoutMs: 30_000,
+      connectTimeoutMs: 10_000,
+      subprotocols: [],
       verifyTls: true,
       http2: true,
     },

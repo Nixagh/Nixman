@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   findItemParentId,
+  draftFromRequest,
   itemContainsId,
   moveItem,
   newFolderItem,
   newRequestItem,
+  requestFromDraft,
   treeItemDropPosition,
   validateTreeItemMove,
 } from "./collection";
@@ -30,6 +32,40 @@ function ids(items: Collection["items"]): string[] {
     item.type === "folder" ? `${item.id}[${ids(item.items)}]` : item.id,
   );
 }
+
+describe("collection request protocol", () => {
+  it("defaults new requests to HTTP", () => {
+    expect(newRequestItem("Request", "GET", "").protocol).toBe("http");
+  });
+
+  it("preserves WebSocket protocol and connection settings through drafts", () => {
+    const request = newRequestItem("Socket", "GET", "wss://example.test", {
+      followRedirects: true,
+      maxRedirects: 10,
+      timeoutMs: 30_000,
+      connectTimeoutMs: 2_500,
+      subprotocols: ["chat"],
+      verifyTls: false,
+      http2: true,
+    });
+    request.protocol = "websocket";
+
+    const draft = draftFromRequest(request);
+    expect(draft.protocol).toBe("websocket");
+    expect(draft.settings).toMatchObject({
+      connectTimeoutMs: 2_500,
+      subprotocols: ["chat"],
+    });
+
+    const converted = requestFromDraft({
+      requestId: request.id,
+      name: request.name,
+      draft,
+    });
+    expect(converted.protocol).toBe("websocket");
+    expect(converted.settings).toEqual(draft.settings);
+  });
+});
 
 describe("collection tree moves", () => {
   it("appends requests and folders to a destination folder", () => {

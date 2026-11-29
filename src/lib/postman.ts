@@ -11,6 +11,7 @@ import {
 } from "./ipc/postman";
 import { useDialogStore } from "@/stores/dialog";
 import { useToastStore } from "@/stores/toast";
+import { exportNativeCollection } from "./ipc/library";
 
 function authHasSecret(auth: {
   password?: string;
@@ -46,6 +47,21 @@ export function environmentContainsSecrets(
   return environment.values.some((variable) => variable.secret);
 }
 
+function collectionHasKeychainRefs(collection: Collection_Serialize): boolean {
+  const itemHasRefs = (items: Item_Serialize[]): boolean =>
+    items.some((item) => {
+      if (item.type === "folder") {
+        return item.variables.some((variable) => Boolean(variable.secretRef)) ||
+          Boolean(item.auth.passwordRef || item.auth.tokenRef || item.auth.valueRef || item.auth.oauth2?.tokenRef) ||
+          itemHasRefs(item.items);
+      }
+      return Boolean(item.auth.passwordRef || item.auth.tokenRef || item.auth.valueRef || item.auth.oauth2?.tokenRef);
+    });
+  return collection.variables.some((variable) => Boolean(variable.secretRef)) ||
+    Boolean(collection.auth.passwordRef || collection.auth.tokenRef || collection.auth.valueRef || collection.auth.oauth2?.tokenRef) ||
+    itemHasRefs(collection.items);
+}
+
 function fileName(name: string, suffix: string): string {
   const withoutInvalid = name
     .trim()
@@ -69,6 +85,38 @@ async function confirmSecrets(): Promise<boolean> {
   });
 }
 
+export async function exportCollectionToNixman(
+  collection: Collection_Serialize,
+): Promise<void> {
+  if (collectionContainsSecrets(collection) && !(await confirmSecrets())) {
+    return;
+  }
+  const path = await save({
+    title: "Export Nixman collection",
+    defaultPath: fileName(collection.name, ".nixman.json"),
+    filters: [{ name: "Nixman collection", extensions: ["json"] }],
+  });
+  if (typeof path !== "string" || !path.trim()) {
+    return;
+  }
+  try {
+    const report = await exportNativeCollection(collection.id, path);
+    if (collectionHasKeychainRefs(collection)) {
+      useToastStore.getState().push(
+        "Exported keychain references are device-local; protected values are not included.",
+        "info",
+      );
+    }
+    useToastStore
+      .getState()
+      .push(`Nixman collection exported (${report.bytes} bytes)`, "success");
+  } catch (error) {
+    useToastStore
+      .getState()
+      .push(error instanceof Error ? error.message : String(error), "error");
+  }
+}
+
 export async function exportCollectionToPostman(
   collection: Collection_Serialize,
 ): Promise<void> {
@@ -85,6 +133,11 @@ export async function exportCollectionToPostman(
   }
   try {
     const report = await exportPostmanCollection(collection.id, path);
+    for (const warning of report.warnings) {
+      useToastStore
+        .getState()
+        .push(`${warning.path}: ${warning.message} (${warning.code})`, "info");
+    }
     useToastStore
       .getState()
       .push(`Collection exported (${report.bytes} bytes)`, "success");

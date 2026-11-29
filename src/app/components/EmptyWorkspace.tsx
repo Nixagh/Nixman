@@ -1,9 +1,10 @@
-import { Braces, Plus, Upload } from "lucide-react";
+import { Braces, Upload } from "lucide-react";
 
 import { useRequestStore } from "@/stores/request";
 import { useTransferStore } from "@/stores/transfer";
 
 import { Logo } from "./Logo";
+import { NewRequestMenu } from "./request/NewRequestMenu";
 
 export function EmptyWorkspace() {
   const newTab = useRequestStore((state) => state.newTab);
@@ -14,15 +15,7 @@ export function EmptyWorkspace() {
         <div className="flex h-[30px] items-center rounded-t-md border border-b-0 border-[var(--border)] bg-[var(--surface)] px-3 text-[11px] text-[var(--text-muted)]">
           No request open
         </div>
-        <button
-          type="button"
-          onClick={newTab}
-          aria-label="New request"
-          title="New request (Ctrl+N)"
-          className="mb-1 flex h-6 w-6 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
-        >
-          <Plus size={14} />
-        </button>
+        <NewRequestMenu onNew={newTab} />
       </div>
 
       <div className="flex flex-1 items-center justify-center overflow-auto px-4 py-6 lg:px-8 lg:py-10">
@@ -45,12 +38,21 @@ export function EmptyWorkspace() {
           <div className="mt-5 grid gap-2">
             <button
               type="button"
-              onClick={newTab}
+              onClick={() => newTab("http")}
               className="flex h-[34px] w-full items-center gap-2 rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 text-[12px] text-[var(--text)] transition-colors hover:bg-[var(--accent)]/15"
             >
               <Braces size={15} className="text-[var(--accent)]" />
               <span className="flex-1 text-left">New request</span>
               <kbd>Ctrl N</kbd>
+            </button>
+            <button
+              type="button"
+              onClick={() => newTab("websocket")}
+              className="flex h-[34px] w-full items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-3 text-[12px] text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface)]"
+            >
+              <Braces size={15} className="text-[var(--accent)]" />
+              <span className="flex-1 text-left">New WebSocket</span>
+              <span className="font-mono text-[9px] text-[var(--text-faint)]">ws / wss</span>
             </button>
             <button
               type="button"

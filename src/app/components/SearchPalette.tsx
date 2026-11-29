@@ -11,9 +11,11 @@ import {
   type Collection_Serialize as Collection,
   type HistoryEntry_Serialize,
   type Item_Serialize as Item,
+  type RequestProtocol,
 } from "@/lib/ipc/bindings";
 import { getHistory } from "@/lib/ipc/http";
 import { methodColor } from "@/lib/method";
+import { requestBadge } from "@/lib/protocol";
 import { useLibraryStore } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
 import { useSearchPaletteStore } from "@/stores/searchPalette";
@@ -26,6 +28,7 @@ type RequestHit = {
   key: string;
   name: string;
   method: string;
+  protocol: RequestProtocol;
   url: string;
   collectionId: string;
   requestId: string;
@@ -71,12 +74,13 @@ function collectRequests(collections: Collection[]): RequestHit[] {
         key: `request:${collection.id}:${item.id}`,
         name: item.name,
         method: item.method,
+        protocol: item.protocol,
         url,
         collectionId: collection.id,
         requestId: item.id,
         ancestorIds,
         path,
-        search: `${item.name} ${item.method} ${url} ${path}`.toLowerCase(),
+        search: `${item.name} ${item.method} ${item.protocol} ${url} ${path}`.toLowerCase(),
       });
     }
   };
@@ -273,9 +277,9 @@ export function SearchPalette() {
                   >
                     <span
                       className="w-[38px] shrink-0 font-mono text-[9px] font-bold"
-                      style={{ color: methodColor(hit.method) }}
+                      style={{ color: requestBadge(hit.protocol, hit.method).color }}
                     >
-                      {hit.method}
+                      {requestBadge(hit.protocol, hit.method).label}
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[11px] text-[var(--text)]">

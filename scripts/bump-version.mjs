@@ -5,7 +5,7 @@ import path from "node:path";
 const next = process.argv[2];
 if (!next || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(next)) {
   console.error("Usage: npm run version:bump -- <semver>");
-  console.error("Example: npm run version:bump -- 1.0.1");
+  console.error("Example: npm run version:bump -- 1.1.1");
   process.exit(1);
 }
 

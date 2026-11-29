@@ -20,21 +20,23 @@ export function collectUsedVariableKeys(
       texts.push(row.key, row.value);
     }
   }
-  if (draft.bodyMode === "raw") {
-    texts.push(draft.bodyText);
-  }
-  if (draft.bodyMode === "urlencoded" || draft.bodyMode === "formData") {
-    for (const row of draft.bodyEntries) {
-      if (row.enabled) {
-        texts.push(row.key, row.value);
+  if (draft.protocol === "http") {
+    if (draft.bodyMode === "raw") {
+      texts.push(draft.bodyText);
+    }
+    if (draft.bodyMode === "urlencoded" || draft.bodyMode === "formData") {
+      for (const row of draft.bodyEntries) {
+        if (row.enabled) {
+          texts.push(row.key, row.value);
+        }
       }
     }
-  }
-  if (draft.bodyMode === "binary") {
-    texts.push(draft.binaryPath);
-  }
-  if (draft.bodyMode === "graphql") {
-    texts.push(draft.graphqlQuery, draft.graphqlVariables, draft.graphqlOperationName);
+    if (draft.bodyMode === "binary") {
+      texts.push(draft.binaryPath);
+    }
+    if (draft.bodyMode === "graphql") {
+      texts.push(draft.graphqlQuery, draft.graphqlVariables, draft.graphqlOperationName);
+    }
   }
   if (draft.auth.type !== "inherit" && draft.auth.type !== "none") {
     texts.push(
@@ -45,12 +47,20 @@ export function collectUsedVariableKeys(
       draft.auth.value,
     );
   }
+  if (draft.auth.type === "oauth2" && draft.auth.oauth2) {
+    texts.push(
+      draft.auth.oauth2.authorizationUrl,
+      draft.auth.oauth2.tokenUrl,
+      draft.auth.oauth2.clientId,
+      draft.auth.oauth2.audience ?? "",
+      ...draft.auth.oauth2.scopes,
+    );
+  }
 
-  const scripts = [
-    draft.scripts.preRequest,
-    draft.scripts.tests,
-    ...inheritedScripts,
-  ];
+  const scripts =
+    draft.protocol === "http"
+      ? [draft.scripts.preRequest, draft.scripts.tests, ...inheritedScripts]
+      : [];
   texts.push(...scripts);
 
   const keys = new Set(extractTokens(texts));

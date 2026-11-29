@@ -57,6 +57,7 @@ async fn get_json_response_and_spill_file() {
         key: "Accept".to_owned(),
         value: "application/json".to_owned(),
         enabled: true,
+        secret_ref: None,
     });
     let (_dir, path) = temp_path("body.bin");
 
@@ -101,6 +102,7 @@ async fn post_raw_json_sets_content_type() {
         key: "tenant".to_owned(),
         value: "acme".to_owned(),
         enabled: true,
+        secret_ref: None,
     });
     spec.body = RequestBody::Raw {
         content: r#"{"a":1}"#.to_owned(),
@@ -273,6 +275,7 @@ async fn manual_authorization_header_overrides_auth() {
         key: "Authorization".to_owned(),
         value: "Manual xyz".to_owned(),
         enabled: true,
+        secret_ref: None,
     });
     let (_dir, path) = temp_path("override.bin");
     let envelope = send_request(
@@ -333,11 +336,13 @@ async fn sends_urlencoded_body() {
                 key: "a".to_owned(),
                 value: "1".to_owned(),
                 enabled: true,
+                secret_ref: None,
             },
             HeaderEntry {
                 key: "b".to_owned(),
                 value: "hello world".to_owned(),
                 enabled: true,
+                secret_ref: None,
             },
         ],
     };
@@ -652,6 +657,7 @@ async fn manual_cookie_header_skips_jar_cookies() {
         key: "Cookie".to_owned(),
         value: "manual=1".to_owned(),
         enabled: true,
+        secret_ref: None,
     });
     let (_dir, manual_path) = temp_path("manual.bin");
     send_request(
@@ -953,6 +959,7 @@ async fn rejects_header_injection() {
         key: "X-Test".to_owned(),
         value: "value\r\nInjected: yes".to_owned(),
         enabled: true,
+        secret_ref: None,
     });
 
     let error = send_request(

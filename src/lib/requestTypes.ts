@@ -1,6 +1,10 @@
 import type { AuthDraft } from "./auth";
 import type { BodyEntryRow, RawLanguage } from "./body";
-import type { RequestSettings_Serialize, Scripts_Serialize } from "./ipc/bindings";
+import type {
+  RequestProtocol,
+  RequestSettings_Serialize,
+  Scripts_Serialize,
+} from "./ipc/bindings";
 import type { KeyValueRow } from "./rows";
 
 export type RequestTab =
@@ -19,6 +23,7 @@ export type BodyMode =
   | "graphql";
 
 export type Draft = {
+  protocol: RequestProtocol;
   method: string;
   url: string;
   params: KeyValueRow[];

@@ -5,6 +5,7 @@ export type KeyValueRow = {
   key: string;
   value: string;
   enabled: boolean;
+  secretRef?: string;
 };
 
 export function createRow(initial: Partial<Omit<KeyValueRow, "id">> = {}): KeyValueRow {

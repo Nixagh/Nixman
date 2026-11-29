@@ -26,7 +26,6 @@ const extensions = new Set([
   ".appimage",
   ".deb",
   ".rpm",
-  ".tar.gz",
 ]);
 
 function run(command, commandArgs) {

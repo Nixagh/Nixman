@@ -35,6 +35,15 @@ pub enum CoreError {
     #[error("request cancelled")]
     Cancelled,
 
+    #[error("keychain error: {0}")]
+    Keychain(String),
+
+    #[error("OAuth2 error: {0}")]
+    OAuth(String),
+
+    #[error("authorization required")]
+    AuthRequired,
+
     #[error("script error: {0}")]
     Script(String),
 
@@ -61,6 +70,9 @@ impl CoreError {
             Self::Timeout => "TIMEOUT",
             Self::Tls(_) => "TLS",
             Self::Cancelled => "CANCELLED",
+            Self::Keychain(_) => "KEYCHAIN",
+            Self::OAuth(_) => "OAUTH",
+            Self::AuthRequired => "AUTH_REQUIRED",
             Self::Script(_) => "SCRIPT",
             Self::Import(_) => "IMPORT",
             Self::Export(_) => "EXPORT",
@@ -70,6 +82,6 @@ impl CoreError {
 
     /// Whether retrying the same operation may succeed without user changes.
     pub fn retryable(&self) -> bool {
-        matches!(self, Self::Network(_) | Self::Timeout)
+        matches!(self, Self::Network(_) | Self::Timeout | Self::OAuth(_))
     }
 }

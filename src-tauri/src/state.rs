@@ -4,10 +4,13 @@ use std::{
     sync::{Arc, Mutex},
 };
 
+use crate::oauth2::{OAuth2Service, ReqwestTransport};
 use nixman_core::{
     http::HttpEngine,
     model::{BodyKind, ResponseEnvelope},
+    secrets::{OsSecretStore, SecretStore},
     storage::{Library, history::HistoryStore},
+    ws::WsHandle,
 };
 use tauri::Manager;
 use tokio::sync::Semaphore;
@@ -33,11 +36,15 @@ pub struct AppState {
     pub engine: Arc<HttpEngine>,
     pub semaphore: Arc<Semaphore>,
     pub cancellations: Arc<Mutex<HashMap<String, CancellationToken>>>,
+    pub ws_connections: Arc<Mutex<HashMap<String, Arc<WsHandle>>>>,
+    pub ws_connect_lock: Arc<tokio::sync::Mutex<()>>,
     cache: Arc<Mutex<ResponseCache>>,
     pub responses_dir: PathBuf,
     pub config_dir: PathBuf,
     pub library: Mutex<Library>,
     pub history: HistoryStore,
+    pub secret_store: Arc<dyn SecretStore>,
+    pub oauth2: Arc<OAuth2Service>,
     pub data_operation: Arc<tokio::sync::RwLock<()>>,
 }
 
@@ -60,17 +67,37 @@ impl AppState {
             tracing::warn!(%error, "failed to compact history");
         }
 
+        let secret_store: Arc<dyn SecretStore> = Arc::new(OsSecretStore::new());
+        let oauth2 = Arc::new(OAuth2Service::new(
+            secret_store.clone(),
+            Arc::new(ReqwestTransport::new()?),
+        ));
+
         Ok(Self {
             engine: Arc::new(HttpEngine::with_default_cookie_file(Some(cookie_path))?),
             semaphore: Arc::new(Semaphore::new(6)),
             cancellations: Arc::new(Mutex::new(HashMap::new())),
+            ws_connections: Arc::new(Mutex::new(HashMap::new())),
+            ws_connect_lock: Arc::new(tokio::sync::Mutex::new(())),
             cache: Arc::new(Mutex::new(ResponseCache::default())),
             responses_dir,
             config_dir: app.path().app_config_dir()?,
             library: Mutex::new(library),
             history,
+            secret_store,
+            oauth2,
             data_operation: Arc::new(tokio::sync::RwLock::new(())),
         })
+    }
+
+    pub fn shutdown_ws(&self) {
+        let connections = self
+            .ws_connections
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        for connection in connections.values() {
+            connection.abort();
+        }
     }
 
     pub fn output_path(&self, request_id: &str) -> PathBuf {

@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { Plus, X } from "lucide-react";
+import { X } from "lucide-react";
 import {
   useCallback,
   useEffect,
@@ -9,16 +9,18 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
-import { methodColor } from "@/lib/method";
+import type { RequestProtocol } from "@/lib/ipc/bindings";
+import { requestBadge } from "@/lib/protocol";
 import { useRequestStore, type RequestTabState } from "@/stores/request";
 
+import { NewRequestMenu } from "./NewRequestMenu";
 import { partitionTabStrip, type TabDropPosition } from "./tabStripLayout";
 
 type RequestTabStripProps = {
   tabs: RequestTabState[];
   activeTabId: string | null;
   onActivate: (tabId: string) => void;
-  onNew: () => void;
+  onNew: (protocol: RequestProtocol) => void;
   onClose: (tabId: string) => void;
 };
 
@@ -189,9 +191,9 @@ export function RequestTabStrip({
           >
             <span
               className="font-mono text-[9px] font-bold"
-              style={{ color: methodColor(tab.draft.method) }}
+              style={{ color: requestBadge(tab.draft.protocol, tab.draft.method).color }}
             >
-              {tab.draft.method}
+              {requestBadge(tab.draft.protocol, tab.draft.method).label}
             </span>
             <span className="max-w-[140px] truncate">{tab.name}</span>
             {tab.dirty ? (
@@ -252,9 +254,9 @@ export function RequestTabStrip({
             >
               <span
                 className="font-mono text-[9px] font-bold"
-                style={{ color: methodColor(value.draft.method) }}
+                style={{ color: requestBadge(value.draft.protocol, value.draft.method).color }}
               >
-                {value.draft.method}
+                {requestBadge(value.draft.protocol, value.draft.method).label}
               </span>
               <span className="max-w-[140px] truncate">{value.name}</span>
               {value.dirty ? (
@@ -299,9 +301,9 @@ export function RequestTabStrip({
                 >
                   <span
                     className="w-[30px] shrink-0 font-mono text-[9px] font-bold"
-                    style={{ color: methodColor(value.draft.method) }}
+                    style={{ color: requestBadge(value.draft.protocol, value.draft.method).color }}
                   >
-                    {value.draft.method}
+                    {requestBadge(value.draft.protocol, value.draft.method).label}
                   </span>
                   <span className="min-w-0 flex-1 truncate">{value.name}</span>
                   {value.dirty ? (
@@ -317,15 +319,7 @@ export function RequestTabStrip({
         </DropdownMenu.Root>
       ) : null}
 
-      <button
-        type="button"
-        onClick={onNew}
-        aria-label="New request"
-        title="New request (Ctrl+N)"
-        className="mb-1 flex h-6 w-6 shrink-0 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
-      >
-        <Plus size={14} />
-      </button>
+      <NewRequestMenu onNew={onNew} />
     </div>
   );
 }

@@ -141,7 +141,7 @@ Các script Node trong `scripts/` dùng cho CI/release, không liên quan sandbo
 | `npm run check:bindings` | Regenerate bindings và fail nếu file thay đổi |
 | `npm run release:build` | Build installer, checksum, copy artifacts vào `release/v<version>/`, tạo manifest |
 | `npm run release:build -- --no-build` | Chỉ đóng gói artifacts đã build |
-| `npm run version:bump -- 1.0.1` | Cập nhật version đồng bộ package/Cargo/Tauri |
+| `npm run version:bump -- 1.1.1` | Cập nhật version đồng bộ package/Cargo/Tauri |
 
 `release:build` **không** tag, push hay publish — các bước đó vẫn làm thủ công sau
 QA/dogfood.

@@ -31,7 +31,16 @@ pub struct ImportReport {
 
 #[derive(Debug, Clone, Serialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
+pub struct PostmanExportWarning {
+    pub path: String,
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
 pub struct PostmanExportReport {
     pub bytes: u32,
     pub contains_secrets: bool,
+    pub warnings: Vec<PostmanExportWarning>,
 }

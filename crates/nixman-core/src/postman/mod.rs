@@ -6,9 +6,14 @@ mod export;
 mod import;
 mod report;
 
-pub use export::{collection_contains_secrets, export_collection, export_environment};
+pub use export::{
+    collection_contains_secrets, export_collection, export_collection_with_warnings,
+    export_environment, export_environment_with_warnings,
+};
 pub use import::{ImportPayload, ImportedCollection, ImportedEnvironment, import_postman};
-pub use report::{ImportCounts, ImportReport, ImportWarning, PostmanExportReport};
+pub use report::{
+    ImportCounts, ImportReport, ImportWarning, PostmanExportReport, PostmanExportWarning,
+};
 
 pub fn import_document(text: &str) -> crate::error::CoreResult<ImportPayload> {
     if let Some(result) = crate::openapi::try_import(text) {

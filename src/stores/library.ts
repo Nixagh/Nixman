@@ -18,8 +18,10 @@ import {
 import type {
   ApplicationDataMigration,
   AppSettings_Serialize,
+  Auth_Serialize,
   Collection_Serialize,
   Environment_Serialize,
+  Item_Serialize,
   ScriptScopeVariable,
   Variable_Serialize,
 } from "@/lib/ipc/bindings";
@@ -120,12 +122,57 @@ function sortByName<T extends { name: string }>(items: T[]): T[] {
   );
 }
 
+function sanitizeSecretValues<T extends { value: string; secretRef?: string }>(
+  values: T[],
+): T[] {
+  return values.map((value) =>
+    value.secretRef ? { ...value, value: "" } : value,
+  );
+}
+
+function sanitizeAuth(auth: Auth_Serialize): Auth_Serialize {
+  return {
+    ...auth,
+    ...(auth.passwordRef ? { password: "" } : {}),
+    ...(auth.tokenRef ? { token: "" } : {}),
+    ...(auth.valueRef ? { value: "" } : {}),
+  };
+}
+
+function sanitizeItems(items: Item_Serialize[]): Item_Serialize[] {
+  return items.map((item) =>
+    item.type === "folder"
+      ? {
+          ...item,
+          variables: sanitizeSecretValues(item.variables),
+          auth: sanitizeAuth(item.auth),
+          items: sanitizeItems(item.items),
+        }
+      : {
+          ...item,
+          headers: item.headers.map((header) =>
+            header.secretRef ? { ...header, value: "" } : header,
+          ),
+          auth: sanitizeAuth(item.auth),
+        },
+  );
+}
+
+function sanitizeCollection(collection: Collection_Serialize): Collection_Serialize {
+  return {
+    ...collection,
+    variables: sanitizeSecretValues(collection.variables),
+    auth: sanitizeAuth(collection.auth),
+    items: sanitizeItems(collection.items),
+  };
+}
+
 function mergeScriptVariables(
   existing: Variable_Serialize[],
   updates: ScriptScopeVariable[],
 ): Variable_Serialize[] {
   const updateMap = new Map(
-    updates.map((variable) => [variable.key, variable.value]),
+    updates.map((variable) => [variable.key, variable]),
   );
   const merged: Variable_Serialize[] = [];
   for (const variable of existing) {
@@ -133,13 +180,26 @@ function mergeScriptVariables(
       merged.push(variable);
       continue;
     }
-    if (updateMap.has(variable.key)) {
-      merged.push({ ...variable, value: updateMap.get(variable.key) ?? "" });
+    const update = updateMap.get(variable.key);
+    if (update) {
+      merged.push({
+        ...variable,
+        value: update.value,
+        secretRef: update.secretRef ?? variable.secretRef ?? undefined,
+      });
       updateMap.delete(variable.key);
+    } else {
+      merged.push(variable);
     }
   }
-  for (const [key, value] of updateMap) {
-    merged.push({ key, value, enabled: true, secret: false });
+  for (const [key, update] of updateMap) {
+    merged.push({
+      key,
+      value: update.value,
+      enabled: true,
+      secret: false,
+      secretRef: update.secretRef ?? undefined,
+    });
   }
   return merged;
 }
@@ -243,7 +303,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       set((state) => ({
         collections: sortByName(
           state.collections.map((current) =>
-            current.id === collection.id ? collection : current,
+            current.id === collection.id ? sanitizeCollection(collection) : current,
           ),
         ),
         dirtyCollectionIds: state.dirtyCollectionIds.filter(
@@ -333,7 +393,9 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
       set((state) => ({
         environments: sortByName(
           state.environments.map((current) =>
-            current.id === environment.id ? environment : current,
+            current.id === environment.id
+              ? { ...environment, values: sanitizeSecretValues(environment.values) }
+              : current,
           ),
         ),
         dirtyEnvironmentIds: state.dirtyEnvironmentIds.filter(
@@ -392,7 +454,7 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
   saveGlobals: async (values) => {
     try {
       await saveGlobalsApi(values);
-      set({ globals: values, dirtyGlobals: false, error: null });
+      set({ globals: sanitizeSecretValues(values), dirtyGlobals: false, error: null });
       return true;
     } catch (error) {
       set({ error: errorMessage(error) });

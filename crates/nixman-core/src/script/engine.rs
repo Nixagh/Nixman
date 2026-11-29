@@ -262,6 +262,7 @@ fn from_map(values: &BTreeMap<String, serde_json::Value>) -> Vec<ScriptScopeVari
                 serde_json::Value::Null => String::new(),
                 other => other.to_string(),
             },
+            secret_ref: None,
         })
         .collect()
 }

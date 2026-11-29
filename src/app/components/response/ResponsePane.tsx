@@ -49,10 +49,11 @@ export function ResponsePane() {
   }
 
   const envelope = response.envelope;
+  const isHistory = response.source === "history";
   const scriptTests = response.scriptTests;
   const scriptErrors = response.scriptErrors;
   const scriptConsole = response.scriptConsole;
-  const panels: Panel[] = ["body", "headers", "cookies"];
+  const panels: Panel[] = isHistory ? ["body"] : ["body", "headers", "cookies"];
   if (scriptTests.length > 0 || scriptErrors.length > 0) {
     panels.push("tests");
   }
@@ -76,6 +77,8 @@ export function ResponsePane() {
   const viewerText =
     filterResult?.ok === true ? filterResult.text : displayText;
   const canLoadFull =
+    !isHistory &&
+    response.bodyCached === true &&
     envelope?.body.kind === "text" &&
     envelope.body.sizeBytes > envelope.body.previewBytes &&
     response.fullBody === null;
@@ -90,7 +93,7 @@ export function ResponsePane() {
   };
 
   const saveBody = async () => {
-    if (!envelope) {
+    if (!envelope || isHistory || response.bodyCached !== true) {
       return;
     }
     const path = await resolveSavePath(
@@ -113,7 +116,7 @@ export function ResponsePane() {
 
   return (
     <section
-      data-request-id={envelope?.requestId ?? undefined}
+      data-request-id={isHistory ? undefined : (envelope?.requestId ?? undefined)}
       style={
         collapsed
           ? undefined
@@ -134,6 +137,11 @@ export function ResponsePane() {
           {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
         <span className="text-[11px] font-medium">Response</span>
+        {isHistory ? (
+          <span className="rounded border border-[var(--border)] px-1.5 py-0.5 text-[9px] text-[var(--text-faint)]">
+            History preview
+          </span>
+        ) : null}
 
         <div
           className="ml-1 flex min-w-0 items-center gap-1.5 truncate text-[10px] text-[var(--text-muted)]"
@@ -158,7 +166,7 @@ export function ResponsePane() {
               <span>· {formatMs(envelope.timings.totalMs)}</span>
               <span>· {formatBytes(envelope.body.sizeBytes)}</span>
               <span className="hidden lg:inline">
-                · TTFB {formatMs(envelope.timings.ttfbMs)}
+                · TTFB {isHistory ? "—" : formatMs(envelope.timings.ttfbMs)}
               </span>
             </>
           ) : response.phase === "error" && response.error ? (
@@ -429,16 +437,18 @@ export function ResponsePane() {
                   </button>
                 ) : null}
 
-                <button
-                  type="button"
-                  onClick={() => void saveBody()}
-                  title="Save response body"
-                  aria-label="Save response body"
-                  className="flex h-[22px] items-center gap-1 rounded border border-[var(--border)] px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-                >
-                  <Download size={11} />
-                  Save
-                </button>
+                {!isHistory ? (
+                  <button
+                    type="button"
+                    onClick={() => void saveBody()}
+                    title="Save response body"
+                    aria-label="Save response body"
+                    className="flex h-[22px] items-center gap-1 rounded border border-[var(--border)] px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                  >
+                    <Download size={11} />
+                    Save
+                  </button>
+                ) : null}
               </div>
 
               {panel === "body" ? (
@@ -507,7 +517,9 @@ export function ResponsePane() {
                   ) : (
                     <div className="flex flex-1 items-center justify-center px-6 text-center text-[11px] text-[var(--text-faint)]">
                       Binary response · {formatBytes(envelope.body.sizeBytes)}.
-                      Use Save to export the exact bytes.
+                      {isHistory
+                        ? " Body bytes were not retained in history."
+                        : " Use Save to export the exact bytes."}
                     </div>
                   )}
                 </div>

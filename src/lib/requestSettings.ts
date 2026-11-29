@@ -10,9 +10,18 @@ export const FALLBACK_REQUEST_SETTINGS: RequestSettings_Serialize = {
   followRedirects: true,
   maxRedirects: 10,
   timeoutMs: 30_000,
+  connectTimeoutMs: 10_000,
+  subprotocols: [],
   verifyTls: true,
   http2: true,
 };
+
+function normalizeSubprotocols(saved?: string[] | null): string[] {
+  if (!Array.isArray(saved)) {
+    return [];
+  }
+  return [...new Set(saved.filter((item) => typeof item === "string").map((item) => item.trim()).filter(Boolean))];
+}
 
 export function normalizeRequestSettings(
   saved?: Partial<RequestSettings_Serialize> | null,
@@ -22,6 +31,9 @@ export function normalizeRequestSettings(
       saved?.followRedirects ?? FALLBACK_REQUEST_SETTINGS.followRedirects,
     maxRedirects: saved?.maxRedirects ?? FALLBACK_REQUEST_SETTINGS.maxRedirects,
     timeoutMs: saved?.timeoutMs ?? FALLBACK_REQUEST_SETTINGS.timeoutMs,
+    connectTimeoutMs:
+      saved?.connectTimeoutMs ?? FALLBACK_REQUEST_SETTINGS.connectTimeoutMs,
+    subprotocols: normalizeSubprotocols(saved?.subprotocols),
     verifyTls: saved?.verifyTls ?? FALLBACK_REQUEST_SETTINGS.verifyTls,
     http2: saved?.http2 ?? FALLBACK_REQUEST_SETTINGS.http2,
   };
@@ -37,6 +49,8 @@ export function requestSettingsFromApp(
     followRedirects: settings.followRedirects,
     maxRedirects: settings.maxRedirects,
     timeoutMs: settings.defaultTimeoutMs,
+    connectTimeoutMs: FALLBACK_REQUEST_SETTINGS.connectTimeoutMs,
+    subprotocols: [],
     verifyTls: settings.verifyTls,
     http2: settings.http2,
   };

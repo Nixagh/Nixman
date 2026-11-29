@@ -12,7 +12,7 @@ import { createRow } from "./rows";
 
 function collection(auth: Collection_Serialize["auth"]): Collection_Serialize {
   return {
-    schemaVersion: 1,
+    schemaVersion: 3,
     kind: "collection",
     id: "collection-1",
     name: "Payments",
@@ -113,6 +113,32 @@ describe("auth serialization", () => {
     });
   });
 
+  it("preserves keychain references without inventing plaintext", () => {
+    expect(
+      authToPayload(authFromSaved({ type: "bearer", tokenRef: "nixman:token" })),
+    ).toEqual({ type: "bearer", token: "", tokenRef: "nixman:token" });
+  });
+
+  it("serializes only public OAuth2 configuration", () => {
+    const oauth2 = {
+      profileId: "profile-1",
+      authorizationUrl: "https://provider.test/authorize",
+      tokenUrl: "https://provider.test/token",
+      clientId: "client-1",
+      scopes: ["openid"],
+      audience: "",
+      callbackPort: undefined,
+      tokenRef: "nixman:oauth",
+    };
+    expect(authToPayload(authFromSaved({ type: "oauth2", oauth2 }))).toEqual({
+      type: "oauth2",
+      oauth2,
+    });
+  });
+
+  it("fails closed for unknown auth types", () => {
+    expect(authFromSaved({ type: "future-auth" }).type).toBe("none");
+  });
   it("warns when a manual Authorization header overrides auth", () => {
     const headers = [
       createRow({ key: "Authorization", value: "Manual", enabled: true }),

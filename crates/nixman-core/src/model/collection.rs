@@ -1,15 +1,22 @@
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 use super::request::{HeaderEntry, RequestBody};
 
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 pub(crate) fn default_schema_version() -> u32 {
-    SCHEMA_VERSION
+    1
 }
 
 pub(crate) fn default_true() -> bool {
     true
+}
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionExportReport {
+    pub bytes: u32,
+    pub contains_secrets: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -102,6 +109,9 @@ pub struct Request {
     pub name: String,
     #[serde(default)]
     pub description: String,
+    #[serde(default, deserialize_with = "deserialize_protocol")]
+    #[specta(type = RequestProtocol)]
+    pub protocol: RequestProtocol,
     #[serde(default = "default_method")]
     pub method: String,
     #[serde(default)]
@@ -132,6 +142,7 @@ impl Request {
             id: super::new_id(),
             name: name.into(),
             description: String::new(),
+            protocol: RequestProtocol::Http,
             method: method.into(),
             url: UrlSpec {
                 raw: raw_url.into(),
@@ -186,6 +197,8 @@ pub struct Variable {
     pub enabled: bool,
     #[serde(default)]
     pub secret: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_ref: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -205,6 +218,14 @@ pub struct Auth {
     pub value: Option<String>,
     #[serde(rename = "in", default, skip_serializing_if = "Option::is_none")]
     pub location: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub password_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value_ref: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth2: Option<OAuth2Config>,
 }
 
 fn default_auth_kind() -> String {
@@ -221,8 +242,45 @@ impl Default for Auth {
             key: None,
             value: None,
             location: None,
+            password_ref: None,
+            token_ref: None,
+            value_ref: None,
+            oauth2: None,
         }
     }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct OAuth2Config {
+    pub profile_id: String,
+    pub authorization_url: String,
+    pub token_url: String,
+    pub client_id: String,
+    #[serde(default)]
+    pub scopes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub callback_port: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_ref: Option<String>,
+}
+
+fn deserialize_protocol<'de, D>(deserializer: D) -> Result<RequestProtocol, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    Ok(Option::<RequestProtocol>::deserialize(deserializer)?.unwrap_or_default())
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum RequestProtocol {
+    #[default]
+    Http,
+    Websocket,
+    Grpc,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -234,6 +292,10 @@ pub struct RequestSettings {
     pub max_redirects: u32,
     #[serde(default = "default_timeout_ms")]
     pub timeout_ms: u32,
+    #[serde(default = "default_connect_timeout_ms")]
+    pub connect_timeout_ms: u32,
+    #[serde(default)]
+    pub subprotocols: Vec<String>,
     #[serde(default = "default_true")]
     pub verify_tls: bool,
     #[serde(default = "default_true")]
@@ -248,12 +310,18 @@ fn default_timeout_ms() -> u32 {
     30_000
 }
 
+fn default_connect_timeout_ms() -> u32 {
+    10_000
+}
+
 impl Default for RequestSettings {
     fn default() -> Self {
         Self {
             follow_redirects: true,
             max_redirects: default_max_redirects(),
             timeout_ms: default_timeout_ms(),
+            connect_timeout_ms: default_connect_timeout_ms(),
+            subprotocols: Vec::new(),
             verify_tls: true,
             http2: true,
         }

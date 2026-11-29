@@ -4,8 +4,8 @@
 > toàn bộ tính năng AI, tài khoản, cloud sync và telemetry. Rust làm toàn bộ phần
 > lõi; UI web chạy trong Tauri webview.
 
-- **Trạng thái:** M0–M6 hoàn tất phần triển khai (2026-11-21); v1.0.0 release prep,
-  QA checklist và dogfood là bước cuối trước khi tag
+- **Trạng thái:** M0–M6c, WebSocket và keychain/OAuth2 (v1.1) đã triển khai (2026-11-29);
+  v1.0.1 đã phát hành, v1.1.0 chờ QA/dogfood trước khi tag
 - **Tên tạm:** Nixman (đổi được trước khi phát hành; mọi chỗ trong docs dùng tên này)
 - **Nền tảng:** Windows (ưu tiên phát triển), macOS, Linux
 - **Ngôn ngữ docs:** tiếng Việt; identifier/code/commit message dùng tiếng Anh

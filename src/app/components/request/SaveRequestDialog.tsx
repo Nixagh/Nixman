@@ -1,12 +1,12 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 
-import { listFolders } from "@/lib/collection";
 import type { Collection_Serialize } from "@/lib/ipc/bindings";
 import { useDialogStore } from "@/stores/dialog";
 import { useLibraryStore } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
 
 import { Modal } from "../ui/Modal";
+import { FolderTree } from "../ui/FolderTree";
 
 type SaveRequestDialogProps = {
   initialName: string;
@@ -29,12 +29,6 @@ export function SaveRequestDialog({
   );
   const [folderId, setFolderId] = useState("");
   const [saving, setSaving] = useState(false);
-
-  const collection = collections.find((item) => item.id === collectionId);
-  const folders = useMemo(
-    () => (collection ? listFolders(collection) : []),
-    [collection],
-  );
 
   const submit = async () => {
     if (!collectionId || !name.trim() || saving) {
@@ -73,7 +67,7 @@ export function SaveRequestDialog({
     <Modal
       title="Save request"
       onClose={onClose}
-      widthClass="max-w-[460px]"
+      widthClass="max-w-[520px]"
       footer={
         <>
           <button
@@ -113,45 +107,21 @@ export function SaveRequestDialog({
           />
         </label>
 
-        <label className="flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
           <span className="text-[10px] uppercase tracking-[0.06em] text-[var(--text-faint)]">
-            Collection
+            Destination
           </span>
-          <select
-            value={collectionId}
-            onChange={(event) => {
-              setCollectionId(event.target.value);
-              setFolderId("");
+          <FolderTree
+            key={`${collectionId}:${folderId}`}
+            collections={collections}
+            collectionId={collectionId}
+            folderId={folderId || null}
+            onSelect={(selection) => {
+              setCollectionId(selection.collectionId);
+              setFolderId(selection.folderId ?? "");
             }}
-            className="h-[30px] rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[12px] outline-none focus:border-[var(--accent)]"
-          >
-            {collections.length === 0 ? <option value="">No collections</option> : null}
-            {collections.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1">
-          <span className="text-[10px] uppercase tracking-[0.06em] text-[var(--text-faint)]">
-            Folder
-          </span>
-          <select
-            value={folderId}
-            onChange={(event) => setFolderId(event.target.value)}
-            disabled={!collection}
-            className="h-[30px] rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 text-[12px] outline-none focus:border-[var(--accent)]"
-          >
-            <option value="">Collection root</option>
-            {folders.map((folder) => (
-              <option key={folder.id} value={folder.id}>
-                {folder.label}
-              </option>
-            ))}
-          </select>
-        </label>
+          />
+        </div>
 
         {collections.length === 0 ? (
           <button

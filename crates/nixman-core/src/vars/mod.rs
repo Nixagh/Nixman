@@ -163,6 +163,28 @@ pub fn resolve_spec(
         record(tokens);
     }
 
+    if let Some(config) = &mut spec.auth.oauth2 {
+        for field in [
+            &mut config.authorization_url,
+            &mut config.token_url,
+            &mut config.client_id,
+        ] {
+            let (resolved, tokens) = resolve_template(field, &values);
+            *field = resolved;
+            record(tokens);
+        }
+        for scope in &mut config.scopes {
+            let (resolved, tokens) = resolve_template(scope, &values);
+            *scope = resolved;
+            record(tokens);
+        }
+        if let Some(audience) = &mut config.audience {
+            let (resolved, tokens) = resolve_template(audience, &values);
+            *audience = resolved;
+            record(tokens);
+        }
+    }
+
     (spec, missing)
 }
 
@@ -195,6 +217,7 @@ mod tests {
                 key: (*key).to_owned(),
                 value: (*value).to_owned(),
                 enabled: true,
+                secret_ref: None,
             })
             .collect()
     }
@@ -238,11 +261,13 @@ mod tests {
                 key: "tenant".to_owned(),
                 value: "{{tenant}}".to_owned(),
                 enabled: true,
+                secret_ref: None,
             }],
             headers: vec![HeaderEntry {
                 key: "Authorization".to_owned(),
                 value: "Bearer {{token}}".to_owned(),
                 enabled: true,
+                secret_ref: None,
             }],
             body: RequestBody::Raw {
                 content: r#"{"tenant":"{{tenant}}"}"#.to_owned(),

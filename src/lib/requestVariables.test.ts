@@ -9,6 +9,7 @@ import { createRow } from "./rows";
 
 function draft(patch: Partial<Draft> = {}): Draft {
   return {
+    protocol: "http",
     method: "GET",
     url: "{{baseUrl}}/users",
     params: [createRow()],

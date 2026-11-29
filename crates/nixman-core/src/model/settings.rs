@@ -22,6 +22,7 @@ pub struct AppSettings {
     pub scripts_enabled: bool,
     pub default_save_path: String,
     pub save_without_prompt: bool,
+    pub keychain_enabled: bool,
 }
 
 impl Default for AppSettings {
@@ -46,6 +47,7 @@ impl Default for AppSettings {
             scripts_enabled: true,
             default_save_path: String::new(),
             save_without_prompt: false,
+            keychain_enabled: false,
         }
     }
 }

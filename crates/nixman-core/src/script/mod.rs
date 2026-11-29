@@ -58,6 +58,8 @@ pub struct ScriptResponse {
 pub struct ScriptScopeVariable {
     pub key: String,
     pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secret_ref: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
@@ -225,6 +227,7 @@ mod tests {
                 environment: vec![ScriptScopeVariable {
                     key: "base".to_owned(),
                     value: "https://api.test".to_owned(),
+                    secret_ref: None,
                 }],
                 collection: Vec::new(),
                 globals: Vec::new(),
