@@ -67,7 +67,13 @@ jobs:
       - run: npm ci
 
       - name: Build unsigned bundles
+        if: runner.os != 'macOS'
         run: npm run tauri build
+
+      # licenseFile embeds an interactive EULA in the DMG, which cannot mount headlessly.
+      - name: Build unsigned macOS bundles without DMG EULA
+        if: runner.os == 'macOS'
+        run: npm run tauri -- build --config '{"bundle":{"licenseFile":null}}'
 
       - name: Smoke test Windows NSIS installer
         if: runner.os == 'Windows'

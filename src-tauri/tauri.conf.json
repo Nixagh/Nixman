@@ -39,6 +39,9 @@
     "copyright": "Copyright © 2026 Nixman contributors",
     "license": "Apache-2.0",
     "licenseFile": "../LICENSE",
+    "resources": {
+      "../LICENSE": "LICENSE"
+    },
     "shortDescription": "Fast, local-first HTTP client",
     "longDescription": "Nixman is a fast, local-first HTTP client with file-based collections, environments, test scripts and Postman import/export. No accounts, no cloud, no AI, no telemetry.",
     "icon": [
