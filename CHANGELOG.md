@@ -4,7 +4,46 @@ All notable changes to Nixman are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.1.0] — 2026-11-29
+
+### Added
+
+- WebSocket client for `ws://` and `wss://` with a dedicated connection lifecycle,
+  text/binary composer, frame transcript, close code/reason and manual reconnect.
+- WebSocket handshake headers, inherited Basic/Bearer/API-key auth, subprotocols,
+  connect timeout and TLS verification controls.
+- Collection schema v2 with a `protocol` field. Existing v1 requests migrate to HTTP
+  with a `.json.v1.bak` backup; newer schemas are rejected without being overwritten.
+- Protocol badges in request tabs, collection tree and global search, plus WebSocket
+  entries in new-request menus.
+- WebSocket Composer is a compact, always-visible bottom row while frames/status
+  scroll; collection and folder menus group HTTP/WebSocket choices under a New
+  request submenu.
+- Save Request uses a collection/folder destination tree with nested folders.
+- Collection export now offers Nixman JSON, preserving HTTP/WebSocket requests and
+  collection extras; Postman v2.1 export remains HTTP-only with warnings.
+- Edit Variable uses a Globals/Collection/Folder scope tree with colored scope tags.
+- Opt-in OS keychain storage for secret variables and Basic/Bearer/API-key credentials,
+  with explicit reveal and reference-only native/Postman exports.
+- OAuth2 authorization-code + PKCE with loopback callback, refresh rotation and
+  keychain-backed access/refresh tokens.
+- Reopening a History entry restores its saved response preview, status, timing and
+  size; unavailable full-body/header/cookie actions are hidden.
+
+### Security
+
+- OAuth2 token bundles use a separate keychain namespace and are never returned by
+  generic secret reveal/resolve commands or status responses.
+- Scripts cannot modify protected variables or copy resolved keychain values into
+  unprotected variables; referenced credentials are scrubbed from UI state even when
+  keychain protection is later disabled.
+
+### Changed
+
+- WebSocket frame logs are session-only and capped at 5,000 entries; messages are
+  limited to 10MB and frame previews are bounded before reaching the UI.
+- Postman export skips WebSocket/gRPC requests with an `UNSUPPORTED_PROTOCOL` warning;
+  native collection JSON preserves them.
 
 ### Fixed
 

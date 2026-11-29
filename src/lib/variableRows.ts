@@ -24,5 +24,6 @@ export function variablesFromRows(rows: VariableRow[]): Variable_Serialize[] {
       value: row.value,
       enabled: row.enabled,
       secret: row.secret,
+      ...(row.secretRef ? { secretRef: row.secretRef } : {}),
     }));
 }

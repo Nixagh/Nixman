@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { draftFromHistory } from "./history";
+import { draftFromHistory, responseFromHistory } from "./history";
 import type { HistoryEntry_Serialize } from "./ipc/bindings";
 import { FALLBACK_REQUEST_SETTINGS } from "./requestSettings";
 
@@ -32,6 +32,44 @@ function entry(patch: Partial<HistoryEntry_Serialize> = {}): HistoryEntry_Serial
     ...patch,
   };
 }
+
+describe("responseFromHistory", () => {
+  it("restores a display-only text response preview", () => {
+    const response = responseFromHistory(entry());
+
+    expect(response.requestId).toBe("history:history-1");
+    expect(response.status).toBe(200);
+    expect(response.statusText).toBe("OK");
+    expect(response.finalUrl).toBe("https://api.test/login?tenant=acme");
+    expect(response.timings.totalMs).toBe(12);
+    expect(response.body).toMatchObject({
+      sizeBytes: 34,
+      kind: "text",
+      mime: "application/json",
+      previewText: "{}",
+      truncated: true,
+    });
+  });
+
+  it("represents empty and unavailable binary bodies without fabricating text", () => {
+    expect(
+      responseFromHistory(
+        entry({
+          sizeBytes: 0,
+          response: { contentType: null, preview: "" },
+        }),
+      ).body.kind,
+    ).toBe("empty");
+    expect(
+      responseFromHistory(
+        entry({
+          sizeBytes: 128,
+          response: { contentType: "application/octet-stream", preview: "" },
+        }),
+      ).body,
+    ).toMatchObject({ kind: "binary", previewText: null, previewBytes: 0 });
+  });
+});
 
 describe("draftFromHistory", () => {
   it("restores method, URL, params, headers, body and auth type", () => {

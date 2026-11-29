@@ -344,17 +344,20 @@ mod tests {
                 key: "tenant".to_owned(),
                 value: "acme".to_owned(),
                 enabled: true,
+                secret_ref: None,
             }],
             headers: vec![
                 HeaderEntry {
                     key: "Authorization".to_owned(),
                     value: "Bearer super-secret".to_owned(),
                     enabled: true,
+                    secret_ref: None,
                 },
                 HeaderEntry {
                     key: "X-Trace".to_owned(),
                     value: "visible".to_owned(),
                     enabled: true,
+                    secret_ref: None,
                 },
             ],
             body: RequestBody::Raw {

@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { MouseEvent } from "react";
 
 import {
   authToPayload,
@@ -31,13 +32,14 @@ import type {
   HttpEvent,
   IpcError,
   RequestSpec_Deserialize,
+  RequestProtocol,
   ResponseEnvelope_Serialize,
   ScriptConsoleEntry,
   ScriptError,
   ScriptRequest_Serialize,
   ScriptTestResult_Serialize,
 } from "@/lib/ipc/bindings";
-import { draftFromHistory } from "@/lib/history";
+import { draftFromHistory, responseFromHistory } from "@/lib/history";
 import { isTauriRuntime } from "@/lib/ipc/commands";
 import { runScriptPhase } from "@/lib/ipc/script";
 import {
@@ -72,6 +74,7 @@ import { reorderTabs as reorderVisibleTabs } from "@/app/components/request/tabS
 
 import { useLibraryStore } from "./library";
 import { useToastStore } from "./toast";
+import { useWebSocketStore } from "./websocket";
 
 export type { BodyMode, Draft, RequestTab } from "@/lib/requestTypes";
 
@@ -81,6 +84,8 @@ export type ResponseState = {
   phase: ResponsePhase;
   envelope: ResponseEnvelope_Serialize | null;
   error: IpcError | null;
+  source?: "live" | "history";
+  bodyCached?: boolean;
   startedAt: number | null;
   elapsedMs: number;
   downloadedBytes: number;
@@ -114,7 +119,8 @@ export type RequestTabState = {
 type RequestState = {
   tabs: RequestTabState[];
   activeTabId: string | null;
-  newTab: () => void;
+  // MouseEvent keeps legacy direct onClick={newTab} handlers HTTP-only.
+  newTab: (protocol?: RequestProtocol | MouseEvent) => void;
   openRequest: (collectionId: string, requestId: string) => void;
   openHistory: (entry: HistoryEntry_Serialize) => void;
   closeTab: (id: string) => void;
@@ -176,8 +182,9 @@ function stopTimer(tabId: string): void {
   }
 }
 
-function defaultDraft(): Draft {
+function defaultDraft(protocol: RequestProtocol = "http"): Draft {
   return {
+    protocol,
     method: "GET",
     url: "",
     params: [createRow()],
@@ -201,6 +208,8 @@ function idleResponse(): ResponseState {
     phase: "idle",
     envelope: null,
     error: null,
+    source: "live",
+    bodyCached: false,
     startedAt: null,
     elapsedMs: 0,
     downloadedBytes: 0,
@@ -224,6 +233,7 @@ function makeTab(input: {
   draft: Draft;
   dirty: boolean;
   activeEditorTab?: RequestTab;
+  response?: ResponseState;
 }): RequestTabState {
   return {
     id: newId(),
@@ -235,9 +245,40 @@ function makeTab(input: {
     draft: input.draft,
     history: [],
     future: [],
-    response: idleResponse(),
+    response: input.response ?? idleResponse(),
     activeRequestId: null,
     responseCollapsed: false,
+  };
+}
+
+function historyResponse(entry: HistoryEntry_Serialize): ResponseState {
+  const base = idleResponse();
+  const startedAt = Date.parse(entry.ts);
+  const common = {
+    ...base,
+    source: "history" as const,
+    bodyCached: false,
+    startedAt: Number.isFinite(startedAt) ? startedAt : null,
+    elapsedMs: entry.timeMs,
+    downloadedBytes: entry.sizeBytes,
+    status: entry.status || null,
+    statusText: entry.statusText,
+  };
+  if (entry.error) {
+    return {
+      ...common,
+      phase: "error",
+      error: {
+        code: "HISTORY",
+        message: entry.error,
+        retryable: false,
+      },
+    };
+  }
+  return {
+    ...common,
+    phase: "success",
+    envelope: responseFromHistory(entry),
   };
 }
 
@@ -308,13 +349,15 @@ export const useRequestStore = create<RequestState>((set, get) => ({
   tabs: [],
   activeTabId: null,
 
-  newTab: () =>
+  newTab: (protocol = "http") =>
     set((state) => {
+      const requestedProtocol =
+        protocol === "websocket" || protocol === "grpc" ? protocol : "http";
       const tab = makeTab({
         collectionId: null,
         requestId: null,
         name: "Untitled request",
-        draft: defaultDraft(),
+        draft: defaultDraft(requestedProtocol),
         dirty: false,
       });
       return { tabs: [...state.tabs, tab], activeTabId: tab.id };
@@ -360,6 +403,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
           requestSettingsFromApp(useLibraryStore.getState().settings),
         ),
         dirty: true,
+        response: historyResponse(entry),
       });
       return { tabs: [...state.tabs, tab], activeTabId: tab.id };
     }),
@@ -374,6 +418,9 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         void cancelHttpRequest(closing.activeRequestId).catch(() => undefined);
       }
       stopTimer(id);
+      if (closing.draft.protocol === "websocket") {
+        useWebSocketStore.getState().closeTab(id);
+      }
       return {
         tabs: state.tabs.filter((tab) => tab.id !== id),
         activeTabId:
@@ -397,6 +444,9 @@ export const useRequestStore = create<RequestState>((set, get) => ({
           void cancelHttpRequest(tab.activeRequestId).catch(() => undefined);
         }
         stopTimer(tab.id);
+        if (tab.draft.protocol === "websocket") {
+          useWebSocketStore.getState().closeTab(tab.id);
+        }
       }
       return { tabs: [keep], activeTabId: keep.id };
     }),
@@ -408,6 +458,9 @@ export const useRequestStore = create<RequestState>((set, get) => ({
           void cancelHttpRequest(tab.activeRequestId).catch(() => undefined);
         }
         stopTimer(tab.id);
+        if (tab.draft.protocol === "websocket") {
+          useWebSocketStore.getState().closeTab(tab.id);
+        }
       }
       return { tabs: [], activeTabId: null };
     }),
@@ -423,6 +476,9 @@ export const useRequestStore = create<RequestState>((set, get) => ({
           void cancelHttpRequest(tab.activeRequestId).catch(() => undefined);
         }
         stopTimer(tab.id);
+        if (tab.draft.protocol === "websocket") {
+          useWebSocketStore.getState().closeTab(tab.id);
+        }
       }
       const tabs = state.tabs.filter(
         (tab) => tab.requestId === null || !ids.has(tab.requestId),
@@ -609,7 +665,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
   send: async (options) => {
     const state = get();
     const tab = activeTab(state);
-    if (!tab || tab.response.phase === "loading") {
+    if (!tab || tab.response.phase === "loading" || tab.draft.protocol !== "http") {
       return;
     }
 
@@ -975,6 +1031,8 @@ export const useRequestStore = create<RequestState>((set, get) => ({
             phase: "success",
             envelope,
             error: null,
+            source: "live",
+            bodyCached: true,
             startedAt,
             elapsedMs: envelope.timings.totalMs,
             downloadedBytes: envelope.body.sizeBytes,
@@ -1040,6 +1098,8 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     const envelope = tab?.response.envelope;
     if (
       !tab ||
+      tab.response.source === "history" ||
+      !tab.response.bodyCached ||
       !envelope ||
       envelope.body.kind !== "text" ||
       tab.response.loadingFullBody ||
@@ -1223,6 +1283,11 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         : tabs[0]?.id ?? null;
 
     set({ tabs, activeTabId });
+    for (const tab of tabs) {
+      if (tab.draft.protocol === "websocket") {
+        useWebSocketStore.getState().closeTab(tab.id);
+      }
+    }
   },
 }));
 

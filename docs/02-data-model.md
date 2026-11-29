@@ -19,7 +19,7 @@ Ví dụ đầy đủ:
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "kind": "collection",
   "id": "019abc12-7f3a-7c4e-9b1a-2d6f0e8a4b11",
   "name": "Payments API",
@@ -44,6 +44,7 @@ Ví dụ đầy đủ:
           "id": "019abc14-2222-7c4e-9b1a-2d6f0e8a4b13",
           "name": "Get user",
           "description": "",
+          "protocol": "http",
           "method": "GET",
           "url": {
             "raw": "{{baseUrl}}/users/:userId",
@@ -64,6 +65,8 @@ Ví dụ đầy đủ:
             "followRedirects": true,
             "maxRedirects": 10,
             "timeoutMs": 30000,
+            "connectTimeoutMs": 10000,
+            "subprotocols": [],
             "verifyTls": true,
             "http2": true
           }
@@ -78,7 +81,7 @@ Ví dụ đầy đủ:
 
 | Field | Kiểu | Bắt buộc | Ghi chú |
 |---|---|---|---|
-| `schemaVersion` | int | ✓ | Hiện tại `1` |
+| `schemaVersion` | int | ✓ | Hiện tại `2`; collection v1 được migrate sang v2 |
 | `kind` | `"collection"` | ✓ | Phân biệt với environment/globals |
 | `id` | uuid v7 string | ✓ | Tên file: `collections/{id}.json` |
 | `name` | string | ✓ | 1–200 ký tự |
@@ -107,6 +110,7 @@ Ví dụ đầy đủ:
 |---|---|---|
 | `type` | `"request"` | |
 | `id`, `name`, `description` | | |
+| `protocol` | `"http" \| "websocket" \| "grpc"` | – | Mặc định HTTP khi thiếu/null; WebSocket đã dùng được ở v1.1, gRPC dự trữ v2 |
 | `method` | string | Chuẩn hóa uppercase; GET/POST/PUT/PATCH/DELETE/HEAD/OPTIONS (custom method: later) |
 | `url` | `UrlSpec` | Xem 2.4 |
 | `headers` | `Entry[]` | Cho phép trùng key; thứ tự gửi giữ nguyên |
@@ -152,8 +156,9 @@ lại (request → collection). Chi tiết semantics ở [03-http-and-script-eng
 Lưu ý portability: đường dẫn file tuyệt đối không mang sang máy khác — UI cảnh báo khi
 request chứa file mode mà path không tồn tại.
 
-`protocol` (`http|websocket|grpc`) vẫn là mở rộng planned cho schemaVersion 2; GraphQL ở trên
-đã dùng được trong schema v1 như một body mode.
+`protocol` (`http|websocket|grpc`) thuộc schemaVersion 2. Request cũ thiếu field hoặc
+`null` được đọc là HTTP; migration ghi schema 2 và backup `<id>.json.v1.bak`. GraphQL
+vẫn là body mode của HTTP.
 
 ### 2.6 Auth (discriminated union theo `type`)
 
@@ -164,9 +169,11 @@ request chứa file mode mà path không tồn tại.
 | basic | `{ "type": "basic", "username": "", "password": "" }` | `Authorization: Basic base64(utf8(user:pass))` |
 | bearer | `{ "type": "bearer", "token": "{{token}}" }` | `Authorization: Bearer <token>` |
 | apiKey | `{ "type": "apiKey", "key": "X-API-Key", "value": "", "in": "header" }` | `in: header \| query` |
+| oauth2 | `{ "type": "oauth2", "oauth2": { "profileId", "authorizationUrl", "tokenUrl", "clientId", "scopes", "audience?", "callbackPort?", "tokenRef?" } }` | Authorization Code + PKCE; token chỉ nằm trong OS keychain |
 
 Thứ tự kế thừa: request → folder gần nhất có auth khác `inherit` → collection.
-OAuth2/aws4/digest không hỗ trợ v1; import sẽ map sang `inherit` + cảnh báo (xem 04).
+OAuth2 native hỗ trợ authorization-code + PKCE; import Postman OAuth2 vẫn cảnh báo
+`UNSUPPORTED_AUTH` thay vì tự động mang token sang keychain.
 
 ### 2.7 RequestSettings
 
@@ -175,6 +182,8 @@ OAuth2/aws4/digest không hỗ trợ v1; import sẽ map sang `inherit` + cảnh
 | `followRedirects` | true | |
 | `maxRedirects` | 10 | 0–50 |
 | `timeoutMs` | 30000 | 0 (không timeout, không khuyến khích) hoặc 1.000–600.000 |
+| `connectTimeoutMs` | 10000 | WebSocket opening handshake, 100–60.000 ms |
+| `subprotocols` | [] | WebSocket `Sec-WebSocket-Protocol`, tối đa 20 token |
 | `verifyTls` | true | false → cảnh báo UI |
 | `http2` | true | Fallback HTTP/1.1 tự động |
 
@@ -205,8 +214,9 @@ Environment file:
 Globals: `globals.json` cùng cấu trúc nhưng `"kind": "globals"`, không cần `name/id` (dùng
 một file duy nhất `{library}/globals.json`).
 
-`Variable = { key, value, enabled, secret? }`; `secret` chỉ ảnh hưởng UI (mask) và cảnh báo
-export — **v1 vẫn lưu plaintext trên đĩa** (xem mục 10).
+`Variable = { key, value, enabled, secret?, secretRef? }`. Khi bật **Settings → OS
+keychain**, secret variable được lưu dưới `secretRef` và `value` rỗng; reveal là thao tác
+riêng. Reference chỉ có giá trị trên máy đang lưu secret.
 
 `Environment.color` là tuỳ chọn, dạng `#RRGGBB`; chỉ dùng để tô token trong UI, không tham
 gia resolution. Storage từ chối màu sai định dạng; file cũ/thiếu field mặc định `null`.
@@ -385,18 +395,18 @@ File `history.jsonl`, mỗi dòng một entry (append-only):
 
 ## 10. Secrets
 
-- v1: secret nằm plaintext trong environment file (giống Postman); UI mask, export cảnh báo.
+- Mặc định secret vẫn plaintext như Postman để giữ tính portable. Khi bật OS keychain,
+  `value` được thay bằng `secretRef`; auth Basic/Bearer/API-key dùng `passwordRef`,
+  `tokenRef`, `valueRef`; OAuth2 bundle token dùng `oauth2.tokenRef`.
 - File permission 0600 (Unix) khi tạo; Windows dựa vào ACL user profile.
-- Không ghi secret vào logs/history; `export_diagnostics` redact settings + env values.
-- Keychain OS (`keyring` crate) là tính năng v1.x: khi bật, trường `value` chuyển thành
-  reference `{ "keychain": "service/account" }` — schema đã dự trù bằng `secret` flag,
-  migration sẽ thêm `valueSource`.
+- Không ghi secret vào logs/history; resolve chỉ diễn ra ở native execution boundary.
+- Keychain references là device-local: export giữ reference nhưng không hydrate value.
 
 ## 11. Migration & tính bền vững
 
-- Loader đọc `schemaVersion`; nếu **thấp hơn** → chạy migration chain
-  `v1 → v2 → ...`, backup file gốc `{name}.json.v{n}.bak` trước khi ghi.
-- Nếu **cao hơn** app hiện tại → từ chối load item đó với lỗi rõ ràng (không downgrade âm thầm).
+- Loader đọc `schemaVersion`; collection v1/thiếu version được migrate sang v2 và
+  backup byte gốc tại `{id}.json.v1.bak` trước khi ghi atomic.
+- Nếu **cao hơn** app hiện tại → từ chối load item đó với warning rõ ràng (không downgrade âm thầm).
 - Unknown fields trong native file → giữ ở `extras` (flatten map) để không mất khi save.
 - Đổi `libraryPath`: validate đích (rỗng hoặc library hợp lệ), copy toàn bộ (nếu mode copy),
   cập nhật settings, reload; **không xóa** thư mục cũ (user tự dọn).

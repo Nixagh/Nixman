@@ -276,6 +276,23 @@ OpenAPI callbacks/webhooks/per-operation security, and virtualization >500 tree 
 
 **Deferred:** vẫn giữ các mục deferred của M6b; release tag/publish chờ QA + dogfood.
 
+### M5b — WebSocket client (v1.1)
+
+- [x] Schema v2 `protocol`, migration v1 → v2 với backup và từ chối schema tương lai.
+- [x] `ws/wss`, text/binary, headers/auth, subprotocols, TLS verify, close code/reason.
+- [x] Session-only frame transcript 5.000 entry, message 10MB, reconnect thủ công.
+- [x] UI status/composer/frames, protocol badges và native/Postman compatibility.
+- [x] Automated echo, ping/pong, close/reconnect, TLS self-signed và limit tests.
+- [x] QA WebView2 thật trên Windows ở 1280×720 và 800×600.
+- [ ] Dogfood và clean-VM install/uninstall trước khi tag.
+
+### M5c — Keychain + OAuth2 PKCE (v1.1)
+
+- [x] Opt-in OS keychain cho secret variable/auth với reference-only export.
+- [x] OAuth2 authorization-code + PKCE, loopback callback, refresh rotation và keychain token.
+- [x] Settings canary, reveal secret, UI-state scrub và native execution resolution.
+- [ ] QA WebView2/clean-VM cho keychain và OAuth2 provider thật.
+
 ## 5. Critical path & song song hóa
 
 ```

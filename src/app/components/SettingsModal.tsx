@@ -9,6 +9,7 @@ import { useToastStore } from "@/stores/toast";
 import { useAppInfo } from "../useAppInfo";
 import { CookieManagerModal } from "./settings/CookieManagerModal";
 import { HistorySettingsSection } from "./settings/HistorySettingsSection";
+import { KeychainSettingsSection } from "./settings/KeychainSettingsSection";
 import { NetworkSettingsSection } from "./settings/NetworkSettingsSection";
 import { SaveSettingsSection } from "./settings/SaveSettingsSection";
 import { ScriptsSettingsSection } from "./settings/ScriptsSettingsSection";
@@ -154,6 +155,10 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
             {moving ? "Copying library…" : "Change location (copy existing data)"}
           </button>
         </section>
+
+        {settings ? (
+          <KeychainSettingsSection settings={settings} saveSettings={saveSettings} />
+        ) : null}
 
         <section>
           <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--text-faint)]">

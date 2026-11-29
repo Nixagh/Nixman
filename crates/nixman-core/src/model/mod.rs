@@ -9,8 +9,8 @@ pub mod response;
 pub mod settings;
 
 pub use collection::{
-    Auth, Collection, Folder, Item, PathVariable, Request, RequestSettings, Scripts, UrlSpec,
-    Variable,
+    Auth, Collection, CollectionExportReport, Folder, Item, OAuth2Config, PathVariable, Request,
+    RequestProtocol, RequestSettings, Scripts, UrlSpec, Variable,
 };
 pub use cookie::{CookieInfo, ResponseCookie};
 pub use environment::{Environment, LibrarySnapshot};

@@ -16,6 +16,7 @@ export function useUiStateSync(): void {
   );
   const expandedIds = useLibraryStore((state) => state.expandedIds);
   const tabs = useRequestStore((state) => state.tabs);
+  const keychainEnabled = useLibraryStore((state) => state.settings?.keychainEnabled === true);
   const activeTabId = useRequestStore((state) => state.activeTabId);
 
   useEffect(() => {
@@ -23,7 +24,7 @@ export function useUiStateSync(): void {
       return;
     }
 
-    const payload = buildUiState(tabs, activeTabId, expandedIds);
+    const payload = buildUiState(tabs, activeTabId, expandedIds, keychainEnabled);
     const stateJson = JSON.stringify(payload, null, 2);
     rememberUiState(stateJson);
     const timer = window.setTimeout(() => {
@@ -35,5 +36,5 @@ export function useUiStateSync(): void {
     }, 500);
 
     return () => window.clearTimeout(timer);
-  }, [ready, changingApplicationData, tabs, activeTabId, expandedIds]);
+  }, [ready, changingApplicationData, tabs, activeTabId, expandedIds, keychainEnabled]);
 }

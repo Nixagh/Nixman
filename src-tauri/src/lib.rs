@@ -1,5 +1,6 @@
 mod commands;
 mod logging;
+mod oauth2;
 mod state;
 
 use tauri::Manager;
@@ -20,6 +21,14 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::http::cookies_list,
         commands::http::cookie_delete,
         commands::http::cookies_clear,
+        commands::ws::ws_connect,
+        commands::ws::ws_send,
+        commands::ws::ws_close,
+        commands::oauth2::oauth2_authorize,
+        commands::oauth2::oauth2_cancel,
+        commands::oauth2::oauth2_refresh,
+        commands::oauth2::oauth2_logout,
+        commands::oauth2::oauth2_status,
         commands::history::history_list,
         commands::history::history_clear,
         commands::postman::postman_import,
@@ -29,12 +38,16 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::library::library_snapshot,
         commands::library::collection_create,
         commands::library::collection_save,
+        commands::library::collection_export_native,
         commands::library::collection_delete,
         commands::library::environment_create,
         commands::library::environment_save,
         commands::library::environment_delete,
         commands::library::environment_activate,
         commands::library::globals_save,
+        commands::library::secret_resolve,
+        commands::library::secret_reveal,
+        commands::library::keychain_test,
         commands::library::settings_get,
         commands::library::settings_save,
         commands::library::library_change_location,
@@ -60,6 +73,11 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .invoke_handler(builder.invoke_handler())
+        .on_window_event(|window, event| {
+            if matches!(event, tauri::WindowEvent::Destroyed) {
+                window.state::<state::AppState>().shutdown_ws();
+            }
+        })
         .setup(|app| {
             let window = app
                 .get_webview_window("main")

@@ -17,6 +17,14 @@ export const commands = {
 	cookiesList: (options?: InvokeOptions) => __TAURI_INVOKE<CookieInfo_Serialize[]>("cookies_list", undefined, options),
 	cookieDelete: (domain: string, path: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cookie_delete", { domain, path, name }, options),
 	cookiesClear: (options?: InvokeOptions) => __TAURI_INVOKE<null>("cookies_clear", undefined, options),
+	wsConnect: (connectionId: string, spec: WsConnectSpec_Deserialize, variables: HeaderEntry_Deserialize[], onEvent: Channel<WsEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("ws_connect", { connectionId, spec, variables, onEvent }, options),
+	wsSend: (connectionId: string, message: WsMessage, options?: InvokeOptions) => __TAURI_INVOKE<null>("ws_send", { connectionId, message }, options),
+	wsClose: (connectionId: string, code: number | null, reason: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("ws_close", { connectionId, code, reason }, options),
+	oauth2Authorize: (config: OAuth2Config_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OAuth2Result_Serialize>("oauth2_authorize", { config }, options),
+	oauth2Cancel: (flowId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("oauth2_cancel", { flowId }, options),
+	oauth2Refresh: (config: OAuth2Config_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OAuth2Result_Serialize>("oauth2_refresh", { config }, options),
+	oauth2Logout: (config: OAuth2Config_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OAuth2Result_Serialize>("oauth2_logout", { config }, options),
+	oauth2Status: (config: OAuth2Config_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OAuth2Status_Serialize>("oauth2_status", { config }, options),
 	historyList: (limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<HistoryEntry_Serialize[]>("history_list", { limit }, options),
 	historyClear: (options?: InvokeOptions) => __TAURI_INVOKE<null>("history_clear", undefined, options),
 	postmanImport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("postman_import", { path }, options),
@@ -26,12 +34,16 @@ export const commands = {
 	librarySnapshot: (options?: InvokeOptions) => __TAURI_INVOKE<LibrarySnapshot_Serialize>("library_snapshot", undefined, options),
 	collectionCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Collection_Serialize>("collection_create", { name }, options),
 	collectionSave: (collection: Collection_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("collection_save", { collection }, options),
+	collectionExportNative: (collectionId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<CollectionExportReport>("collection_export_native", { collectionId, path }, options),
 	collectionDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("collection_delete", { id }, options),
 	environmentCreate: (name: string, options?: InvokeOptions) => __TAURI_INVOKE<Environment_Serialize>("environment_create", { name }, options),
 	environmentSave: (environment: Environment_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("environment_save", { environment }, options),
 	environmentDelete: (id: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("environment_delete", { id }, options),
 	environmentActivate: (id: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("environment_activate", { id }, options),
 	globalsSave: (values: Variable_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<null>("globals_save", { values }, options),
+	secretResolve: (refs: string[], options?: InvokeOptions) => __TAURI_INVOKE<SecretValue[]>("secret_resolve", { refs }, options),
+	secretReveal: (secretRef: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("secret_reveal", { secretRef }, options),
+	keychainTest: (options?: InvokeOptions) => __TAURI_INVOKE<boolean>("keychain_test", undefined, options),
 	settingsGet: (options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("settings_get", undefined, options),
 	settingsSave: (settings: AppSettings_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<AppSettings_Serialize>("settings_save", { settings }, options),
 	libraryChangeLocation: (path: string, copy: boolean, options?: InvokeOptions) => __TAURI_INVOKE<LibrarySnapshot_Serialize>("library_change_location", { path, copy }, options),
@@ -71,6 +83,7 @@ export type AppSettings_Deserialize = {
 	scriptsEnabled?: boolean,
 	defaultSavePath?: string,
 	saveWithoutPrompt?: boolean,
+	keychainEnabled?: boolean,
 };
 
 export type AppSettings_Serialize = {
@@ -93,6 +106,7 @@ export type AppSettings_Serialize = {
 	scriptsEnabled: boolean,
 	defaultSavePath: string,
 	saveWithoutPrompt: boolean,
+	keychainEnabled: boolean,
 };
 
 export type ApplicationDataLocation = {
@@ -115,6 +129,10 @@ export type Auth_Deserialize = {
 	key?: string | null,
 	value?: string | null,
 	in?: string | null,
+	passwordRef?: string | null,
+	tokenRef?: string | null,
+	valueRef?: string | null,
+	oauth2?: OAuth2Config_Deserialize | null,
 };
 
 export type Auth_Serialize = {
@@ -125,6 +143,10 @@ export type Auth_Serialize = {
 	key?: string,
 	value?: string,
 	in?: string,
+	passwordRef?: string,
+	tokenRef?: string,
+	valueRef?: string,
+	oauth2?: OAuth2Config_Serialize,
 };
 
 export type BodyKind = "text" | "binary" | "empty";
@@ -135,6 +157,11 @@ export type BodyTextResponse = {
 };
 
 export type Collection = Collection_Serialize | Collection_Deserialize;
+
+export type CollectionExportReport = {
+	bytes: number,
+	containsSecrets: boolean,
+};
 
 export type Collection_Deserialize = {
 	schemaVersion?: number,
@@ -250,12 +277,14 @@ export type HeaderEntry_Deserialize = {
 	key: string,
 	value: string,
 	enabled?: boolean,
+	secretRef?: string | null,
 };
 
 export type HeaderEntry_Serialize = {
 	key: string,
 	value: string,
 	enabled: boolean,
+	secretRef?: string,
 };
 
 export type HistoryEntry = HistoryEntry_Serialize | HistoryEntry_Deserialize;
@@ -427,6 +456,72 @@ export type NetworkOptions_Serialize = {
 	noProxy: string,
 };
 
+export type OAuth2Config = OAuth2Config_Serialize | OAuth2Config_Deserialize;
+
+export type OAuth2Config_Deserialize = {
+	profileId: string,
+	authorizationUrl: string,
+	tokenUrl: string,
+	clientId: string,
+	scopes?: string[],
+	audience?: string | null,
+	callbackPort?: number | null,
+	tokenRef?: string | null,
+};
+
+export type OAuth2Config_Serialize = {
+	profileId: string,
+	authorizationUrl: string,
+	tokenUrl: string,
+	clientId: string,
+	scopes: string[],
+	audience?: string,
+	callbackPort?: number,
+	tokenRef?: string,
+};
+
+export type OAuth2Result = OAuth2Result_Serialize | OAuth2Result_Deserialize;
+
+export type OAuth2Result_Deserialize = {
+	config: OAuth2Config_Deserialize,
+	status: OAuth2Status_Deserialize,
+};
+
+export type OAuth2Result_Serialize = {
+	config: OAuth2Config_Serialize,
+	status: OAuth2Status_Serialize,
+};
+
+export type OAuth2Status = OAuth2Status_Serialize | OAuth2Status_Deserialize;
+
+export type OAuth2Status_Deserialize = {
+	profileId: string,
+	tokenRef?: string | null,
+	authorized: boolean,
+	expiresAt?: number | null,
+	scopes: string[],
+	reauthorizationRequired: boolean,
+	/**
+	 *  Present only while this profile has an active browser flow. Poll status
+	 *  during authorization, then pass this id to `oauth2_cancel`.
+	 */
+	activeFlowId?: string | null,
+};
+
+export type OAuth2Status_Serialize = {
+	profileId: string,
+	tokenRef: string | null,
+	authorized: boolean,
+	expiresAt: number | null,
+	scopes: string[],
+	reauthorizationRequired: boolean,
+	/**
+	 *  Present only while this profile has an active browser flow. Poll status
+	 *  during authorization, then pass this id to `oauth2_cancel`.
+	 */
+	activeFlowId: string | null,
+};
+
 export type PathVariable = PathVariable_Serialize | PathVariable_Deserialize;
 
 export type PathVariable_Deserialize = {
@@ -444,6 +539,13 @@ export type PathVariable_Serialize = {
 export type PostmanExportReport = {
 	bytes: number,
 	containsSecrets: boolean,
+	warnings: PostmanExportWarning[],
+};
+
+export type PostmanExportWarning = {
+	path: string,
+	code: string,
+	message: string,
 };
 
 export type Request = Request_Serialize | Request_Deserialize;
@@ -454,12 +556,16 @@ export type RequestBody_Deserialize = { mode: "none" } | { mode: "raw"; content:
 
 export type RequestBody_Serialize = { mode: "none" } | { mode: "raw"; content: string; language: string } | { mode: "urlencoded"; entries: HeaderEntry_Serialize[] } | { mode: "formData"; entries: FormEntry_Serialize[] } | { mode: "binary"; filePath: string } | { mode: "graphql"; query: string; variables: string; operationName: string };
 
+export type RequestProtocol = "http" | "websocket" | "grpc";
+
 export type RequestSettings = RequestSettings_Serialize | RequestSettings_Deserialize;
 
 export type RequestSettings_Deserialize = {
 	followRedirects?: boolean,
 	maxRedirects?: number,
 	timeoutMs?: number,
+	connectTimeoutMs?: number,
+	subprotocols?: string[],
 	verifyTls?: boolean,
 	http2?: boolean,
 };
@@ -468,6 +574,8 @@ export type RequestSettings_Serialize = {
 	followRedirects: boolean,
 	maxRedirects: number,
 	timeoutMs: number,
+	connectTimeoutMs: number,
+	subprotocols: string[],
 	verifyTls: boolean,
 	http2: boolean,
 };
@@ -503,6 +611,7 @@ export type Request_Deserialize = {
 	id: string,
 	name: string,
 	description?: string,
+	protocol?: RequestProtocol,
 	method?: string,
 	url?: UrlSpec_Deserialize,
 	headers?: HeaderEntry_Deserialize[],
@@ -516,6 +625,7 @@ export type Request_Serialize = {
 	id: string,
 	name: string,
 	description: string,
+	protocol: RequestProtocol,
 	method: string,
 	url: UrlSpec_Serialize,
 	headers: HeaderEntry_Serialize[],
@@ -706,25 +816,34 @@ export type ScriptRunOutput_Serialize = {
 	durationMs: number,
 };
 
-export type ScriptScopeVariable = {
+export type ScriptScopeVariable = ScriptScopeVariable_Serialize | ScriptScopeVariable_Deserialize;
+
+export type ScriptScopeVariable_Deserialize = {
 	key: string,
 	value: string,
+	secretRef?: string | null,
+};
+
+export type ScriptScopeVariable_Serialize = {
+	key: string,
+	value: string,
+	secretRef?: string,
 };
 
 export type ScriptScopes = ScriptScopes_Serialize | ScriptScopes_Deserialize;
 
 export type ScriptScopes_Deserialize = {
-	environment?: ScriptScopeVariable[],
-	collection?: ScriptScopeVariable[],
-	globals?: ScriptScopeVariable[],
-	runtime?: ScriptScopeVariable[],
+	environment?: ScriptScopeVariable_Deserialize[],
+	collection?: ScriptScopeVariable_Deserialize[],
+	globals?: ScriptScopeVariable_Deserialize[],
+	runtime?: ScriptScopeVariable_Deserialize[],
 };
 
 export type ScriptScopes_Serialize = {
-	environment: ScriptScopeVariable[],
-	collection: ScriptScopeVariable[],
-	globals: ScriptScopeVariable[],
-	runtime: ScriptScopeVariable[],
+	environment: ScriptScopeVariable_Serialize[],
+	collection: ScriptScopeVariable_Serialize[],
+	globals: ScriptScopeVariable_Serialize[],
+	runtime: ScriptScopeVariable_Serialize[],
 };
 
 export type ScriptSource = {
@@ -762,6 +881,11 @@ export type Scripts_Serialize = {
 	tests: string,
 };
 
+export type SecretValue = {
+	ref: string,
+	value: string,
+};
+
 export type Timings = {
 	ttfbMs: number,
 	downloadMs: number,
@@ -789,6 +913,7 @@ export type Variable_Deserialize = {
 	value?: string,
 	enabled?: boolean,
 	secret?: boolean,
+	secretRef?: string | null,
 };
 
 export type Variable_Serialize = {
@@ -796,4 +921,41 @@ export type Variable_Serialize = {
 	value: string,
 	enabled: boolean,
 	secret: boolean,
+	secretRef?: string,
 };
+
+export type WsConnectSpec = WsConnectSpec_Serialize | WsConnectSpec_Deserialize;
+
+export type WsConnectSpec_Deserialize = {
+	url: string,
+	query?: HeaderEntry_Deserialize[],
+	headers?: HeaderEntry_Deserialize[],
+	auth?: Auth_Deserialize,
+	connectTimeoutMs?: number,
+	verifyTls?: boolean,
+	subprotocols?: string[],
+};
+
+export type WsConnectSpec_Serialize = {
+	url: string,
+	query: HeaderEntry_Serialize[],
+	headers: HeaderEntry_Serialize[],
+	auth: Auth_Serialize,
+	connectTimeoutMs: number,
+	verifyTls: boolean,
+	subprotocols: string[],
+};
+
+export type WsConnectionState = "connecting" | "open" | "closing" | "closed";
+
+export type WsDirection = "sent" | "received";
+
+export type WsEvent = WsEvent_Serialize | WsEvent_Deserialize;
+
+export type WsEvent_Deserialize = { type: "stateChanged"; state: WsConnectionState; subprotocol?: string | null } | { type: "frame"; direction: WsDirection; frameType: WsFrameType; timestampMs: number | null; sizeBytes: number; preview: string; truncated: boolean } | { type: "error"; code: string; message: string; retryable: boolean } | { type: "closed"; code: number; reason: string };
+
+export type WsEvent_Serialize = { type: "stateChanged"; state: WsConnectionState; subprotocol?: string } | { type: "frame"; direction: WsDirection; frameType: WsFrameType; timestampMs: number | null; sizeBytes: number; preview: string; truncated: boolean } | { type: "error"; code: string; message: string; retryable: boolean } | { type: "closed"; code: number; reason: string };
+
+export type WsFrameType = "text" | "binary" | "ping" | "pong" | "close";
+
+export type WsMessage = { type: "text"; value: string } | { type: "binary"; value: number[] };

@@ -4,6 +4,7 @@ import type {
   AppSettings_Serialize,
   Collection_Deserialize,
   Collection_Serialize,
+  CollectionExportReport,
   Environment_Deserialize,
   Environment_Serialize,
   LibrarySnapshot_Serialize,
@@ -31,6 +32,13 @@ export function createCollection(name: string): Promise<Collection_Serialize> {
 
 export async function saveCollection(collection: Collection_Serialize): Promise<void> {
   await commands.collectionSave(collection as unknown as Collection_Deserialize);
+}
+
+export function exportNativeCollection(
+  collectionId: string,
+  path: string,
+): Promise<CollectionExportReport> {
+  return commands.collectionExportNative(collectionId, path);
 }
 
 export async function deleteCollection(id: string): Promise<void> {

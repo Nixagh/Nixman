@@ -12,6 +12,7 @@ import {
   type BodyEntryRow,
 } from "./body";
 import { normalizeRequestSettings } from "./requestSettings";
+import type { RequestProtocol } from "./ipc/bindings";
 import { createRow, ensureTrailingRow, type KeyValueRow } from "./rows";
 
 type TabLike = {
@@ -28,6 +29,7 @@ export function buildUiState(
   tabs: TabLike[],
   activeTabId: string | null,
   expandedIds: string[],
+  scrubSecrets = false,
 ): PersistedUiState {
   return {
     schemaVersion: 1,
@@ -40,10 +42,16 @@ export function buildUiState(
       dirty: tab.dirty,
       activeEditorTab: tab.activeEditorTab,
       draft: {
+        protocol: tab.draft.protocol,
         method: tab.draft.method,
         url: tab.draft.url,
         params: tab.draft.params,
-        headers: tab.draft.headers,
+        headers:
+          scrubSecrets || tab.draft.headers.some((header) => header.secretRef)
+            ? tab.draft.headers.map((header) =>
+                header.secretRef ? { ...header, value: "" } : header,
+              )
+            : tab.draft.headers,
         bodyMode: tab.draft.bodyMode,
         bodyText: tab.draft.bodyText,
         bodyLanguage: tab.draft.bodyLanguage,
@@ -52,7 +60,18 @@ export function buildUiState(
         graphqlQuery: tab.draft.graphqlQuery,
         graphqlVariables: tab.draft.graphqlVariables,
         graphqlOperationName: tab.draft.graphqlOperationName,
-        auth: tab.draft.auth,
+        auth:
+          scrubSecrets ||
+          tab.draft.auth.passwordRef ||
+          tab.draft.auth.tokenRef ||
+          tab.draft.auth.valueRef
+            ? {
+                ...tab.draft.auth,
+                password: tab.draft.auth.passwordRef || scrubSecrets ? "" : tab.draft.auth.password,
+                token: tab.draft.auth.tokenRef || scrubSecrets ? "" : tab.draft.auth.token,
+                value: tab.draft.auth.valueRef || scrubSecrets ? "" : tab.draft.auth.value,
+              }
+            : tab.draft.auth,
         settings: tab.draft.settings,
         scripts: tab.draft.scripts,
       },
@@ -132,6 +151,7 @@ function parseDraft(value: unknown): Draft | null {
     typeof value[key] === "string" ? (value[key] as string) : "";
 
   return {
+    protocol: parseProtocol(value.protocol),
     method,
     url,
     params: ensureTrailingRow(parseRows(value.params)),
@@ -176,9 +196,17 @@ function parseSettings(value: unknown): Draft["settings"] {
     followRedirects: bool("followRedirects"),
     maxRedirects: number("maxRedirects"),
     timeoutMs: number("timeoutMs"),
+    connectTimeoutMs: number("connectTimeoutMs"),
+    subprotocols: Array.isArray(value.subprotocols)
+      ? value.subprotocols.filter((item): item is string => typeof item === "string")
+      : undefined,
     verifyTls: bool("verifyTls"),
     http2: bool("http2"),
   });
+}
+
+function parseProtocol(value: unknown): RequestProtocol {
+  return value === "websocket" || value === "grpc" ? value : "http";
 }
 
 function parseBodyMode(value: unknown): Draft["bodyMode"] {
@@ -223,11 +251,36 @@ function parseAuth(value: unknown): Draft["auth"] {
     type: text("type"),
     username: text("username"),
     password: text("password"),
+    passwordRef: text("passwordRef"),
     token: text("token"),
+    tokenRef: text("tokenRef"),
     key: text("key"),
     value: text("value"),
+    valueRef: text("valueRef"),
     in: text("in"),
+    oauth2: parseOAuth2(value.oauth2) ?? undefined,
   });
+}
+
+function parseOAuth2(value: unknown): Draft["auth"]["oauth2"] {
+  if (!isRecord(value)) {
+    return null;
+  }
+  const text = (key: string) =>
+    typeof value[key] === "string" ? (value[key] as string) : "";
+  const port = typeof value.callbackPort === "number" ? value.callbackPort : undefined;
+  return {
+    profileId: text("profileId"),
+    authorizationUrl: text("authorizationUrl"),
+    tokenUrl: text("tokenUrl"),
+    clientId: text("clientId"),
+    scopes: Array.isArray(value.scopes)
+      ? value.scopes.filter((scope): scope is string => typeof scope === "string")
+      : [],
+    audience: text("audience"),
+    callbackPort: port,
+    tokenRef: text("tokenRef") || undefined,
+  };
 }
 
 function parseRows(value: unknown): KeyValueRow[] {

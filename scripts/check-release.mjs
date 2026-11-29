@@ -18,7 +18,7 @@ function fail(message) {
 }
 
 if (!/^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?$/.test(tag)) {
-  fail(`tag "${tag}" is not a valid semantic version such as v1.0.1`);
+  fail(`tag "${tag}" is not a valid semantic version such as v1.1.1`);
 }
 const version = tag.slice(1);
 

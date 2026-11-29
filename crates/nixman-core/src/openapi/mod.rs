@@ -88,6 +88,7 @@ fn import_spec(root: &Value, version: u32, started: Instant) -> CoreResult<Impor
         value: base_url,
         enabled: true,
         secret: false,
+        secret_ref: None,
     });
     let (auth, auth_warnings) = document_auth(root, version);
     collection.auth = auth;
@@ -258,11 +259,13 @@ impl<'a> Importer<'a> {
                     key: key.to_owned(),
                     value: value.clone(),
                     enabled: required || !value.is_empty(),
+                    secret_ref: None,
                 }),
                 "header" => headers.push(HeaderEntry {
                     key: key.to_owned(),
                     value: value.clone(),
                     enabled: required || !value.is_empty(),
+                    secret_ref: None,
                 }),
                 "path" => {
                     let token = variable_name(key);
@@ -286,6 +289,7 @@ impl<'a> Importer<'a> {
                     value: value.clone(),
                     enabled: true,
                     secret: false,
+                    secret_ref: None,
                 });
             }
         }
@@ -605,6 +609,7 @@ impl<'a> Importer<'a> {
             key: "Content-Type".to_owned(),
             value: mime.clone(),
             enabled: true,
+            secret_ref: None,
         }];
 
         if mime.contains("json") {
@@ -625,6 +630,7 @@ impl<'a> Importer<'a> {
                     key: entry.key,
                     value: entry.value,
                     enabled: entry.enabled,
+                    secret_ref: None,
                 })
                 .collect();
             return (RequestBody::Urlencoded { entries }, headers);
@@ -701,6 +707,7 @@ impl<'a> Importer<'a> {
                 key: "Content-Type".to_owned(),
                 value: consumes.to_owned(),
                 enabled: true,
+                secret_ref: None,
             });
         }
         for parameter in parameters {
@@ -756,6 +763,7 @@ impl<'a> Importer<'a> {
                                     key: entry.key,
                                     value: entry.value,
                                     enabled: entry.enabled,
+                                    secret_ref: None,
                                 })
                                 .collect(),
                         },

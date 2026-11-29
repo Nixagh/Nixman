@@ -2,20 +2,27 @@ import type {
   Auth_Serialize,
   Collection_Serialize,
   Folder_Serialize,
+  OAuth2Config_Serialize,
 } from "./ipc/bindings";
 import type { KeyValueRow } from "./rows";
 
-export type AuthKind = "inherit" | "none" | "basic" | "bearer" | "apiKey";
+export type AuthKind = "inherit" | "none" | "basic" | "bearer" | "apiKey" | "oauth2";
 export type AuthLocation = "header" | "query";
+
+export type OAuth2Draft = OAuth2Config_Serialize;
 
 export type AuthDraft = {
   type: AuthKind;
   username: string;
   password: string;
+  passwordRef: string | null;
   token: string;
+  tokenRef: string | null;
   key: string;
   value: string;
+  valueRef: string | null;
   in: AuthLocation;
+  oauth2: OAuth2Draft | null;
 };
 
 export const AUTH_KINDS: Array<{ id: AuthKind; label: string }> = [
@@ -24,6 +31,7 @@ export const AUTH_KINDS: Array<{ id: AuthKind; label: string }> = [
   { id: "basic", label: "Basic Auth" },
   { id: "bearer", label: "Bearer Token" },
   { id: "apiKey", label: "API Key" },
+  { id: "oauth2", label: "OAuth2 + PKCE" },
 ];
 
 const AUTH_KIND_IDS = new Set<AuthKind>(AUTH_KINDS.map((kind) => kind.id));
@@ -33,10 +41,14 @@ export function defaultAuth(): AuthDraft {
     type: "inherit",
     username: "",
     password: "",
+    passwordRef: null,
     token: "",
+    tokenRef: null,
     key: "",
     value: "",
+    valueRef: null,
     in: "header",
+    oauth2: null,
   };
 }
 
@@ -45,16 +57,31 @@ export function authFromSaved(
 ): AuthDraft {
   const type = AUTH_KIND_IDS.has(saved?.type as AuthKind)
     ? (saved?.type as AuthKind)
-    : "inherit";
+    : "none";
   return {
     ...defaultAuth(),
     type,
     username: saved?.username ?? "",
     password: saved?.password ?? "",
+    passwordRef: saved?.passwordRef ?? null,
     token: saved?.token ?? "",
+    tokenRef: saved?.tokenRef ?? null,
     key: saved?.key ?? "",
     value: saved?.value ?? "",
+    valueRef: saved?.valueRef ?? null,
     in: saved?.in === "query" ? "query" : "header",
+    oauth2: saved?.oauth2
+      ? {
+          profileId: saved.oauth2.profileId,
+          authorizationUrl: saved.oauth2.authorizationUrl,
+          tokenUrl: saved.oauth2.tokenUrl,
+          clientId: saved.oauth2.clientId,
+          scopes: saved.oauth2.scopes,
+          audience: saved.oauth2.audience ?? "",
+          callbackPort: saved.oauth2.callbackPort,
+          tokenRef: saved.oauth2.tokenRef,
+        }
+      : null,
   };
 }
 
@@ -65,16 +92,27 @@ export function authToPayload(auth: AuthDraft): Auth_Serialize {
         type: auth.type,
         username: auth.username,
         password: auth.password,
-      };
+        ...(auth.passwordRef ? { passwordRef: auth.passwordRef } : {}),
+      } as Auth_Serialize;
     case "bearer":
-      return { type: auth.type, token: auth.token };
+      return {
+        type: auth.type,
+        token: auth.token,
+        ...(auth.tokenRef ? { tokenRef: auth.tokenRef } : {}),
+      } as Auth_Serialize;
     case "apiKey":
       return {
         type: auth.type,
         key: auth.key,
         value: auth.value,
+        ...(auth.valueRef ? { valueRef: auth.valueRef } : {}),
         in: auth.in,
-      };
+      } as Auth_Serialize;
+    case "oauth2":
+      return {
+        type: auth.type,
+        oauth2: auth.oauth2,
+      } as Auth_Serialize;
     default:
       return { type: auth.type };
   }
@@ -138,6 +176,10 @@ export function authSummary(auth: AuthDraft): string {
       return auth.key
         ? `API key · ${auth.key} (${auth.in})`
         : "API Key (missing name)";
+    case "oauth2":
+      return auth.oauth2?.clientId
+        ? `OAuth2 · ${auth.oauth2.clientId}`
+        : "OAuth2 (not configured)";
     case "none":
       return "No auth";
     case "inherit":
@@ -149,7 +191,7 @@ export function authOverrideHeader(
   auth: AuthDraft,
   headers: KeyValueRow[],
 ): string | null {
-  if (auth.type === "bearer" || auth.type === "basic") {
+  if (auth.type === "bearer" || auth.type === "basic" || auth.type === "oauth2") {
     const manual = headers.some(
       (row) =>
         row.enabled &&

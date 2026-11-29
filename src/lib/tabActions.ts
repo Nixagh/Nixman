@@ -1,5 +1,6 @@
 import { useDialogStore } from "@/stores/dialog";
 import { useRequestStore, type RequestTabState } from "@/stores/request";
+import { useWebSocketStore } from "@/stores/websocket";
 
 function tabRisk(tabs: RequestTabState[]): {
   unsaved: number;
@@ -7,7 +8,16 @@ function tabRisk(tabs: RequestTabState[]): {
 } {
   return {
     unsaved: tabs.filter((tab) => tab.dirty || !tab.requestId).length,
-    running: tabs.filter((tab) => Boolean(tab.activeRequestId)).length,
+    running: tabs.filter((tab) => {
+      if (tab.activeRequestId) {
+        return true;
+      }
+      if (tab.draft.protocol !== "websocket") {
+        return false;
+      }
+      const phase = useWebSocketStore.getState().sessions[tab.id]?.phase;
+      return phase === "open" || phase === "connecting";
+    }).length,
   };
 }
 
@@ -36,7 +46,15 @@ export async function closeTabWithConfirm(tabId: string): Promise<void> {
     return;
   }
   const message = riskMessage([tab]) ?? "Close this tab?";
-  if (tab.dirty || !tab.requestId || tab.activeRequestId) {
+  if (
+    tab.dirty ||
+    !tab.requestId ||
+    tab.activeRequestId ||
+    (tab.draft.protocol === "websocket" &&
+      ["open", "connecting"].includes(
+        useWebSocketStore.getState().sessions[tab.id]?.phase ?? "",
+      ))
+  ) {
     const confirmed = await useDialogStore.getState().confirm({
       title: "Close tab?",
       message,

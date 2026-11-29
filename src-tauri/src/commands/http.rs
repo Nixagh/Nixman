@@ -7,6 +7,7 @@ use nixman_core::{
         BodyKind, BodyTextResponse, CookieInfo, HeaderEntry, HistoryMeta, RequestSpec,
         ResponseEnvelope,
     },
+    secrets::{resolve_auth, resolve_variable_entries},
     storage::history::{HistoryOutcome, build_entry},
 };
 use tauri::{State, ipc::Channel};
@@ -17,13 +18,17 @@ use crate::state::AppState;
 
 use super::app::IpcError;
 
+pub(crate) fn core_error_to_ipc(error: CoreError) -> IpcError {
+    IpcError {
+        code: error.code().to_owned(),
+        message: error.to_string(),
+        retryable: error.retryable(),
+    }
+}
+
 impl From<CoreError> for IpcError {
     fn from(error: CoreError) -> Self {
-        Self {
-            code: error.code().to_owned(),
-            message: error.to_string(),
-            retryable: error.retryable(),
-        }
+        core_error_to_ipc(error)
     }
 }
 
@@ -33,9 +38,9 @@ pub async fn send_request(
     state: State<'_, AppState>,
     request_id: String,
     spec: RequestSpec,
-    variables: Vec<HeaderEntry>,
+    mut variables: Vec<HeaderEntry>,
     history_meta: HistoryMeta,
-    redact_values: Vec<String>,
+    mut redact_values: Vec<String>,
     on_event: Channel<HttpEvent>,
 ) -> Result<ResponseEnvelope, IpcError> {
     // Keep history/cookie writes and response creation in the same quiescent
@@ -43,7 +48,33 @@ pub async fn send_request(
     let _data_operation = state.data_operation.clone().read_owned().await;
     http::validate_request_id(&request_id)?;
     let started = std::time::Instant::now();
-    let (spec, missing) = nixman_core::vars::resolve_spec(spec, &variables);
+    redact_values.extend(resolve_variable_entries(
+        state.secret_store.as_ref(),
+        &mut variables,
+    )?);
+    let mut spec = spec;
+    resolve_auth(state.secret_store.as_ref(), &mut spec.auth)?;
+    let (mut spec, missing) = nixman_core::vars::resolve_spec(spec, &variables);
+    let history_spec = spec.clone();
+    if spec.auth.kind.eq_ignore_ascii_case("oauth2") {
+        let manual_authorization = spec.headers.iter().any(|header| {
+            header.enabled && header.key.trim().eq_ignore_ascii_case("authorization")
+        });
+        if manual_authorization {
+            spec.auth = nixman_core::model::Auth::default();
+        } else {
+            let config = spec.auth.oauth2.clone().ok_or_else(|| {
+                CoreError::Validation("OAuth2 configuration is missing".to_owned())
+            })?;
+            let token = state.oauth2.access_token(&config).await?;
+            redact_values.push(token.clone());
+            spec.auth = nixman_core::model::Auth {
+                kind: "bearer".to_owned(),
+                token: Some(token),
+                ..Default::default()
+            };
+        }
+    }
     if !missing.is_empty() {
         tracing::debug!(?missing, "request contains unresolved variables");
     }
@@ -120,7 +151,7 @@ pub async fn send_request(
                 preview: None,
             },
         };
-        let entry = build_entry(&history_meta, &spec, &redact_values, outcome);
+        let entry = build_entry(&history_meta, &history_spec, &redact_values, outcome);
         if let Err(error) = state.history.append(&entry) {
             tracing::warn!(%error, "failed to record request history");
         }

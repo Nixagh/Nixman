@@ -157,6 +157,8 @@ Mã warning:
 | `UNSUPPORTED_RAW_LANGUAGE` | Raw language lạ → text |
 | `DUPLICATE_ID` | ID đã tồn tại; sinh ID mới |
 | `ENCODING_FALLBACK` | File không phải UTF-8; decode windows-1252 |
+| `UNSUPPORTED_PROTOCOL` | Export bỏ request WebSocket/gRPC vì Postman v2.1 không có chuẩn tương ứng |
+| `KEYCHAIN_SECRET_OMITTED` | Export bỏ value protected by OS keychain; chỉ giữ device-local reference |
 
 **Static scan script** (regex, chỉ cảnh báo): `require(`, `pm.visualizer`, `pm.execution`,
 `setTimeout(`, `setInterval(`, `pm.cookies.set`, `cheerio`, `lodash`, `xml2js`.
@@ -182,6 +184,10 @@ Mã warning:
 
 Quy tắc:
 
+- Export **Nixman JSON** serialize trực tiếp collection native, giữ đầy đủ HTTP,
+  WebSocket/gRPC, nested items và collection extras.
+- Export **Postman v2.1** chỉ gồm request `protocol: "http"`; WebSocket/gRPC bị bỏ
+  và báo `UNSUPPORTED_PROTOCOL`. Không giả vờ Postman v2.1 hiểu WebSocket.
 - Thứ tự item/variable giữ nguyên.
 - Scripts native → `event[]` với `listen` tương ứng, `script.type = "text/javascript"`,
   `script.exec = source.split("\n")`.

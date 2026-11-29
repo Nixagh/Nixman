@@ -1,6 +1,7 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   Braces,
+  ArrowLeftRight,
   ChevronDown,
   ChevronRight,
   Code2,
@@ -53,7 +54,11 @@ import type {
 } from "@/lib/ipc/bindings";
 import { clearHistory, getHistory } from "@/lib/ipc/http";
 import { methodColor } from "@/lib/method";
-import { exportCollectionToPostman } from "@/lib/postman";
+import { requestBadge } from "@/lib/protocol";
+import {
+  exportCollectionToNixman,
+  exportCollectionToPostman,
+} from "@/lib/postman";
 import { requestSettingsFromApp } from "@/lib/requestSettings";
 import { useAuthEditorStore } from "@/stores/authEditor";
 import { useDialogStore } from "@/stores/dialog";
@@ -1220,9 +1225,9 @@ function TreeItem({
       >
         <span
           className="w-[30px] shrink-0 font-mono text-[9px] font-bold"
-          style={{ color: methodColor(item.method) }}
+          style={{ color: requestBadge(item.protocol, item.method).color }}
         >
-          {item.method}
+          {requestBadge(item.protocol, item.method).label}
         </span>
         <span className="min-w-0 flex-1 truncate text-[var(--text)]">{item.name}</span>
         <RequestMenu collection={collection} requestId={item.id} name={item.name} />
@@ -1349,7 +1354,17 @@ function CollectionMenu({ collection }: { collection: Collection }) {
         {
           label: "New request",
           icon: <FilePlus2 size={12} />,
-          onSelect: () => void createRequest(collection, null),
+          children: [
+            {
+              label: "HTTP request",
+              onSelect: () => void createRequest(collection, null, "http"),
+            },
+            {
+              label: "WebSocket",
+              icon: <ArrowLeftRight size={12} />,
+              onSelect: () => void createRequest(collection, null, "websocket"),
+            },
+          ],
         },
         {
           label: "New folder",
@@ -1381,9 +1396,18 @@ function CollectionMenu({ collection }: { collection: Collection }) {
               .open(collection.id, null, `Scripts · ${collection.name}`),
         },
         {
-          label: "Export to Postman…",
+          label: "Export collection…",
           icon: <Download size={12} />,
-          onSelect: () => void exportCollectionToPostman(collection),
+          children: [
+            {
+              label: "Nixman JSON (includes WebSocket)",
+              onSelect: () => void exportCollectionToNixman(collection),
+            },
+            {
+              label: "HTTP to Postman v2.1…",
+              onSelect: () => void exportCollectionToPostman(collection),
+            },
+          ],
         },
         {
           label: "Rename",
@@ -1417,7 +1441,17 @@ function FolderMenu({
         {
           label: "New request",
           icon: <FilePlus2 size={12} />,
-          onSelect: () => void createRequest(collection, folderId),
+          children: [
+            {
+              label: "HTTP request",
+              onSelect: () => void createRequest(collection, folderId, "http"),
+            },
+            {
+              label: "WebSocket",
+              icon: <ArrowLeftRight size={12} />,
+              onSelect: () => void createRequest(collection, folderId, "websocket"),
+            },
+          ],
         },
         {
           label: "New folder",
@@ -1512,7 +1546,8 @@ type MenuAction = {
   label: string;
   icon?: ReactNode;
   danger?: boolean;
-  onSelect: () => void;
+  onSelect?: () => void;
+  children?: MenuAction[];
 };
 
 function NodeMenu({ label, actions }: { label: string; actions: MenuAction[] }) {
@@ -1535,18 +1570,47 @@ function NodeMenu({ label, actions }: { label: string; actions: MenuAction[] }) 
           onClick={(event) => event.stopPropagation()}
           className="z-50 min-w-[160px] rounded-md border border-[var(--border-strong)] bg-[var(--surface-2)] p-1 shadow-[0_12px_32px_rgba(0,0,0,0.35)]"
         >
-          {actions.map((action) => (
-            <DropdownMenu.Item
-              key={action.label}
-              onSelect={action.onSelect}
-              className={`flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[11px] outline-none data-[highlighted]:bg-[var(--surface)] ${
-                action.danger ? "text-[var(--danger)]" : "text-[var(--text)]"
-              }`}
-            >
-              {action.icon}
-              <span className="flex-1">{action.label}</span>
-            </DropdownMenu.Item>
-          ))}
+          {actions.map((action) =>
+            action.children ? (
+              <DropdownMenu.Sub key={action.label}>
+                <DropdownMenu.SubTrigger
+                  className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[11px] text-[var(--text)] outline-none data-[highlighted]:bg-[var(--surface)]"
+                >
+                  {action.icon}
+                  <span className="flex-1 text-left">{action.label}</span>
+                  <ChevronRight size={11} className="text-[var(--text-faint)]" />
+                </DropdownMenu.SubTrigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.SubContent
+                    sideOffset={4}
+                    className="z-50 min-w-[170px] rounded-md border border-[var(--border-strong)] bg-[var(--surface-2)] p-1 shadow-[0_12px_32px_rgba(0,0,0,0.35)]"
+                  >
+                    {action.children.map((child) => (
+                      <DropdownMenu.Item
+                        key={child.label}
+                        onSelect={child.onSelect}
+                        className="flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[11px] text-[var(--text)] outline-none data-[highlighted]:bg-[var(--surface)]"
+                      >
+                        {child.icon}
+                        <span className="flex-1">{child.label}</span>
+                      </DropdownMenu.Item>
+                    ))}
+                  </DropdownMenu.SubContent>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Sub>
+            ) : (
+              <DropdownMenu.Item
+                key={action.label}
+                onSelect={action.onSelect}
+                className={`flex cursor-default items-center gap-2 rounded px-2 py-1.5 text-[11px] outline-none data-[highlighted]:bg-[var(--surface)] ${
+                  action.danger ? "text-[var(--danger)]" : "text-[var(--text)]"
+                }`}
+              >
+                {action.icon}
+                <span className="flex-1">{action.label}</span>
+              </DropdownMenu.Item>
+            ),
+          )}
         </DropdownMenu.Content>
       </DropdownMenu.Portal>
     </DropdownMenu.Root>
@@ -1589,13 +1653,17 @@ async function createFolder(
 async function createRequest(
   collection: Collection,
   parentId: string | null,
+  protocol: "http" | "websocket" = "http",
 ): Promise<void> {
-  const request = newRequestItem(
-    "New Request",
-    "GET",
-    "",
-    requestSettingsFromApp(useLibraryStore.getState().settings),
-  );
+  const request = {
+    ...newRequestItem(
+      protocol === "websocket" ? "New WebSocket" : "New Request",
+      "GET",
+      "",
+      requestSettingsFromApp(useLibraryStore.getState().settings),
+    ),
+    protocol,
+  };
   const ok = await useLibraryStore
     .getState()
     .updateCollection(collection.id, (current) =>
@@ -1770,7 +1838,8 @@ function filterItems(items: Item[], query: string): Item[] {
     if (item.type === "request") {
       return matchesText(item.name, query) ||
         matchesText(item.url.raw, query) ||
-        matchesText(item.method, query)
+        matchesText(item.method, query) ||
+        matchesText(item.protocol, query)
         ? [item]
         : [];
     }

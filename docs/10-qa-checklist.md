@@ -1,12 +1,31 @@
 # QA & Release Checklist — v1.0.0
 
+## v1.1.0 WebSocket and security addendum
+
+- [x] Rust echo text/binary, ping/pong, close/reconnect and terminal-state tests
+- [x] TLS self-signed rejection/verification-disabled acceptance
+- [x] 10MB message limit and 5,000-frame cap tests
+- [x] Collection v1→v2 migration/backup, future-schema rejection and native WS roundtrip
+- [x] Postman export skips WS/gRPC with `UNSUPPORTED_PROTOCOL`
+- [x] Frontend typecheck, lint, Vitest and production build
+- [x] Real WebView2 connect/send/receive/disconnect/reconnect at 1280×720 and 800×600
+- [x] Confirm tab close cancels the connection and restored WS tabs start disconnected
+- [x] Real pointer drag resizes the WebSocket response pane
+- [x] Composer remains fixed at 800×600 while frame/status content scrolls
+- [x] Collection/folder New request submenu creates HTTP and WebSocket items
+- [x] Keychain canary, reveal, reference-only snapshots and clean native/Postman exports
+- [x] OAuth2 PKCE/state/callback, refresh rotation, cancellation and namespace-isolation tests
+- [x] Real WebView2 keychain settings and OAuth2 form at 1280×720 and 800×600
+- [ ] End-to-end OAuth2 authorization/token exchange against a real HTTPS staging provider
+- [ ] Clean-VM install/uninstall and dogfood before tagging
+
 Use this checklist on a clean Windows VM (primary) and smoke-test macOS/Linux
 before publishing. Mark each item with date, OS and result.
 
 ## 1. Automated gates
 
 - [ ] `npm ci`
-- [ ] `npm run check` (typecheck, lint, 41+ Vitest tests, production build)
+- [ ] `npm run check` (typecheck, lint, full Vitest suite, production build)
 - [ ] `cargo fmt --all --check`
 - [ ] `cargo clippy --workspace --all-targets -- -D warnings`
 - [ ] `cargo test --workspace`
@@ -66,7 +85,7 @@ before publishing. Mark each item with date, OS and result.
 | Metric | Target | Measured | Notes |
 |---|---|---|---|
 | Cold start to interactive (Windows SSD, median of 10) | ≤ 1.5s | TBD | Measure with release build |
-| Initial JS bundle gzip | ≤ 700KB | 137.72KB (+7.95KB CSS) | Main `index-*.js`, empty workspace |
+| Initial JS bundle gzip | ≤ 700KB | 146.67KB (+8.58KB CSS) | Main `index-*.js`, empty workspace, v1.1.0 |
 | Core overhead per request | ≤ 10ms p95 | TBD | Criterion/httpmock |
 | Simple script (5 assertions) | ≤ 50ms | 49ms dev | Release bench M6/M7 |
 | Import 500 requests | ≤ 2s | ~0.1s | M4 fixture |

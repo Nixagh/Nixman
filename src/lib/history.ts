@@ -1,10 +1,55 @@
 import { authFromSaved } from "./auth";
 import { createBodyRow, normalizeRawLanguage, type RawLanguage } from "./body";
-import type { HistoryEntry_Serialize, RequestSettings_Serialize } from "./ipc/bindings";
+import type {
+  BodyKind,
+  HistoryEntry_Serialize,
+  RequestSettings_Serialize,
+  ResponseEnvelope_Serialize,
+} from "./ipc/bindings";
 import { FALLBACK_REQUEST_SETTINGS } from "./requestSettings";
 import type { Draft } from "./requestTypes";
 import { createRow, ensureTrailingRow } from "./rows";
 import { parseQueryParams, stripQuery } from "./url";
+
+export function responseFromHistory(entry: HistoryEntry_Serialize): ResponseEnvelope_Serialize {
+  const previewBytes = new TextEncoder().encode(entry.response.preview).length;
+  const kind = historyBodyKind(entry);
+  return {
+    requestId: `history:${entry.id}`,
+    status: entry.status,
+    statusText: entry.statusText,
+    httpVersion: "",
+    headers: [],
+    cookies: [],
+    finalUrl: entry.url,
+    timings: {
+      ttfbMs: 0,
+      downloadMs: 0,
+      totalMs: entry.timeMs,
+    },
+    body: {
+      sizeBytes: entry.sizeBytes,
+      previewBytes: kind === "text" ? previewBytes : 0,
+      truncated: entry.sizeBytes > previewBytes || entry.response.preview.endsWith("…"),
+      kind,
+      mime: entry.response.contentType,
+      charset: null,
+      previewText: kind === "text" ? entry.response.preview : null,
+    },
+  };
+}
+
+function historyBodyKind(entry: HistoryEntry_Serialize): BodyKind {
+  if (entry.sizeBytes === 0) {
+    return "empty";
+  }
+  const mime = entry.response.contentType?.toLowerCase() ?? "";
+  const textual =
+    mime.startsWith("text/") ||
+    /(?:json|xml|javascript|graphql|html|css|csv|x-www-form-urlencoded)/.test(mime) ||
+    (!mime && entry.response.preview.length > 0);
+  return textual && entry.response.preview.length > 0 ? "text" : "binary";
+}
 
 export function draftFromHistory(
   entry: HistoryEntry_Serialize,
@@ -20,6 +65,7 @@ export function draftFromHistory(
   const bodyLanguage: RawLanguage = normalizeRawLanguage(undefined, rawBody);
 
   return {
+    protocol: "http",
     method: entry.method,
     url,
     params: ensureTrailingRow(params.length > 0 ? params : [createRow()]),

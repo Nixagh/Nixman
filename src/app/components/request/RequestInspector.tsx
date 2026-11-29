@@ -5,18 +5,21 @@ import {
   Copy,
   Eye,
   EyeOff,
+  KeyRound,
   Pencil,
   Terminal,
 } from "lucide-react";
 import { useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { variableColor, type ScopeVariable } from "@/lib/variables";
+import { revealSecret } from "@/lib/ipc/secrets";
 import { useLayoutStore } from "@/stores/layout";
 import { useToastStore } from "@/stores/toast";
 
 type RequestInspectorProps = {
   variables: ScopeVariable[];
   curl: string;
+  showCurl?: boolean;
   onSaveVariable: (variable: ScopeVariable, value: string) => Promise<boolean>;
   onEditVariable: (key: string) => void;
 };
@@ -24,6 +27,7 @@ type RequestInspectorProps = {
 export function RequestInspector({
   variables,
   curl,
+  showCurl = true,
   onSaveVariable,
   onEditVariable,
 }: RequestInspectorProps) {
@@ -33,6 +37,7 @@ export function RequestInspector({
   const setOpen = useLayoutStore((state) => state.setInspectorOpen);
   const setTab = useLayoutStore((state) => state.setInspectorTab);
   const setWidth = useLayoutStore((state) => state.setInspectorWidth);
+  const activeTab = showCurl ? tab : "variables";
 
   const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) {
@@ -82,15 +87,17 @@ export function RequestInspector({
         >
           <Braces size={14} />
         </button>
-        <button
-          type="button"
-          onClick={() => setTab("curl")}
-          aria-label="Open cURL inspector"
-          title="cURL"
-          className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-        >
-          <Terminal size={14} />
-        </button>
+        {showCurl ? (
+          <button
+            type="button"
+            onClick={() => setTab("curl")}
+            aria-label="Open cURL inspector"
+            title="cURL"
+            className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+          >
+            <Terminal size={14} />
+          </button>
+        ) : null}
       </div>
 
       <div
@@ -119,7 +126,9 @@ export function RequestInspector({
           {(
             [
               ["variables", "Variables", <Braces key="v" size={12} />],
-              ["curl", "cURL", <Terminal key="c" size={12} />],
+              ...(showCurl
+                ? ([["curl", "cURL", <Terminal key="c" size={12} />]] as const)
+                : []),
             ] as const
           ).map(([id, label, icon]) => (
             <button
@@ -138,10 +147,10 @@ export function RequestInspector({
             </button>
           ))}
           <div className="flex-1" />
-          {tab === "curl" ? <CopyCurlButton curl={curl} /> : null}
+          {activeTab === "curl" ? <CopyCurlButton curl={curl} /> : null}
         </div>
 
-        {tab === "variables" ? (
+        {activeTab === "variables" ? (
           <div className="min-h-0 flex-1 overflow-auto p-2">
             <p className="px-1 pb-1 text-[9px] text-[var(--text-faint)]">
               Variables used by this request · {variables.length}
@@ -217,6 +226,24 @@ function VariableQuickRow({
   const [reveal, setReveal] = useState(false);
   const [saving, setSaving] = useState(false);
 
+  const toggleReveal = async () => {
+    if (reveal) {
+      if (variable.secretRef) {
+        setValue("");
+      }
+      setReveal(false);
+      return;
+    }
+    if (variable.secretRef) {
+      try {
+        setValue(await revealSecret(variable.secretRef));
+      } catch (error) {
+        useToastStore.getState().push(error instanceof Error ? error.message : String(error), "error");
+        return;
+      }
+    }
+    setReveal(true);
+  };
   const commit = async () => {
     if (value === variable.value || saving) {
       return;
@@ -248,11 +275,11 @@ function VariableQuickRow({
         {variable.secret ? (
           <button
             type="button"
-            onClick={() => setReveal((current) => !current)}
+            onClick={() => void toggleReveal()}
             aria-label={reveal ? "Hide variable value" : "Reveal variable value"}
             className="flex h-4 w-4 items-center justify-center rounded text-[var(--text-faint)] hover:text-[var(--text)]"
           >
-            {reveal ? <EyeOff size={10} /> : <Eye size={10} />}
+            {variable.secretRef ? <KeyRound size={10} /> : reveal ? <EyeOff size={10} /> : <Eye size={10} />}
           </button>
         ) : null}
         <button
@@ -280,6 +307,7 @@ function VariableQuickRow({
             event.currentTarget.blur();
           }
         }}
+        placeholder={variable.secretRef ? "OS keychain" : ""}
         aria-label={`Value for ${variable.key}`}
         className="mt-1 h-[24px] w-full rounded border border-transparent bg-transparent px-1 font-mono text-[10px] text-[var(--text-muted)] outline-none hover:border-[var(--border)] focus:border-[var(--accent)] focus:bg-[var(--surface)]"
       />

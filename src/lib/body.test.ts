@@ -15,6 +15,7 @@ import type { Draft } from "./requestTypes";
 
 function draft(patch: Partial<Draft> = {}): Draft {
   return {
+    protocol: "http",
     method: "POST",
     url: "",
     params: [createRow()],
@@ -39,6 +40,7 @@ function request(body: Request_Serialize["body"]): Request_Serialize {
     id: "request-1",
     name: "Test",
     description: "",
+    protocol: "http",
     method: "POST",
     url: { raw: "", query: [], pathVariables: [] },
     headers: [],
@@ -49,6 +51,8 @@ function request(body: Request_Serialize["body"]): Request_Serialize {
       followRedirects: true,
       maxRedirects: 10,
       timeoutMs: 30_000,
+      connectTimeoutMs: 10_000,
+      subprotocols: [],
       verifyTls: true,
       http2: true,
     },

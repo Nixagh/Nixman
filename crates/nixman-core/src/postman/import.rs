@@ -465,6 +465,7 @@ fn parse_raw_query(raw: &str) -> Vec<HeaderEntry> {
             key: key.into_owned(),
             value: value.into_owned(),
             enabled: true,
+            secret_ref: None,
         })
         .collect()
 }
@@ -493,6 +494,7 @@ fn map_query(value: Option<&Value>, path: &str, importer: &mut Importer) -> Vec<
                     .get("disabled")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
+                secret_ref: None,
             })
         })
         .collect()
@@ -538,6 +540,7 @@ fn map_headers(value: Option<&Value>, path: &str, importer: &mut Importer) -> Ve
                     key: key.to_owned(),
                     value: value.trim().to_owned(),
                     enabled: true,
+                    secret_ref: None,
                 })
             })
             .collect(),
@@ -557,6 +560,7 @@ fn map_headers(value: Option<&Value>, path: &str, importer: &mut Importer) -> Ve
                         .get("disabled")
                         .and_then(Value::as_bool)
                         .unwrap_or(false),
+                    secret_ref: None,
                 })
             })
             .collect(),
@@ -738,6 +742,7 @@ fn map_key_value_entries(value: Option<&Value>) -> Vec<HeaderEntry> {
                             .get("disabled")
                             .and_then(Value::as_bool)
                             .unwrap_or(false),
+                        secret_ref: None,
                     })
                 })
                 .collect()
@@ -918,6 +923,7 @@ fn map_variables(value: Option<&Value>, path: &str, importer: &mut Importer) -> 
                 value: value_str(object.get("value")),
                 enabled,
                 secret,
+                secret_ref: None,
             })
         })
         .collect()

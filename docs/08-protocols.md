@@ -33,6 +33,8 @@ Ba yêu cầu không cùng bản chất, nếu gộp sẽ dẫn đến thiết k
 ## 3. Data model (schemaVersion 2)
 
 Thêm `protocol` cho request; file v1 đọc lên mặc định `"http"` (migration v1 → v2).
+Field thiếu hoặc `null` cũng là HTTP. Collection đã migrate lưu schema 2 và backup
+`<id>.json.v1.bak`; schema mới hơn bị từ chối, không ghi đè.
 
 ```json
 { "protocol": "http" | "websocket" | "grpc" }
@@ -165,15 +167,16 @@ crates/nixman-core/src/
 - Postman v2.1 **có** body mode `graphql` → map native ở M4.
 - Postman collection v2.1 **không có** item WebSocket/gRPC chuẩn → là native-only;
   import file Postman chỉ tạo HTTP request như hiện tại.
-- Export collection chứa request WS/gRPC sang Postman: bỏ qua kèm cảnh báo (không giả vờ
-  tương thích). Native export vẫn đầy đủ.
+- Export collection chứa request WS/gRPC sang Postman: bỏ qua kèm cảnh báo
+  `UNSUPPORTED_PROTOCOL` (không giả vờ tương thích). Dùng **Export collection →
+  Nixman JSON** để giữ đầy đủ protocol, settings và collection extras.
 
 ## 7. Test
 
 | Phần | Test chính |
 |---|---|
 | GraphQL | Encode body đúng; variables sai JSON; Postman import/export roundtrip |
-| WebSocket | Echo server local; text/binary; ping/pong; close code; TLS self-signed; reconnect; frame cap |
+| WebSocket | Echo server local; text/binary; ping/pong; close code; TLS self-signed; reconnect; frame cap; migration/native roundtrip; Postman skip warning |
 | gRPC | Test server tonic; unary/server-stream; deadline/cancel; descriptor compile từ fixture; metadata; TLS; lỗi status code |
 | UI | State machine connect; frame list virtualization; collapse/responsive |
 

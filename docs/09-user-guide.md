@@ -59,6 +59,7 @@ from the upload button or the empty workspace.
 7. Right-click a request tab for **Close**, **Close other tabs**, **Close all tabs**
    and **Force close**. Unsaved or running tabs are reported before closing; Force
    close skips the confirmation and cancels any in-flight request.
+8. Use **Save** / **Save As** to choose a destination in the collection/folder tree.
 
 Body modes: none, raw (JSON/XML/HTML/Text, Format JSON), URL encoded, form data
 (text/file), binary file and GraphQL (query + variables JSON + operation name).
@@ -68,7 +69,17 @@ Body modes: none, raw (JSON/XML/HTML/Text, Format JSON), URL encoded, form data
 ## 4. Variables and environments
 
 Variable priority (low → high): globals → collection → folders (outer → inner) →
-environment → runtime values set by scripts.
+environment → runtime values set by scripts. Edit/Create Variable shows the same
+scope hierarchy as a tree with colored Globals, Collection, Folder and Environment tags.
+
+Enable **Settings → OS keychain** to store newly saved secret variables and auth
+credentials in Windows Credential Manager, macOS Keychain or Linux Secret Service.
+Protected values are replaced by device-local references; use **Reveal OS keychain
+secret** when needed. Native/Postman exports never include the protected value.
+
+For OAuth2, choose **Auth → OAuth2 + PKCE**, enter the authorization/token URLs and
+client ID, then **Authorize with PKCE**. Nixman opens the system browser, validates the
+loopback callback state and stores access/refresh tokens only in the OS keychain.
 
 - **Globals** and environments are managed in the environment menu.
 - Collection/folder variables are available from the collection/folder menu.
@@ -102,12 +113,30 @@ Scripts can be defined at collection, folder and request level.
 ## 6. History and cookies
 
 - **History** records method, URL, status and timing. Auth/secret values are
-  redacted before writing. Click an entry to reopen it as a draft.
+  redacted before writing. Click an entry to reopen its draft and saved response
+  preview. Full body, response headers and cookies are not retained in History.
 - The cookie jar persists across restarts. Manage cookies in
   **Settings → Manage cookies**; the response Cookies tab lists cookies set by the
   current response.
 
-## 7. Postman / OpenAPI import/export
+## 7. WebSocket
+
+- Create a WebSocket from the **+** menu, empty workspace or the collection/folder
+  **New request → WebSocket** submenu. Enter a `ws://` or `wss://` URL; `wss://` is
+  recommended for sensitive traffic.
+- **Connect** performs the opening handshake with configured headers, inherited auth,
+  subprotocols and TLS settings. The status pill shows connecting/open/closing/closed.
+- Send text or base64-encoded binary frames from **Composer** (`Ctrl+Enter` sends).
+  Composer stays pinned to the bottom while **Frames** and connection details scroll.
+  **Frames** shows direction, type, size, timestamp and a bounded preview.
+- **Clear** clears only the transcript. **Disconnect** sends close code 1000;
+  **Reconnect** starts a new manual session. Frame logs are never saved to collections.
+- Messages are limited to 10MB and the transcript to 5,000 frames. WebSocket scripts
+  are not supported in v1.1.
+- WebSocket requests are preserved in native collection JSON. Postman export skips
+  them with an `UNSUPPORTED_PROTOCOL` warning.
+
+## 8. Postman / OpenAPI import/export
 
 - Import collection v2.1/v2.0, environments, OpenAPI 3.x and Swagger 2.0. Specs may
   be JSON or YAML. A report lists counts, unsupported fields and warnings (e.g.
@@ -117,16 +146,18 @@ Scripts can be defined at collection, folder and request level.
   schema examples. External `$ref` files are never fetched. See
   [11-openapi-import.md](11-openapi-import.md).
 - Scripts never run on import; they only run when you press Send.
-- Export collections/environments from their context menus/modal. Exported files
-  are deterministic JSON; secrets are exported as plaintext with a confirmation.
+- Export collections/environments from their context menus/modal. **Export collection
+  → Nixman JSON** preserves HTTP and WebSocket requests; **HTTP to Postman v2.1**
+  exports HTTP only and warns about skipped protocols. Exported files are
+  deterministic JSON; secrets are exported as plaintext with a confirmation.
 
-## 8. Keyboard shortcuts
+## 9. Keyboard shortcuts
 
 `Ctrl` means `Cmd` on macOS.
 
 | Shortcut | Action |
 |---|---|
-| `Ctrl+Enter` | Send current request |
+| `Ctrl+Enter` | Send HTTP request; send a WebSocket frame when the composer is focused |
 | `Ctrl+S` | Save / Save As |
 | `Ctrl+N` | New request tab |
 | `Ctrl+W` | Close current tab (confirms unsaved changes) |
@@ -145,7 +176,7 @@ Scripts can be defined at collection, folder and request level.
 Tree navigation: focus the collection tree, then use `↑/↓`, `→` to expand,
 `←` to collapse, `Enter` to open and type letters to jump by name.
 
-## 9. Layout and resizing
+## 10. Layout and resizing
 
 - On Windows, the custom title bar supports dragging, double-click maximize/restore,
   minimize and close; macOS/Linux keep their native title bars.
@@ -163,12 +194,13 @@ Tree navigation: focus the collection tree, then use `↑/↓`, `→` to expand,
   Drag its left edge to resize, use the chevron to collapse.
 - Layout preferences persist between launches.
 
-## 10. Data, downloads and backup
+## 11. Data, downloads and backup
 
 Everything is file-based under the library folder. To back up, copy the folder.
 `settings.json`, `ui-state.json`, `history.jsonl` and cookies also live in the app data
 directory. Invalid JSON is reported without overwriting backups (`.bak` files are
-kept on writes).
+kept on writes). Collection schema v1 is migrated to v2 with `<id>.json.v1.bak`;
+newer schemas are reported and skipped without modification.
 
 In **Settings → Application data folder**, choose an existing empty folder to copy and
 verify native app data, then restart Nixman. The original folder is never moved or
@@ -182,7 +214,7 @@ are not overwritten; if the folder is empty, the save dialog is still shown.
 To move machines: copy the library folder, install Nixman, then set the library
 location to the copied folder.
 
-## 11. Troubleshooting
+## 12. Troubleshooting
 
 | Symptom | Checks |
 |---|---|

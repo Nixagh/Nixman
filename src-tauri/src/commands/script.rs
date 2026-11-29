@@ -8,6 +8,7 @@ use nixman_core::{
         ScriptAuxRequest, ScriptAuxResponse, ScriptHeader, ScriptRunInput, ScriptRunOutput,
         ScriptSendBridge, run_scripts as execute_scripts,
     },
+    secrets::{resolve_script_scopes, restore_script_scopes},
 };
 use tauri::State;
 use tokio_util::sync::CancellationToken;
@@ -33,7 +34,12 @@ pub async fn run_scripts(
             .block_on(send_aux_request(&engine, &responses_dir, request, &network))
             .map_err(|error| error.to_string())
     });
-    Ok(execute_scripts(input, bridge).await?)
+    let mut input = input;
+    resolve_script_scopes(state.secret_store.as_ref(), &mut input.scopes)?;
+    let resolved_scopes = input.scopes.clone();
+    let mut output = execute_scripts(input, bridge).await?;
+    restore_script_scopes(&resolved_scopes, &mut output.scopes)?;
+    Ok(output)
 }
 
 async fn send_aux_request(
@@ -56,6 +62,7 @@ async fn send_aux_request(
                 key: header.key,
                 value: header.value,
                 enabled: true,
+                secret_ref: None,
             })
             .collect(),
         body: request
