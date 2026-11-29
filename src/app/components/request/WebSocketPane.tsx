@@ -127,35 +127,33 @@ export function WebSocketPane({
     }
   };
 
-  if (collapsed) {
-    return (
-      <div className="flex h-9 shrink-0 items-center gap-2 border-t border-[var(--border)] bg-[var(--surface)] px-3">
-        <Radio size={12} className="text-[var(--accent)]" />
-        <span className="text-[10px] text-[var(--text-muted)]">WebSocket frames</span>
-        <StatusPill session={session} />
-        <div className="flex-1" />
-        <button
-          type="button"
-          onClick={onToggleCollapsed}
-          aria-label="Expand WebSocket frames"
-          className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
-        >
-          <ChevronUp size={13} />
-        </button>
-      </div>
-    );
-  }
-
   return (
     <section
       aria-label="WebSocket session"
-      style={{ height: `${Math.round(responseRatio * 100)}%` }}
-      className={`flex shrink-0 flex-col overflow-hidden bg-[var(--surface)] ${
-        responseResizing ? "" : "transition-[height] duration-200"
-      } min-h-[180px]`}
+      style={collapsed ? undefined : { height: `${Math.round(responseRatio * 100)}%` }}
+      className={`flex shrink-0 flex-col overflow-hidden border-t border-[var(--border)] bg-[var(--surface)] ${
+        responseResizing ? "" : "transition-[height] duration-[var(--motion-pane)] ease-[var(--ease-out)]"
+      } ${collapsed ? "h-[var(--compact-height)]" : "min-h-[180px]"}`}
     >
+      {collapsed ? (
+        <div className="flex h-full items-center gap-2 px-3">
+          <Radio size={12} className="text-[var(--accent)]" />
+          <span className="text-[10px] text-[var(--text-muted)]">WebSocket frames</span>
+          <StatusPill session={session} />
+          <div className="flex-1" />
+          <button
+            type="button"
+            onClick={onToggleCollapsed}
+            aria-label="Expand WebSocket frames"
+            className="flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+          >
+            <ChevronUp size={13} />
+          </button>
+        </div>
+      ) : (
+        <>
       <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="flex min-h-9 shrink-0 flex-wrap items-center gap-2 border-t border-[var(--border)] px-3 py-1.5">
+      <div className="flex min-h-[var(--toolbar-height)] shrink-0 flex-wrap items-center gap-2 border-b border-[var(--border)] px-3 py-1.5">
         <StatusPill session={session} />
         {session.subprotocol ? (
           <span className="rounded border border-[var(--border)] px-1.5 py-0.5 font-mono text-[9px] text-[var(--text-faint)]">
@@ -285,8 +283,8 @@ export function WebSocketPane({
       ) : null}
       </div>
 
-      <div className="flex shrink-0 items-center gap-2 border-t border-[var(--border)] px-3 py-2">
-        <div className="flex h-[30px] shrink-0 rounded-md border border-[var(--border)] p-0.5">
+      <div className="flex h-[var(--compact-height)] shrink-0 items-center gap-2 overflow-hidden border-t border-[var(--border)] px-3">
+        <div className="flex h-[24px] shrink-0 rounded-md border border-[var(--border)] p-0.5">
           {(["text", "binary"] as const).map((value) => (
             <button
               key={value}
@@ -311,18 +309,20 @@ export function WebSocketPane({
           placeholder={kind === "text" ? "Message text · Ctrl+Enter to send" : "Base64-encoded binary frame"}
           aria-label={kind === "text" ? "WebSocket text message" : "WebSocket binary base64"}
           spellCheck={false}
-          className="selectable h-[30px] min-w-0 flex-1 resize-none rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 py-1 font-mono text-[10px] leading-[18px] text-[var(--text)] outline-none focus:border-[var(--accent)]"
+          className="selectable h-[24px] min-w-0 flex-1 resize-none overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2 py-0 font-mono text-[10px] leading-[16px] text-[var(--text)] outline-none focus:border-[var(--accent)]"
         />
         <button
           type="button"
           onClick={() => void submit()}
           disabled={sending || session.phase !== "open" || (kind === "text" ? text.length === 0 : binary.trim().length === 0)}
-          className="flex h-[30px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-[10px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:cursor-default disabled:opacity-40"
+          className="flex h-[24px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-[10px] font-medium text-white hover:bg-[var(--accent-hover)] disabled:cursor-default disabled:opacity-40"
         >
           <Send size={11} />
           {sending ? "Sending…" : "Send"}
         </button>
       </div>
+        </>
+      )}
     </section>
   );
 }

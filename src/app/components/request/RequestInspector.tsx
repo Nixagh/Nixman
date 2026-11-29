@@ -69,12 +69,12 @@ export function RequestInspector({
       aria-label="Request inspector"
       style={{
         width: panelWidth,
-        transition: "width 180ms cubic-bezier(0.16, 1, 0.3, 1)",
+        transition: "width var(--motion-ui) var(--ease-out)",
       }}
       className="relative flex shrink-0 flex-col overflow-hidden border-l border-[var(--border)] bg-[var(--surface)]"
     >
       <div
-        className={`absolute inset-y-0 right-0 flex w-9 flex-col items-center gap-1 bg-[var(--surface)] py-2 transition-opacity duration-150 ${
+        className={`absolute inset-y-0 right-0 flex w-9 flex-col items-center gap-1 bg-[var(--surface)] py-2 transition-opacity duration-[var(--motion-fast)] ${
           open ? "pointer-events-none opacity-0" : "opacity-100"
         }`}
       >
@@ -102,7 +102,7 @@ export function RequestInspector({
 
       <div
         style={{ width }}
-        className={`absolute inset-y-0 right-0 flex flex-col bg-[var(--surface)] transition-opacity duration-150 ${
+        className={`absolute inset-y-0 right-0 flex flex-col bg-[var(--surface)] transition-opacity duration-[var(--motion-fast)] ${
           open ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       >
@@ -113,7 +113,7 @@ export function RequestInspector({
           onPointerDown={startResize}
           className="absolute left-0 top-0 z-10 h-full w-1 cursor-col-resize bg-transparent hover:bg-[var(--accent)]/40"
         />
-        <div className="flex h-9 shrink-0 items-center gap-1 overflow-hidden border-b border-[var(--border)] px-1.5">
+        <div className="flex h-[var(--toolbar-height)] shrink-0 items-center gap-1 overflow-hidden border-b border-[var(--border)] px-1.5">
           <button
             type="button"
             onClick={() => setOpen(false)}

@@ -2,6 +2,7 @@ import { Channel } from "@tauri-apps/api/core";
 
 import { commands } from "./bindings";
 import type {
+  BodyBytesResponse,
   BodyTextResponse,
   CookieInfo_Serialize,
   HeaderEntry_Deserialize,
@@ -47,6 +48,13 @@ export function getResponseBodyText(
   maxBytes: number | null = null,
 ): Promise<BodyTextResponse> {
   return commands.responseBodyText(requestId, maxBytes);
+}
+
+export function getResponseBodyBytes(
+  requestId: string,
+  maxBytes: number | null = null,
+): Promise<BodyBytesResponse> {
+  return commands.responseBodyBytes(requestId, maxBytes);
 }
 
 export function saveResponseBody(

@@ -5,6 +5,7 @@ import {
   ChevronsUpDown,
   Copy,
   Download,
+  Eye,
   Filter,
   Loader2,
   RefreshCw,
@@ -16,6 +17,8 @@ import { useRef, useState } from "react";
 import { formatBytes, formatMs, prettyBody } from "@/lib/format";
 import { saveResponseBody } from "@/lib/ipc/http";
 import { filterJson } from "@/lib/jsonFilter";
+import { responsePreviewKind } from "@/lib/responsePreview";
+import { responseFileName } from "@/lib/responseFileName";
 import { resolveSavePath } from "@/lib/savePaths";
 import { useLayoutStore } from "@/stores/layout";
 import { useLibraryStore } from "@/stores/library";
@@ -23,9 +26,11 @@ import { useActiveTab, useRequestStore } from "@/stores/request";
 import { useToastStore } from "@/stores/toast";
 
 import { CodeViewer, type CodeViewerHandle } from "./CodeViewer";
+import { JsonFilterInput } from "./JsonFilterInput";
+import { VisualPreview } from "./VisualPreview";
 
 type Panel = "body" | "headers" | "cookies" | "tests" | "console";
-type View = "pretty" | "raw";
+type View = "pretty" | "raw" | "preview";
 
 export function ResponsePane() {
   const tab = useActiveTab();
@@ -65,13 +70,24 @@ export function ResponsePane() {
   const testSources = [...new Set(scriptTests.map((test) => test.source))];
 
   const rawText = response.fullBody?.text ?? envelope?.body.previewText ?? "";
+  const previewKind = responsePreviewKind(envelope?.body.mime ?? null);
+  const canPreview = Boolean(previewKind) && (!isHistory || previewKind === "html");
+  const activeView: View = canPreview ? view : "pretty";
+  const availableViews: View[] =
+    envelope?.body.kind === "text"
+      ? canPreview
+        ? ["pretty", "raw", "preview"]
+        : ["pretty", "raw"]
+      : canPreview
+        ? ["preview"]
+        : [];
   const displayText =
-    view === "pretty" ? prettyBody(rawText, envelope?.body.mime ?? null) : rawText;
+    activeView === "pretty" ? prettyBody(rawText, envelope?.body.mime ?? null) : rawText;
   const jsonBody =
     envelope?.body.kind === "text" &&
     isJsonBody(rawText, envelope?.body.mime ?? null);
   const filterResult =
-    jsonBody && view === "pretty" && jsonFilter.trim()
+    jsonBody && activeView === "pretty" && jsonFilter.trim()
       ? filterJson(rawText, jsonFilter)
       : null;
   const viewerText =
@@ -80,6 +96,7 @@ export function ResponsePane() {
     !isHistory &&
     response.bodyCached === true &&
     envelope?.body.kind === "text" &&
+    activeView !== "preview" &&
     envelope.body.sizeBytes > envelope.body.previewBytes &&
     response.fullBody === null;
 
@@ -123,16 +140,16 @@ export function ResponsePane() {
           : { height: `${Math.round(responseRatio * 100)}%` }
       }
       className={`flex shrink-0 flex-col border-t border-[var(--border)] bg-[var(--surface)] ${
-        responseResizing ? "" : "transition-[height] duration-200"
-      } ${collapsed ? "h-9" : "min-h-[180px]"}`}
+        responseResizing ? "" : "transition-[height] duration-[var(--motion-pane)] ease-[var(--ease-out)]"
+      } ${collapsed ? "h-[var(--compact-height)]" : "min-h-[180px]"}`}
     >
-      <header className="flex h-9 shrink-0 items-center gap-1.5 border-b border-[var(--border)] px-2">
+      <header className="flex h-[var(--compact-height)] shrink-0 items-center gap-1.5 overflow-hidden border-b border-[var(--border)] px-2">
         <button
           type="button"
           onClick={toggleCollapsed}
           aria-label={collapsed ? "Expand response" : "Collapse response"}
           title={collapsed ? "Expand response" : "Collapse response"}
-          className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+          className="flex h-5 w-5 items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
         >
           {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
         </button>
@@ -290,22 +307,25 @@ export function ResponsePane() {
 
                 <div className="flex-1" />
 
-                {panel === "body" && envelope.body.kind === "text" ? (
+                {panel === "body" && availableViews.length > 0 ? (
                   <>
-                    {(["pretty", "raw"] as const).map((value) => (
+                    {availableViews.map((value) => (
                       <button
                         key={value}
                         type="button"
                         onClick={() => setView(value)}
-                        className={`h-[22px] rounded px-2 text-[10px] capitalize ${
-                          view === value
+                        className={`flex h-[22px] items-center gap-1 rounded px-2 text-[10px] capitalize ${
+                          activeView === value
                             ? "bg-[var(--surface-2)] text-[var(--text)]"
                             : "text-[var(--text-muted)] hover:text-[var(--text)]"
                         }`}
                       >
+                        {value === "preview" ? <Eye size={11} /> : null}
                         {value}
                       </button>
                     ))}
+                    {envelope.body.kind === "text" && activeView !== "preview" ? (
+                      <>
                     <button
                       type="button"
                       onClick={() => viewerRef.current?.openSearch()}
@@ -345,6 +365,8 @@ export function ResponsePane() {
                       <Copy size={11} />
                       Copy
                     </button>
+                      </>
+                    ) : null}
                   </>
                 ) : null}
 
@@ -464,24 +486,29 @@ export function ResponsePane() {
                     </div>
                   ) : null}
 
-                  {envelope.body.kind === "text" ? (
+                  {activeView === "preview" && canPreview ? (
+                    <VisualPreview
+                      key={`${envelope.requestId}:${previewKind ?? "none"}`}
+                      requestId={envelope.requestId}
+                      mime={envelope.body.mime}
+                      charset={envelope.body.charset}
+                      sizeBytes={envelope.body.sizeBytes}
+                      historyText={isHistory ? rawText : null}
+                      isHistory={isHistory}
+                    />
+                  ) : envelope.body.kind === "text" ? (
                     <>
-                      {jsonBody ? (
-                        <div className="border-b border-[var(--border)] px-3 py-1.5">
+                      {jsonBody && activeView === "pretty" ? (
+                        <div className="relative border-b border-[var(--border)] px-3 py-1.5">
                           <div className="flex items-center gap-2">
                             <Filter
                               size={11}
                               className="shrink-0 text-[var(--text-faint)]"
                             />
-                            <input
+                            <JsonFilterInput
+                              source={rawText}
                               value={jsonFilter}
-                              onChange={(event) =>
-                                setJsonFilter(event.target.value)
-                              }
-                              placeholder="JSON filter · data.items[0].name or data.items[*].id"
-                              aria-label="JSON filter"
-                              spellCheck={false}
-                              className="h-[24px] min-w-0 flex-1 rounded border border-[var(--border)] bg-[var(--surface-2)] px-2 font-mono text-[10px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)]"
+                              onChange={setJsonFilter}
                             />
                             {jsonFilter ? (
                               <button
@@ -495,14 +522,17 @@ export function ResponsePane() {
                             ) : null}
                           </div>
                           {filterResult && !filterResult.ok ? (
-                            <p className="mt-1 text-[10px] text-[var(--danger)]">
+                            <p
+                              aria-live="polite"
+                              className="absolute left-3 right-3 top-full z-20 mt-1 rounded border border-[var(--danger)]/30 bg-[var(--danger)]/10 px-2 py-1 text-[10px] leading-4 text-[var(--danger)] shadow-sm"
+                            >
                               {filterResult.error}
                             </p>
                           ) : null}
                         </div>
                       ) : null}
                       <CodeViewer
-                        key={`${envelope.requestId}:${view}:${jsonBody}`}
+                        key={`${envelope.requestId}:${activeView}:${jsonBody}`}
                         ref={viewerRef}
                         value={viewerText}
                         language={jsonBody ? "json" : "text"}
@@ -712,37 +742,6 @@ function isJsonBody(text: string, mime: string | null): boolean {
   } catch {
     return false;
   }
-}
-
-function responseFileName(finalUrl: string, mime: string | null): string {
-  const normalizedMime = mime ?? "";
-  const extension = normalizedMime.includes("json")
-    ? "json"
-    : normalizedMime.includes("html")
-      ? "html"
-      : normalizedMime.includes("xml")
-        ? "xml"
-        : normalizedMime.startsWith("text/")
-          ? "txt"
-          : normalizedMime.startsWith("image/png")
-            ? "png"
-            : normalizedMime.startsWith("image/jpeg")
-              ? "jpg"
-              : "bin";
-
-  try {
-    const pathname = new URL(finalUrl).pathname;
-    const base = pathname.split("/").filter(Boolean).at(-1) ?? "";
-    if (base && base.includes(".")) {
-      return base;
-    }
-    if (base) {
-      return `${base}.${extension}`;
-    }
-  } catch {
-    // Fall through to a generic name.
-  }
-  return `response.${extension}`;
 }
 
 function StatusPill({ status, text }: { status: number; text: string }) {  const tone =

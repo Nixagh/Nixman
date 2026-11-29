@@ -84,7 +84,7 @@ export function TopBar() {
     <>
       <header
         data-tauri-drag-region={windowsTitlebar ? "deep" : undefined}
-        className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-2.5 transition-colors duration-200"
+        className="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-2.5 transition-colors duration-[var(--motion-ui)]"
       >
         <div className="flex min-w-0 flex-1 items-center gap-2">
           {windowsTitlebar ? (
@@ -144,7 +144,7 @@ export function TopBar() {
             <Settings size={15} />
           </button>
           {windowsTitlebar ? (
-            <div className="ml-1 flex h-11 items-center">
+            <div className="ml-1 flex h-8 items-center gap-0.5 rounded-[6px] border border-[var(--border)] bg-[var(--surface-2)] p-0.5">
               <button
                 type="button"
                 onClick={() => {
@@ -152,18 +152,18 @@ export function TopBar() {
                 }}
                 aria-label="Minimize window"
                 title="Minimize"
-                className="flex h-11 w-11 items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                className="flex h-6 w-6 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
               >
-                <Minus size={15} />
+                <Minus size={12} />
               </button>
               <button
                 type="button"
                 onClick={toggleMaximize}
                 aria-label={maximized ? "Restore window" : "Maximize window"}
                 title={maximized ? "Restore" : "Maximize"}
-                className="flex h-11 w-11 items-center justify-center text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                className="flex h-6 w-6 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--border)] hover:bg-[var(--surface)] hover:text-[var(--text)]"
               >
-                {maximized ? <Copy size={13} /> : <Square size={13} />}
+                {maximized ? <Copy size={11} /> : <Square size={11} />}
               </button>
               <button
                 type="button"
@@ -172,9 +172,9 @@ export function TopBar() {
                 }}
                 aria-label="Close window"
                 title="Close"
-                className="flex h-11 w-11 items-center justify-center text-[var(--text-muted)] hover:bg-[var(--danger)] hover:text-white"
+                className="flex h-6 w-6 items-center justify-center rounded-[4px] border border-transparent text-[var(--text-muted)] hover:border-[var(--danger)] hover:bg-[var(--danger)] hover:text-white"
               >
-                <X size={16} />
+                <X size={12} />
               </button>
             </div>
           ) : null}

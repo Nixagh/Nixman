@@ -17,6 +17,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::http::send_request,
         commands::http::cancel_request,
         commands::http::response_body_text,
+        commands::http::response_body_bytes,
         commands::http::response_body_save,
         commands::http::cookies_list,
         commands::http::cookie_delete,

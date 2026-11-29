@@ -128,7 +128,7 @@ export function App() {
   }, [mode]);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)] transition-colors duration-200">
+    <div className="flex h-screen flex-col overflow-hidden bg-[var(--bg)] text-[var(--text)] transition-colors duration-[var(--motion-ui)]">
       <TopBar />
 
       {error ? (
@@ -150,7 +150,7 @@ export function App() {
 
       <div className="flex min-h-0 flex-1">
         <div
-          className={`flex h-full shrink-0 overflow-hidden transition-[width] duration-200 ease-out ${
+          className={`flex h-full shrink-0 overflow-hidden transition-[width] duration-[var(--motion-pane)] ease-[var(--ease-out)] ${
             sidebarCollapsed ? "w-0" : "w-[260px] xl:w-[280px]"
           }`}
           aria-hidden={sidebarCollapsed}

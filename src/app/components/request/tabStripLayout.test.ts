@@ -1,9 +1,27 @@
 import { describe, expect, it } from "vitest";
 
-import { partitionTabStrip, reorderTabs } from "./tabStripLayout";
+import { partitionTabStrip, reorderTabs, sameTabStripLayout } from "./tabStripLayout";
 
 const tabs = ["a", "b", "c", "d"].map((id) => ({ id }));
 const widths = [80, 80, 80, 80];
+
+describe("sameTabStripLayout", () => {
+  it("detects tab state changes even when ids and order stay the same", () => {
+    const before = [{ id: "a", dirty: true }];
+    const after = [{ id: "a", dirty: false }];
+    expect(
+      sameTabStripLayout(
+        { visible: before, hidden: [] },
+        { visible: after, hidden: [] },
+      ),
+    ).toBe(false);
+  });
+
+  it("keeps the current layout when tab references are unchanged", () => {
+    const current = { visible: tabs, hidden: [] };
+    expect(sameTabStripLayout(current, { visible: tabs, hidden: [] })).toBe(true);
+  });
+});
 
 describe("reorderTabs", () => {
   const reorder = (

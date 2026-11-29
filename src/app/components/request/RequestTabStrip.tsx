@@ -14,7 +14,7 @@ import { requestBadge } from "@/lib/protocol";
 import { useRequestStore, type RequestTabState } from "@/stores/request";
 
 import { NewRequestMenu } from "./NewRequestMenu";
-import { partitionTabStrip, type TabDropPosition } from "./tabStripLayout";
+import { partitionTabStrip, sameTabStripLayout, type TabDropPosition } from "./tabStripLayout";
 
 type RequestTabStripProps = {
   tabs: RequestTabState[];
@@ -65,14 +65,9 @@ export function RequestTabStrip({
       viewportWidth,
       activeId: activeIdRef.current,
     });
-    setLayout((current) => {
-      const same =
-        current.visible.length === next.visible.length &&
-        current.hidden.length === next.hidden.length &&
-        current.visible.every((tab, index) => tab.id === next.visible[index]?.id) &&
-        current.hidden.every((tab, index) => tab.id === next.hidden[index]?.id);
-      return same ? current : next;
-    });
+    setLayout((current) =>
+      sameTabStripLayout(current, next) ? current : next,
+    );
   }, []);
 
   useLayoutEffect(() => {

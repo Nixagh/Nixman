@@ -706,9 +706,9 @@ export function Sidebar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
           suppressTreeClickRef.current = false;
         }
       }}
-      className="flex w-[260px] shrink-0 flex-col border-r border-[var(--border)] bg-[var(--surface)] transition-colors duration-200 xl:w-[280px]"
+      className="flex w-[260px] shrink-0 flex-col overflow-hidden border-r border-[var(--border)] bg-[var(--surface)] transition-colors duration-[var(--motion-ui)] xl:w-[280px]"
     >
-      <div className="flex h-[38px] items-center gap-1 border-b border-[var(--border)] px-2">
+      <div className="flex h-[var(--toolbar-height)] items-center gap-1 border-b border-[var(--border)] px-2">
         <button
           type="button"
           onClick={onToggleSidebar}
@@ -751,7 +751,7 @@ export function Sidebar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
       </div>
 
       {section === "collections" ? (
-        <div className="flex items-center gap-1.5 border-b border-[var(--border)] px-2 py-1.5">
+        <div className="flex h-[var(--toolbar-height)] items-center gap-1.5 border-b border-[var(--border)] px-2">
           <button
             type="button"
             onClick={() => void createCollection()}
@@ -773,7 +773,7 @@ export function Sidebar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
           </div>
         </div>
       ) : (
-        <div className="flex items-center gap-1.5 border-b border-[var(--border)] px-2 py-1.5">
+        <div className="flex h-[var(--toolbar-height)] items-center gap-1.5 border-b border-[var(--border)] px-2">
           <button
             type="button"
             onClick={refreshHistory}
@@ -939,7 +939,7 @@ export function Sidebar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
         )}
       </div>
 
-      <div className="truncate border-t border-[var(--border)] px-3 py-2 text-[10px] text-[var(--text-faint)]" title={root}>
+      <div className="flex h-[var(--compact-height)] shrink-0 items-center overflow-hidden truncate border-t border-[var(--border)] px-3 text-[10px] text-[var(--text-faint)]" title={root}>
         Local library
       </div>
     </aside>

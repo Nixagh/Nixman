@@ -19,7 +19,8 @@ pub use history::{
 };
 pub use request::{FormEntry, HeaderEntry, NetworkOptions, RequestBody, RequestSpec};
 pub use response::{
-    BodyKind, BodyTextResponse, ResponseBody, ResponseEnvelope, ResponseHeader, Timings,
+    BodyBytesResponse, BodyKind, BodyTextResponse, ResponseBody, ResponseEnvelope, ResponseHeader,
+    Timings,
 };
 pub use settings::AppSettings;
 

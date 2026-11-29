@@ -4,6 +4,37 @@ All notable changes to Nixman are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- JSON response filter now suggests valid object keys and wildcards from the
+  current response, including child keys after `[*]`, with keyboard navigation
+  and quoted-key support.
+- Visual response preview renders sandboxed HTML, zoomable images and PDF files
+  with a 10MB in-memory limit and external-save fallback.
+
+### Changed
+
+- Sidebar, request tabs, URL bar, response header and related toolbars share one
+  38px height token for consistent horizontal alignment.
+- URL controls use compact 26px heights and the URL field has a bounded maximum
+  width so request actions stay aligned with the inspector edge.
+- CodeMirror line-number gutters use a consistent 44px minimum width across body
+  and response editors, with fold controls kept separate.
+- Local library footer, response header/collapsed pane and WebSocket composer use a
+  compact 26px row without outer overflow; Windows window controls use smaller
+  rounded 24px targets.
+- Sidebar, inspector and pane animations share motion tokens while preserving
+  fast popover and longer pane-transition timing.
+
+### Fixed
+
+- Request-tab dirty indicators now refresh after save without requiring tab
+  creation or reordering.
+- Send and Download now asks for the destination after receiving the response and
+  derives the filename extension from Content-Type instead of always using `.bin`.
+
 ## [1.1.0] — 2026-11-29
 
 ### Added

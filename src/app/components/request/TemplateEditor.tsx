@@ -239,8 +239,8 @@ function variableCompletion(context: CompletionContext): CompletionResult | null
 
 function themeFor(variant: TemplateVariant): Extension {
   const fontSize = variant === "body" ? "11px" : variant === "compact" ? "11px" : "12px";
-  const lineHeight = variant === "body" ? "20px" : variant === "compact" ? "18px" : "18px";
-  const padding = variant === "body" ? "12px" : variant === "compact" ? "5px 0" : "6px 10px";
+  const lineHeight = variant === "body" ? "20px" : variant === "url" ? "24px" : "18px";
+  const padding = variant === "body" ? "12px" : variant === "url" ? "0 10px" : variant === "compact" ? "5px 0" : "6px 10px";
 
   return EditorView.theme({
     "&": {
@@ -284,7 +284,12 @@ function themeFor(variant: TemplateVariant): Extension {
       backgroundColor: "transparent",
       color: "var(--text-muted)",
     },
+    ".cm-lineNumbers .cm-gutterElement": {
+      minWidth: "44px",
+      padding: "0 12px 0 8px",
+    },
     ".cm-foldGutter .cm-gutterElement": {
+      width: "16px",
       padding: "0 4px",
       cursor: "pointer",
     },

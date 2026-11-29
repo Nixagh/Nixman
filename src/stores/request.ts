@@ -55,7 +55,6 @@ import {
   cancelHttpRequest,
   createRequestChannel,
   getResponseBodyText,
-  saveResponseBody,
   sendHttpRequest,
 } from "@/lib/ipc/http";
 import type { ParsedCurl } from "@/lib/curl";
@@ -160,7 +159,7 @@ type RequestState = {
   undo: () => void;
   redo: () => void;
   toggleResponseCollapsed: () => void;
-  send: (options?: { downloadPath?: string }) => Promise<void>;
+  send: () => Promise<ResponseEnvelope_Serialize | null>;
   cancel: () => void;
   loadFullBody: () => Promise<void>;
   saveActive: () => Promise<boolean>;
@@ -662,11 +661,11 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     });
   },
 
-  send: async (options) => {
+  send: async () => {
     const state = get();
     const tab = activeTab(state);
     if (!tab || tab.response.phase === "loading" || tab.draft.protocol !== "http") {
-      return;
+      return null;
     }
 
     const toast = useToastStore.getState().push;
@@ -685,7 +684,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         })),
       });
       toast(error.message, "error");
-      return;
+      return null;
     }
 
     if (!isTauriRuntime()) {
@@ -701,7 +700,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         })),
       });
       toast(error.message, "error");
-      return;
+      return null;
     }
 
     const requestId = newId();
@@ -928,17 +927,6 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         redactValues,
         channel,
       );
-      if (options?.downloadPath) {
-        try {
-          await saveResponseBody(requestId, options.downloadPath);
-          useToastStore.getState().push("Response saved", "success");
-        } catch (caught) {
-          useToastStore
-            .getState()
-            .push(normalizeIpcError(caught).message, "error");
-        }
-      }
-
       const scriptTests = [...preTests];
       const scriptConsole = [...preConsole];
       const scriptErrors = [...preErrors];
@@ -1020,9 +1008,10 @@ export const useRequestStore = create<RequestState>((set, get) => ({
 
       const current = get().tabs.find((value) => value.id === tab.id);
       if (!current || current.activeRequestId !== requestId) {
-        return;
+        return null;
       }
       stopTimer(tab.id);
+      const result = structuredClone(envelope);
       set({
         tabs: updateTab(get().tabs, tab.id, (value) => ({
           ...value,
@@ -1049,10 +1038,11 @@ export const useRequestStore = create<RequestState>((set, get) => ({
           },
         })),
       });
+      return result;
     } catch (caught) {
       const current = get().tabs.find((value) => value.id === tab.id);
       if (!current || current.activeRequestId !== requestId) {
-        return;
+        return null;
       }
       stopTimer(tab.id);
       const error = normalizeIpcError(caught);
@@ -1072,6 +1062,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
       if (error.code !== "CANCELLED") {
         toast(`${error.code}: ${error.message}`, "error");
       }
+      return null;
     }
   },
 

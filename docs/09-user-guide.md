@@ -54,6 +54,10 @@ from the upload button or the empty workspace.
    button/`Ctrl+F`, fold JSON objects, or type a path in **JSON filter** such as
    `data.items[0].name` or `data.items[*].id`. Response text can be selected and copied
    with the mouse/keyboard while the viewer remains read-only.
+   For HTML, images and PDF responses, choose **Preview**. HTML runs in a sandbox
+   with scripts and network access blocked; images include zoom controls. Preview
+   is limited to 10MB and can be saved to open externally. History only previews
+   retained HTML text, not image/PDF bytes.
 6. Request/folder context menus include **Duplicate** for quick copies (new IDs,
    name suffixed with “copy”).
 7. Right-click a request tab for **Close**, **Close other tabs**, **Close all tabs**

@@ -104,10 +104,11 @@ export function codeEditorTheme(variant: "editor" | "viewer"): Extension {
       color: "var(--text-faint)",
     },
     ".cm-lineNumbers .cm-gutterElement": {
-      padding: "0 8px 0 10px",
-      minWidth: "34px",
+      padding: "0 12px 0 8px",
+      minWidth: "44px",
     },
     ".cm-foldGutter .cm-gutterElement": {
+      width: "16px",
       padding: "0 4px",
       cursor: "pointer",
     },

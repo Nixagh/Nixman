@@ -28,7 +28,7 @@ function label(status: IpcStatus): string {
 
 export function StatusBar({ info, status }: StatusBarProps) {
   return (
-    <footer className="flex h-6 shrink-0 items-center justify-between border-t border-[var(--border)] bg-[var(--surface)] px-3 text-[10px] text-[var(--text-faint)] transition-colors duration-200">
+    <footer className="flex h-6 shrink-0 items-center justify-between border-t border-[var(--border)] bg-[var(--surface)] px-3 text-[10px] text-[var(--text-faint)] transition-colors duration-[var(--motion-ui)]">
       <div className="flex items-center gap-2">
         <span
           className={`h-1.5 w-1.5 rounded-full ${dotClass(status)} ${
