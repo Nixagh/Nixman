@@ -41,17 +41,19 @@ export function ResponsePane() {
   );
   const send = useRequestStore((state) => state.send);
   const loadFullBody = useRequestStore((state) => state.loadFullBody);
+  const setResponseFilter = useRequestStore((state) => state.setResponseFilter);
   const responseRatio = useLayoutStore((state) => state.responseRatio);
   const responseResizing = useLayoutStore((state) => state.responseResizing);
   const settings = useLibraryStore((state) => state.settings);
   const [selectedPanel, setSelectedPanel] = useState<Panel>("body");
   const [view, setView] = useState<View>("pretty");
-  const [jsonFilter, setJsonFilter] = useState("");
   const viewerRef = useRef<CodeViewerHandle>(null);
 
   if (!tab || !response) {
     return null;
   }
+
+  const jsonFilter = tab.responseFilter;
 
   const envelope = response.envelope;
   const isHistory = response.source === "history";
@@ -508,12 +510,12 @@ export function ResponsePane() {
                             <JsonFilterInput
                               source={rawText}
                               value={jsonFilter}
-                              onChange={setJsonFilter}
+                              onChange={setResponseFilter}
                             />
                             {jsonFilter ? (
                               <button
                                 type="button"
-                                onClick={() => setJsonFilter("")}
+                                onClick={() => setResponseFilter("")}
                                 aria-label="Clear JSON filter"
                                 className="flex h-[24px] w-[24px] items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
                               >

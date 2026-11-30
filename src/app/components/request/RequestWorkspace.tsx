@@ -36,10 +36,15 @@ import {
   type RawLanguage,
 } from "@/lib/body";
 import { looksLikeCurl, parseCurl } from "@/lib/curl";
+import {
+  detectCompositeKind,
+  type CompositeKind,
+} from "@/lib/compositeValue";
 import { generateCurl } from "@/lib/curlGenerate";
 import { methodColor, HTTP_METHODS } from "@/lib/method";
 import { saveResponseBody } from "@/lib/ipc/http";
 import { responseFileName } from "@/lib/responseFileName";
+import type { KeyValueRow } from "@/lib/rows";
 import { resolveSavePath } from "@/lib/savePaths";
 import {
   closeAllTabsWithConfirm,
@@ -49,6 +54,7 @@ import {
 } from "@/lib/tabActions";
 import { collectUsedVariableKeys } from "@/lib/requestVariables";
 import {
+  extractTokens,
   isDynamicVariable,
   mergeVariables,
   toHeaderEntries,
@@ -70,6 +76,7 @@ import type { Item_Serialize } from "@/lib/ipc/bindings";
 import { ResponsePane } from "../response/ResponsePane";
 import { ScriptPairEditor } from "../scripts/ScriptPairEditor";
 import { SelectMenu } from "../ui/SelectMenu";
+import { CompositeFieldsModal } from "../variables/CompositeFieldsModal";
 import { VariableDialog, type VariableScopeOption } from "../variables/VariableDialog";
 import { AuthEditor } from "./AuthEditor";
 import { BodyEntriesEditor } from "./BodyEntriesEditor";
@@ -156,6 +163,15 @@ export function RequestWorkspace() {
   const [variableDialog, setVariableDialog] = useState<{
     token: string;
     existing: ScopeVariable | null;
+  } | null>(null);
+  const [fieldsEdit, setFieldsEdit] = useState<{
+    title: string;
+    kind: CompositeKind;
+    value: string;
+    target:
+      | { type: "variable"; variable: ScopeVariable }
+      | { type: "params"; rowId: string }
+      | { type: "headers"; rowId: string };
   } | null>(null);
 
   const handleSave = useCallback(async () => {
@@ -415,6 +431,67 @@ export function RequestWorkspace() {
     setVariableDialog({ token, existing });
   };
 
+  const openValueFields =
+    (editor: "params" | "headers") =>
+    (row: KeyValueRow) => {
+      const fallback: CompositeKind =
+        detectCompositeKind(row.key, row.value) ?? "cookie";
+      const tokens = extractTokens([row.value]);
+      const only = tokens.length === 1 ? tokens[0] : undefined;
+      const isSingleToken = only !== undefined && row.value.trim() === `{{${only}}}`;
+      const variable = isSingleToken
+        ? variables.find((item) => item.key === only)
+        : undefined;
+
+      if (variable && variable.secretRef) {
+        // The stored value is only a keychain reference until it is revealed.
+        setVariableDialog({ token: variable.key, existing: variable });
+        return;
+      }
+      if (variable && variable.value.trim() !== "") {
+        setFieldsEdit({
+          title: `Edit fields · {{${variable.key}}}`,
+          kind: detectCompositeKind(variable.key, variable.value) ?? fallback,
+          value: variable.value,
+          target: { type: "variable", variable },
+        });
+        return;
+      }
+      setFieldsEdit({
+        title: `Edit fields · ${row.key || (editor === "params" ? "param" : "header")}`,
+        kind: fallback,
+        value: row.value,
+        target: { type: editor, rowId: row.id },
+      });
+    };
+
+  const applyValueFields = async (next: string) => {
+    const edit = fieldsEdit;
+    setFieldsEdit(null);
+    if (!edit) {
+      return;
+    }
+    const target = edit.target;
+    if (target.type === "variable") {
+      const variable = target.variable;
+      const saved = await saveInspectorVariable(variable, next);
+      useToastStore
+        .getState()
+        .push(
+          saved ? `{{${variable.key}}} updated` : "Could not save the variable",
+          saved ? "success" : "error",
+        );
+      return;
+    }
+    const rows = target.type === "params" ? tab.draft.params : tab.draft.headers;
+    const setter = target.type === "params" ? setParams : setHeaders;
+    setter(
+      rows.map((row) =>
+        row.id === target.rowId ? { ...row, value: next } : row,
+      ),
+    );
+  };
+
   const importCurl = (text: string): boolean => {
     if (isWebSocket || !looksLikeCurl(text)) {
       return false;
@@ -539,7 +616,7 @@ export function RequestWorkspace() {
           onPaste={isWebSocket ? undefined : importCurl}
           placeholder={isWebSocket ? "wss://api.example.com/ws" : "https://api.example.com/users  —  or paste a cURL command"}
           ariaLabel="Request URL"
-          className="no-scrollbar h-[26px] min-w-0 flex-1 max-w-[720px] overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
+          className="no-scrollbar h-[26px] min-w-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
         />
 
         <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -720,6 +797,7 @@ export function RequestWorkspace() {
                   onChange={setParams}
                   variables={variables}
                   onVariableClick={openVariable}
+                  onValueFields={openValueFields("params")}
                   rowLabel="Param"
                   keyPlaceholder="param"
                   valuePlaceholder="value"
@@ -737,6 +815,7 @@ export function RequestWorkspace() {
                   onChange={setHeaders}
                   variables={variables}
                   onVariableClick={openVariable}
+                  onValueFields={openValueFields("headers")}
                   rowLabel="Header"
                   keyPlaceholder="Header"
                   valuePlaceholder="Value"
@@ -834,7 +913,7 @@ export function RequestWorkspace() {
         <RequestInspector
           variables={inspectorVariables}
           curl={curlPreview}
-          showCurl={!isWebSocket}
+          showCurl={!isWebSocket || import.meta.env.DEV}
           onSaveVariable={saveInspectorVariable}
           onEditVariable={openVariable}
         />
@@ -916,7 +995,20 @@ export function RequestWorkspace() {
           token={variableDialog.token}
           existing={variableDialog.existing}
           options={scopeOptions}
+          variables={variables}
           onClose={() => setVariableDialog(null)}
+        />
+      ) : null}
+
+      {fieldsEdit ? (
+        <CompositeFieldsModal
+          title={fieldsEdit.title}
+          source={fieldsEdit.value}
+          kind={fieldsEdit.kind}
+          variables={variables}
+          onVariableClick={openVariable}
+          onApply={(next) => void applyValueFields(next)}
+          onClose={() => setFieldsEdit(null)}
         />
       ) : null}
     </div>

@@ -113,6 +113,7 @@ export type RequestTabState = {
   response: ResponseState;
   activeRequestId: string | null;
   responseCollapsed: boolean;
+  responseFilter: string;
 };
 
 type RequestState = {
@@ -159,6 +160,8 @@ type RequestState = {
   undo: () => void;
   redo: () => void;
   toggleResponseCollapsed: () => void;
+  setResponseCollapsed: (collapsed: boolean) => void;
+  setResponseFilter: (filter: string) => void;
   send: () => Promise<ResponseEnvelope_Serialize | null>;
   cancel: () => void;
   loadFullBody: () => Promise<void>;
@@ -247,6 +250,7 @@ function makeTab(input: {
     response: input.response ?? idleResponse(),
     activeRequestId: null,
     responseCollapsed: false,
+    responseFilter: "",
   };
 }
 
@@ -657,6 +661,34 @@ export const useRequestStore = create<RequestState>((set, get) => ({
       tabs: updateTab(state.tabs, current.id, (tab) => ({
         ...tab,
         responseCollapsed: !tab.responseCollapsed,
+      })),
+    });
+  },
+
+  setResponseCollapsed: (collapsed) => {
+    const state = get();
+    const current = activeTab(state);
+    if (!current) {
+      return;
+    }
+    set({
+      tabs: updateTab(state.tabs, current.id, (tab) => ({
+        ...tab,
+        responseCollapsed: collapsed,
+      })),
+    });
+  },
+
+  setResponseFilter: (filter) => {
+    const state = get();
+    const current = activeTab(state);
+    if (!current) {
+      return;
+    }
+    set({
+      tabs: updateTab(state.tabs, current.id, (tab) => ({
+        ...tab,
+        responseFilter: filter,
       })),
     });
   },
@@ -1265,6 +1297,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         response: idleResponse(),
         activeRequestId: null,
         responseCollapsed: false,
+        responseFilter: "",
       } satisfies RequestTabState;
     });
 

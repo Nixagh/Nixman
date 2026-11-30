@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { canEditComposite, detectCompositeKind } from "@/lib/compositeValue";
 import type { Variable_Serialize } from "@/lib/ipc/bindings";
 import {
   isDynamicVariable,
@@ -11,6 +12,7 @@ import { useToastStore } from "@/stores/toast";
 import { revealSecret } from "@/lib/ipc/secrets";
 
 import { Modal } from "../ui/Modal";
+import { CompositeFieldsModal } from "./CompositeFieldsModal";
 import { VariableScopeTree } from "./VariableScopeTree";
 
 export type VariableScopeOption = {
@@ -29,6 +31,7 @@ type VariableDialogProps = {
   token: string;
   existing: ScopeVariable | null;
   options: VariableScopeOption[];
+  variables?: ScopeVariable[];
   onClose: () => void;
 };
 
@@ -64,6 +67,7 @@ export function VariableDialog({
   token,
   existing,
   options,
+  variables = [],
   onClose,
 }: VariableDialogProps) {
   const [optionId, setOptionId] = useState(() => chooseOption(options, existing));
@@ -72,6 +76,7 @@ export function VariableDialog({
   const [secret, setSecret] = useState(existing?.secret ?? false);
   const [saving, setSaving] = useState(false);
   const [revealing, setRevealing] = useState(false);
+  const [fieldsOpen, setFieldsOpen] = useState(false);
 
   const option = options.find((item) => item.id === optionId) ?? options[0];
   const selectedVariable = option?.variables.find(
@@ -243,6 +248,16 @@ export function VariableDialog({
           />
         </label>
 
+        {canEditComposite(key, value) ? (
+          <button
+            type="button"
+            onClick={() => setFieldsOpen(true)}
+            className="h-[28px] self-start rounded-md border border-[var(--border)] px-2.5 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+          >
+            Break into fields…
+          </button>
+        ) : null}
+
         {secretRef ? (
           <button
             type="button"
@@ -275,6 +290,21 @@ export function VariableDialog({
           <p className="text-[10px] leading-4 text-[var(--text-faint)]">
             Dynamic variables are generated when the request is sent.
           </p>
+        ) : null}
+
+        {fieldsOpen ? (
+          <CompositeFieldsModal
+            title={`Edit fields · ${key || "variable"}`}
+            source={value}
+            kind={detectCompositeKind(key, value) ?? "cookie"}
+            variables={variables}
+            zClass="z-[110]"
+            onApply={(next) => {
+              setValue(next);
+              setFieldsOpen(false);
+            }}
+            onClose={() => setFieldsOpen(false)}
+          />
         ) : null}
       </div>
     </Modal>

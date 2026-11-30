@@ -1,8 +1,9 @@
-import { Plus, X } from "lucide-react";
+import { Braces, Plus, X } from "lucide-react";
 import { useRef } from "react";
 
+import { canEditComposite } from "@/lib/compositeValue";
 import { createRow, ensureTrailingRow, type KeyValueRow } from "@/lib/rows";
-import type { ScopeVariable } from "@/lib/variables";
+import { extractTokens, type ScopeVariable } from "@/lib/variables";
 
 import { TemplateEditor, type TemplateEditorHandle } from "./TemplateEditor";
 
@@ -13,6 +14,7 @@ type KeyValueEditorProps = {
   valuePlaceholder?: string;
   variables: ScopeVariable[];
   onVariableClick: (token: string) => void;
+  onValueFields?: (row: KeyValueRow) => void;
   rowLabel?: string;
 };
 
@@ -23,9 +25,14 @@ export function KeyValueEditor({
   valuePlaceholder = "Value",
   variables,
   onVariableClick,
+  onValueFields,
   rowLabel = "Row",
 }: KeyValueEditorProps) {
   const keyEditors = useRef(new Map<string, TemplateEditorHandle>());
+  const columns =
+    onValueFields && rows.some((row) => canEditComposite(row.key, row.value))
+      ? "grid-cols-[18px_minmax(80px,0.9fr)_minmax(110px,1.4fr)_50px]"
+      : "grid-cols-[18px_minmax(80px,0.9fr)_minmax(110px,1.4fr)_26px]";
 
   const focusTrailingRow = (next: KeyValueRow[]) => {
     const trailing = next[next.length - 1];
@@ -45,9 +52,22 @@ export function KeyValueEditor({
     onChange(ensureTrailingRow(next.length > 0 ? next : [createRow()]));
   };
 
+  const showsFields = (row: KeyValueRow) => {
+    if (!onValueFields || !canEditComposite(row.key, row.value)) {
+      return false;
+    }
+    const tokens = extractTokens([row.value]);
+    const only = tokens.length === 1 ? tokens[0] : undefined;
+    if (only !== undefined && row.value.trim() === `{{${only}}}`) {
+      // A lone unresolved token has no stored text to break into fields yet.
+      return variables.some((variable) => variable.key === only);
+    }
+    return true;
+  };
+
   return (
     <div className="rounded-md border border-[var(--border)]">
-      <div className="grid grid-cols-[18px_minmax(80px,0.9fr)_minmax(110px,1.4fr)_26px] items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-[10px] uppercase tracking-[0.06em] text-[var(--text-faint)]">
+      <div className={`grid ${columns} items-center gap-2 border-b border-[var(--border)] bg-[var(--surface-2)] px-2 py-1.5 text-[10px] uppercase tracking-[0.06em] text-[var(--text-faint)]`}>
         <span />
         <span>Key</span>
         <span>Value</span>
@@ -57,7 +77,7 @@ export function KeyValueEditor({
       {rows.map((row, index) => (
         <div
           key={row.id}
-          className={`grid grid-cols-[18px_minmax(80px,0.9fr)_minmax(110px,1.4fr)_26px] items-center gap-2 border-b border-[var(--border)] px-2 last:border-b-0 ${
+          className={`grid ${columns} items-center gap-2 border-b border-[var(--border)] px-2 last:border-b-0 ${
             row.enabled ? "" : "opacity-55"
           }`}
         >
@@ -95,14 +115,27 @@ export function KeyValueEditor({
             variant="compact"
             className="h-[28px] w-full overflow-hidden"
           />
-          <button
-            type="button"
-            onClick={() => remove(row.id)}
-            aria-label="Remove row"
-            className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--danger)]"
-          >
-            <X size={12} />
-          </button>
+          <div className="flex items-center justify-end gap-0.5">
+            {showsFields(row) ? (
+              <button
+                type="button"
+                onClick={() => onValueFields?.(row)}
+                aria-label="Edit value fields"
+                title="Edit this value field by field"
+                className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--accent)]"
+              >
+                <Braces size={12} />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => remove(row.id)}
+              aria-label="Remove row"
+              className="flex h-6 w-6 items-center justify-center rounded text-[var(--text-faint)] hover:bg-[var(--surface-2)] hover:text-[var(--danger)]"
+            >
+              <X size={12} />
+            </button>
+          </div>
         </div>
       ))}
 

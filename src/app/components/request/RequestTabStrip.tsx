@@ -190,7 +190,7 @@ export function RequestTabStrip({
             >
               {requestBadge(tab.draft.protocol, tab.draft.method).label}
             </span>
-            <span className="max-w-[140px] truncate">{tab.name}</span>
+            <span className="max-w-[140px] truncate" title={tab.name}>{tab.name}</span>
             {tab.dirty ? (
               <span className="h-1 w-1 rounded-full bg-[var(--warning)]" />
             ) : null}
@@ -221,11 +221,22 @@ export function RequestTabStrip({
                 startY: event.clientY,
               });
             }}
-            className={`relative flex h-[30px] shrink-0 cursor-grab select-none items-center gap-1.5 rounded-t-md border border-b-0 px-2.5 text-[11px] ${
+            onMouseDown={(event) => {
+              if (event.button === 1) {
+                event.preventDefault();
+                onClose(value.id);
+              }
+            }}
+            onAuxClick={(event) => {
+              if (event.button === 1) {
+                event.preventDefault();
+              }
+            }}
+            className={`relative flex h-[30px] shrink-0 select-none items-center gap-1.5 rounded-t-md border border-b-0 px-2.5 text-[11px] ${
               active
                 ? "border-[var(--border)] bg-[var(--surface)] text-[var(--text)]"
                 : "border-transparent text-[var(--text-muted)] hover:bg-[var(--surface)]/60"
-            } ${drag?.draggedId === value.id ? "cursor-grabbing opacity-50" : ""}`}
+            } ${drag?.draggedId === value.id ? "opacity-50" : ""}`}
           >
             {drag && drag.targetId === value.id ? (
               <span
@@ -253,7 +264,7 @@ export function RequestTabStrip({
               >
                 {requestBadge(value.draft.protocol, value.draft.method).label}
               </span>
-              <span className="max-w-[140px] truncate">{value.name}</span>
+              <span className="max-w-[140px] truncate" title={value.name}>{value.name}</span>
               {value.dirty ? (
                 <span className="h-1 w-1 rounded-full bg-[var(--warning)]" />
               ) : null}

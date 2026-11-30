@@ -38,6 +38,7 @@ import {
   countRequests,
   duplicateItem,
   findItem,
+  itemAncestorIds,
   newFolderItem,
   moveItem,
   newRequestItem,
@@ -76,6 +77,12 @@ export function Sidebar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
   const root = useLibraryStore((state) => state.root);
   const setFilter = useLibraryStore((state) => state.setFilter);
   const toggleExpanded = useLibraryStore((state) => state.toggleExpanded);
+  const activeTab = useRequestStore((state) =>
+    state.tabs.find((item) => item.id === state.activeTabId) ?? null,
+  );
+  const activeRequest = activeTab?.collectionId && activeTab.requestId
+    ? { collectionId: activeTab.collectionId, requestId: activeTab.requestId }
+    : null;
   const dirtyCollectionIds = useLibraryStore(
     (state) => state.dirtyCollectionIds,
   );
@@ -106,6 +113,35 @@ export function Sidebar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
     startY: number;
   } | null>(null);
   const suppressTreeClickRef = useRef(false);
+  const treeRef = useRef<HTMLDivElement>(null);
+  const revealKey = activeRequest
+    ? `${activeRequest.collectionId}:${activeRequest.requestId}`
+    : "";
+
+  useEffect(() => {
+    if (!revealKey) {
+      return;
+    }
+    const [collectionId, requestId] = revealKey.split(":");
+    const collection = collections.find((item) => item.id === collectionId);
+    if (!collection || !requestId) {
+      return;
+    }
+    const library = useLibraryStore.getState();
+    const path = [collection.id, ...itemAncestorIds(collection, requestId)];
+    const missing = path.filter((id) => !library.expandedIds.includes(id));
+    if (missing.length > 0) {
+      library.setExpandedIds([...library.expandedIds, ...missing]);
+    }
+    const frame = window.requestAnimationFrame(() => {
+      treeRef.current
+        ?.querySelector<HTMLElement>(
+          `[data-tree-kind="request"][data-item-id="${CSS.escape(requestId)}"]`,
+        )
+        ?.scrollIntoView({ block: "nearest" });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [revealKey, collections]);
 
   useEffect(
     () => () => {
@@ -810,6 +846,7 @@ export function Sidebar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
       )}
 
       <div
+        ref={treeRef}
         role={section === "collections" ? "tree" : undefined}
         aria-label={section === "collections" ? "Collections" : undefined}
         tabIndex={section === "collections" ? 0 : undefined}
@@ -920,6 +957,7 @@ export function Sidebar({ onToggleSidebar }: { onToggleSidebar: () => void }) {
               expandedIds={expandedIds}
               query={query}
               dirty={dirtyCollectionIds.includes(collection.id)}
+              activeRequest={activeRequest}
               onToggle={() => toggleExpanded(collection.id)}
               draggedItem={draggedItem}
               dropTarget={dropTarget}
@@ -992,6 +1030,8 @@ type TreeDropTarget = TreeItemDropTarget & {
   kind: "collection" | "folder" | "request";
 };
 
+type ActiveTreeRequest = { collectionId: string; requestId: string };
+
 type TreeDndProps = {
   draggedItem: { collectionId: string; itemId: string } | null;
   dropTarget: TreeDropTarget | null;
@@ -1028,6 +1068,7 @@ type CollectionNodeProps = TreeDndProps & {
   expandedIds: string[];
   query: string;
   dirty: boolean;
+  activeRequest: ActiveTreeRequest | null;
   onToggle: () => void;
 };
 
@@ -1038,6 +1079,7 @@ function CollectionNode({
   expandedIds,
   query,
   dirty,
+  activeRequest,
   onToggle,
   draggedItem,
   dropTarget,
@@ -1069,6 +1111,7 @@ function CollectionNode({
         data-tree-row
         data-tree-name={collection.name}
         data-tree-kind="collection"
+        title={collection.name}
         data-collection-id={collection.id}
         data-tree-depth={0}
         data-tree-expandable="true"
@@ -1133,6 +1176,7 @@ function CollectionNode({
               expandedIds={expandedIds}
               forceExpanded={forceExpanded}
               query={query}
+              activeRequest={activeRequest}
               draggedItem={draggedItem}
               dropTarget={dropTarget}
               onItemDragStart={onItemDragStart}
@@ -1163,6 +1207,7 @@ type TreeItemProps = TreeDndProps & {
   expandedIds: string[];
   forceExpanded: boolean;
   query: string;
+  activeRequest: ActiveTreeRequest | null;
 };
 
 function TreeItem({
@@ -1174,6 +1219,7 @@ function TreeItem({
   expandedIds,
   forceExpanded,
   query,
+  activeRequest,
   draggedItem,
   dropTarget,
   onItemDragStart,
@@ -1187,6 +1233,10 @@ function TreeItem({
     draggedItem?.collectionId === collectionId && draggedItem.itemId === item.id;
   const isTarget =
     dropTarget?.collectionId === collectionId && dropTarget.itemId === item.id;
+  const active =
+    item.type === "request" &&
+    activeRequest?.collectionId === collectionId &&
+    activeRequest.requestId === item.id;
   const dropProps = {
     draggable: false,
     onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) =>
@@ -1211,12 +1261,14 @@ function TreeItem({
         data-tree-row
         data-tree-name={item.name}
         data-tree-kind="request"
+        title={item.name}
+        aria-current={active ? "page" : undefined}
         data-collection-id={collectionId}
         data-item-id={item.id}
         data-tree-parent-id={parentId ?? ""}
         data-tree-depth={depth}
         data-tree-expandable="false"
-        className={`group relative flex h-[28px] items-center gap-1 rounded px-1 text-[12px] outline-none hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${isDragging ? "opacity-40" : ""}`}
+        className={`group relative flex h-[28px] items-center gap-1 rounded px-1 text-[12px] outline-none hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${active ? "bg-[var(--accent)]/10 text-[var(--text)] ring-1 ring-inset ring-[var(--accent)]/40" : ""} ${isDragging ? "opacity-40" : ""}`}
         style={{ paddingLeft: depth * 10 }}
         onClick={() =>
           useRequestStore.getState().openRequest(collectionId, item.id)
@@ -1251,6 +1303,7 @@ function TreeItem({
         data-tree-row
         data-tree-name={item.name}
         data-tree-kind="folder"
+        title={item.name}
         data-collection-id={collectionId}
         data-item-id={item.id}
         data-tree-parent-id={parentId ?? ""}
@@ -1303,6 +1356,7 @@ function TreeItem({
               expandedIds={expandedIds}
               forceExpanded={forceExpanded}
               query={query}
+              activeRequest={activeRequest}
               draggedItem={draggedItem}
               dropTarget={dropTarget}
               onItemDragStart={onItemDragStart}

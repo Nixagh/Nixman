@@ -76,4 +76,51 @@ describe("JSON filter autocomplete", () => {
     expect(completeJsonFilter("not json", "")).toEqual([]);
     expect(completeJsonFilter(source, "$.missing.")).toEqual([]);
   });
+
+  it("completes root keys from a partial word without a separator", () => {
+    expect(completeJsonFilter(source, "da").map((item) => item.text)).toEqual([
+      "data",
+    ]);
+    expect(completeJsonFilter(source, "us").map((item) => item.text)).toEqual([
+      "users",
+    ]);
+    expect(completeJsonFilter(source, "nope")).toEqual([]);
+  });
+
+  it("completes a partial key after a dot when the parent is an object", () => {
+    expect(completeJsonFilter(source, "data.t").map((item) => item.text)).toEqual([
+      "data.tags",
+    ]);
+  });
+
+  it("drops suggestions that repeat the text already typed", () => {
+    expect(completeJsonFilter(source, "data.items[0].id")).toEqual([]);
+    expect(completeJsonFilter(source, "data").map((item) => item.text)).toEqual([
+      "data.items",
+      'data["odd key"]',
+      "data.tags",
+    ]);
+  });
+
+  it("completes the reported weather payload from the root", () => {
+    const weather = JSON.stringify({
+      latitude: 52.51,
+      longitude: 13.41,
+      generationtime_ms: 0.09,
+      timezone: "GMT",
+      elevation: 38,
+      current_weather_units: { time: "iso8601", interval: "seconds" },
+      current_weather: { time: "2026-12-12T03:30", temperature: 1 },
+    });
+    expect(completeJsonFilter(weather, "l").map((item) => item.label)).toEqual([
+      "latitude",
+      "longitude",
+    ]);
+    expect(
+      completeJsonFilter(weather, "current_weather_units.t").map((i) => i.text),
+    ).toEqual(["current_weather_units.time"]);
+    expect(completeJsonFilter(weather, "current_weather.t").map((i) => i.text)).toEqual(
+      ["current_weather.temperature", "current_weather.time"],
+    );
+  });
 });

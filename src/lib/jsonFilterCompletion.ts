@@ -58,6 +58,18 @@ function bracketClosed(input: string, start: number, cursor: number): boolean {
   return false;
 }
 
+function resolveContext(source: string, path: string): unknown {
+  try {
+    return resolveJsonFilterPath(source, path);
+  } catch {
+    return undefined;
+  }
+}
+
+function isContainer(value: unknown): boolean {
+  return value !== null && typeof value === "object";
+}
+
 function valueKind(value: unknown): string {
   if (Array.isArray(value)) return "array";
   if (value === null) return "null";
@@ -102,6 +114,13 @@ function completion(
   };
 }
 
+function usable(
+  items: JsonFilterCompletion[],
+  input: string,
+): JsonFilterCompletion[] {
+  return items.filter((item) => item.text !== input);
+}
+
 export function completeJsonFilter(
   source: string,
   input: string,
@@ -114,75 +133,74 @@ export function completeJsonFilter(
     !bracketClosed(input, delimiter.index, position);
   const candidatePath = input.slice(0, position);
   const trimmedPath = candidatePath.trimEnd();
-  const canResolveCompletePath =
+  const pathLooksComplete =
     !incompleteBracket && !trimmedPath.endsWith(".") && !trimmedPath.endsWith("[");
   let activeDelimiter: Delimiter | null = null;
   let basePath = candidatePath;
-  let context: unknown;
+  let partialFrom = position;
+  let context = pathLooksComplete
+    ? resolveContext(source, candidatePath)
+    : undefined;
 
-  try {
-    if (canResolveCompletePath) {
-      context = resolveJsonFilterPath(source, candidatePath);
-    }
-  } catch {
-    context = undefined;
-  }
-
-  if (context === undefined) {
+  if (!isContainer(context)) {
+    // The typed text is still a partial key, so only the container before it
+    // can be resolved. Without a separator that container is the document root
+    // and the whole input is the partial key.
     activeDelimiter =
       delimiter && (delimiter.kind === "dot" || incompleteBracket)
         ? delimiter
         : null;
-    basePath = activeDelimiter
-      ? input.slice(0, activeDelimiter.index)
-      : candidatePath;
-    try {
-      context = resolveJsonFilterPath(source, basePath);
-    } catch {
+    if (activeDelimiter) {
+      basePath = candidatePath.slice(0, activeDelimiter.index);
+      partialFrom = activeDelimiter.index + 1;
+    } else {
+      basePath = "";
+      partialFrom = 0;
+    }
+    context = resolveContext(source, basePath);
+    if (!isContainer(context)) {
       return [];
     }
   }
-  if (context === undefined) {
-    return [];
-  }
 
-  const partial = activeDelimiter
-    ? input
-        .slice(activeDelimiter.index + 1, position)
-        .trim()
-        .replace(/^['"]/, "")
-    : "";
+  const partial = input
+    .slice(partialFrom, position)
+    .trim()
+    .replace(/^['"]/, "");
   const normalized = partial.toLowerCase();
 
   if (Array.isArray(context)) {
     const wildcardPath = /\[\*\]\s*$/.test(basePath);
     if (wildcardPath) {
-      return wildcardEntries(context)
-        .filter(([key]) => key.toLowerCase().startsWith(normalized))
-        .map(([key, values]) => {
-          const identifier = /^[A-Za-z_$][\w$]*$/.test(key);
-          let from = activeDelimiter ? activeDelimiter.index + 1 : position;
-          let insert: string;
-          if (activeDelimiter?.kind === "bracket") {
-            insert = `${JSON.stringify(key)}]`;
-          } else if (identifier) {
-            insert = `${activeDelimiter ? "" : "."}${key}`;
-          } else {
-            if (activeDelimiter?.kind === "dot") {
-              from = activeDelimiter.index;
+      return usable(
+        wildcardEntries(context)
+          .filter(([key]) => key.toLowerCase().startsWith(normalized))
+          .map(([key, values]) => {
+            const identifier = /^[A-Za-z_$][\w$]*$/.test(key);
+            let from = partialFrom;
+            let insert: string;
+            if (activeDelimiter?.kind === "bracket") {
+              insert = `${JSON.stringify(key)}]`;
+            } else if (identifier) {
+              insert = `${activeDelimiter ? "" : "."}${key}`;
+            } else {
+              if (activeDelimiter?.kind === "dot") {
+                from = activeDelimiter.index;
+              }
+              insert = `[${JSON.stringify(key)}]`;
             }
-            insert = `[${JSON.stringify(key)}]`;
-          }
-          return completion(
-            input,
-            position,
-            from,
-            insert,
-            key,
-            "key",
-            valuesDetail(values),
-          );
-        });
+            return completion(
+              input,
+              position,
+              from,
+              insert,
+              key,
+              "key",
+              valuesDetail(values),
+            );
+          }),
+        input,
+      );
     }
 
     if (!context.some((item) => item !== null && typeof item === "object")) {
@@ -190,7 +208,7 @@ export function completeJsonFilter(
     }
     const from = activeDelimiter
       ? activeDelimiter.index + (activeDelimiter.kind === "bracket" ? 1 : 0)
-      : position;
+      : partialFrom;
     const insert = activeDelimiter
       ? activeDelimiter.kind === "bracket"
         ? "*]"
@@ -199,37 +217,40 @@ export function completeJsonFilter(
     return [completion(input, position, from, insert, "[*]", "wildcard", "array")];
   }
 
-  if (!context || typeof context !== "object") {
+  if (typeof context !== "object") {
     return [];
   }
 
-  return Object.entries(context as Record<string, unknown>)
-    .filter(([key]) => key.toLowerCase().startsWith(normalized))
-    .sort(([left], [right]) => left.localeCompare(right))
-    .slice(0, 50)
-    .map(([key, value]) => {
-      const identifier = /^[A-Za-z_$][\w$]*$/.test(key);
-      let from = activeDelimiter ? activeDelimiter.index + 1 : position;
-      let insert: string;
-      if (activeDelimiter?.kind === "bracket") {
-        insert = `${JSON.stringify(key)}]`;
-      } else if (identifier) {
-        const lead = activeDelimiter ? "" : basePath.trim() ? "." : "";
-        insert = `${lead}${key}`;
-      } else {
-        if (activeDelimiter?.kind === "dot") {
-          from = activeDelimiter.index;
+  return usable(
+    Object.entries(context as Record<string, unknown>)
+      .filter(([key]) => key.toLowerCase().startsWith(normalized))
+      .sort(([left], [right]) => left.localeCompare(right))
+      .slice(0, 50)
+      .map(([key, value]) => {
+        const identifier = /^[A-Za-z_$][\w$]*$/.test(key);
+        let from = partialFrom;
+        let insert: string;
+        if (activeDelimiter?.kind === "bracket") {
+          insert = `${JSON.stringify(key)}]`;
+        } else if (identifier) {
+          const lead = activeDelimiter ? "" : basePath.trim() ? "." : "";
+          insert = `${lead}${key}`;
+        } else {
+          if (activeDelimiter?.kind === "dot") {
+            from = activeDelimiter.index;
+          }
+          insert = `[${JSON.stringify(key)}]`;
         }
-        insert = `[${JSON.stringify(key)}]`;
-      }
-      return completion(
-        input,
-        position,
-        from,
-        insert,
-        key,
-        "key",
-        valueKind(value),
-      );
-    });
+        return completion(
+          input,
+          position,
+          from,
+          insert,
+          key,
+          "key",
+          valueKind(value),
+        );
+      }),
+    input,
+  );
 }

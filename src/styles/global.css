@@ -30,10 +30,11 @@
   --font-code: "Cascadia Code", "JetBrains Mono", ui-monospace, Consolas, monospace;
   --toolbar-height: 38px;
   --compact-height: 26px;
-  --motion-fast: 140ms;
-  --motion-ui: 180ms;
-  --motion-pane: 200ms;
-  --motion-enter: 260ms;
+  --motion-fast: 160ms;
+  --motion-ui: 200ms;
+  --motion-pane: 240ms;
+  --motion-enter: 280ms;
+  --editor-cursor-blink: 1400ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -211,6 +212,10 @@ div:has(> input[aria-label="Filter history"]):focus-within {
   font-family: var(--font-ui);
 }
 
+.cm-cursorLayer {
+  animation-duration: var(--editor-cursor-blink) !important;
+}
+
 body .cm-tooltip {
   background: var(--surface-2);
   color: var(--text);
@@ -303,13 +308,16 @@ body .cm-tooltip.cm-tooltip-autocomplete > ul {
 }
 
 .cm-lineNumbers .cm-gutterElement {
-  min-width: 44px;
-  padding: 0 12px 0 8px;
+  box-sizing: border-box;
+  width: 42px;
+  min-width: 42px;
+  padding: 0 8px;
 }
 
 .cm-foldGutter .cm-gutterElement {
-  width: 16px;
-  padding: 0 4px;
+  box-sizing: border-box;
+  width: 14px;
+  padding: 0 3px;
   cursor: pointer;
 }
 

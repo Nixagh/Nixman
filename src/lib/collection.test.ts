@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   findItemParentId,
   draftFromRequest,
+  itemAncestorIds,
   itemContainsId,
   moveItem,
   newFolderItem,
@@ -64,6 +65,23 @@ describe("collection request protocol", () => {
     });
     expect(converted.protocol).toBe("websocket");
     expect(converted.settings).toEqual(draft.settings);
+  });
+});
+
+describe("collection tree reveal", () => {
+  it("returns the folder path from the root down to a request", () => {
+    const base = collection();
+    const deep = newRequestItem("Deep", "GET", "");
+    const nested = newFolderItem("Nested");
+    nested.items.push(deep);
+    const outer = newFolderItem("Outer");
+    outer.items.push(nested);
+    const root = newRequestItem("Root", "GET", "");
+    base.items.push(root, outer);
+
+    expect(itemAncestorIds(base, root.id)).toEqual([]);
+    expect(itemAncestorIds(base, deep.id)).toEqual([outer.id, nested.id]);
+    expect(itemAncestorIds(base, "missing")).toEqual([]);
   });
 });
 
