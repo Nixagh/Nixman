@@ -1,8 +1,9 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-const MIN_RATIO = 0.25;
-const MAX_RATIO = 0.65;
+export const MIN_RESPONSE_RATIO = 0.25;
+const MAX_RESPONSE_RATIO = 0.65;
+export const MIN_INSPECTOR_WIDTH = 240;
 
 type LayoutState = {
   sidebarCollapsed: boolean;
@@ -34,13 +35,13 @@ export const useLayoutStore = create<LayoutState>()(
       setSidebarCollapsed: (sidebarCollapsed) => set({ sidebarCollapsed }),
       setResponseRatio: (ratio) =>
         set({
-          responseRatio: Math.min(MAX_RATIO, Math.max(MIN_RATIO, ratio)),
+          responseRatio: Math.min(MAX_RESPONSE_RATIO, Math.max(MIN_RESPONSE_RATIO, ratio)),
         }),
       setResponseResizing: (responseResizing) => set({ responseResizing }),
       setInspectorOpen: (inspectorOpen) => set({ inspectorOpen }),
       setInspectorTab: (inspectorTab) => set({ inspectorTab, inspectorOpen: true }),
       setInspectorWidth: (width) =>
-        set({ inspectorWidth: Math.min(520, Math.max(240, width)) }),
+        set({ inspectorWidth: Math.min(520, Math.max(MIN_INSPECTOR_WIDTH, width)) }),
     }),
     {
       name: "nixman.layout",

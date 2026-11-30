@@ -13,20 +13,28 @@ All notable changes to Nixman are documented here. Format follows
   and quoted-key support.
 - Visual response preview renders sandboxed HTML, zoomable images and PDF files
   with a 10MB in-memory limit and external-save fallback.
+- The JSON response filter is now tracked per request tab, so filtering one
+  request no longer changes another request's view.
+- Selecting a request auto-expands and scrolls to its folder in the collection
+  tree, and the active request row is highlighted.
+- Request tabs close with a middle click and no longer show a grab cursor.
+- Dragging the response pane or inspector past their minimum size collapses them.
+- Dev builds expose the cURL inspector for WebSocket requests.
 
 ### Changed
 
 - Sidebar, request tabs, URL bar, response header and related toolbars share one
   38px height token for consistent horizontal alignment.
-- URL controls use compact 26px heights and the URL field has a bounded maximum
-  width so request actions stay aligned with the inspector edge.
-- CodeMirror line-number gutters use a consistent 44px minimum width across body
-  and response editors, with fold controls kept separate.
+- URL controls use compact 26px heights and the URL field now stretches to the
+  available width (the previous maximum-width cap was removed).
+- CodeMirror line-number gutters are harmonized to a shared 42px width with a
+  14px fold gutter across body, script and response editors.
 - Local library footer, response header/collapsed pane and WebSocket composer use a
   compact 26px row without outer overflow; Windows window controls use smaller
   rounded 24px targets.
-- Sidebar, inspector and pane animations share motion tokens while preserving
-  fast popover and longer pane-transition timing.
+- Sidebar, inspector and pane animations share motion tokens; pane/UI timings were
+  eased slightly and the editor caret blink is fixed at 1.4s so release builds do
+  not feel faster than dev.
 
 ### Fixed
 

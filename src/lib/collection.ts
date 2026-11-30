@@ -231,6 +231,27 @@ export function findItemParentId(
   return find(collection.items, null);
 }
 
+export function itemAncestorIds(
+  collection: Collection,
+  itemId: string,
+): string[] {
+  const walk = (items: Item[], trail: string[]): string[] | null => {
+    for (const item of items) {
+      if (item.id === itemId) {
+        return trail;
+      }
+      if (item.type === "folder") {
+        const found = walk(item.items, [...trail, item.id]);
+        if (found) {
+          return found;
+        }
+      }
+    }
+    return null;
+  };
+  return walk(collection.items, []) ?? [];
+}
+
 export function validateTreeItemMove(
   collection: Collection,
   itemId: string,

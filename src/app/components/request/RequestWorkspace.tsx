@@ -539,7 +539,7 @@ export function RequestWorkspace() {
           onPaste={isWebSocket ? undefined : importCurl}
           placeholder={isWebSocket ? "wss://api.example.com/ws" : "https://api.example.com/users  —  or paste a cURL command"}
           ariaLabel="Request URL"
-          className="no-scrollbar h-[26px] min-w-0 flex-1 max-w-[720px] overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
+          className="no-scrollbar h-[26px] min-w-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
         />
 
         <div className="ml-auto flex shrink-0 items-center gap-2">
@@ -834,7 +834,7 @@ export function RequestWorkspace() {
         <RequestInspector
           variables={inspectorVariables}
           curl={curlPreview}
-          showCurl={!isWebSocket}
+          showCurl={!isWebSocket || import.meta.env.DEV}
           onSaveVariable={saveInspectorVariable}
           onEditVariable={openVariable}
         />

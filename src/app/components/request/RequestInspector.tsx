@@ -13,7 +13,7 @@ import { useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { variableColor, type ScopeVariable } from "@/lib/variables";
 import { revealSecret } from "@/lib/ipc/secrets";
-import { useLayoutStore } from "@/stores/layout";
+import { MIN_INSPECTOR_WIDTH, useLayoutStore } from "@/stores/layout";
 import { useToastStore } from "@/stores/toast";
 
 type RequestInspectorProps = {
@@ -49,7 +49,12 @@ export function RequestInspector({
     document.body.style.cursor = "col-resize";
     document.body.style.userSelect = "none";
     const onMove = (moveEvent: PointerEvent) => {
-      setWidth(startWidth + startX - moveEvent.clientX);
+      const nextWidth = startWidth + startX - moveEvent.clientX;
+      if (nextWidth < MIN_INSPECTOR_WIDTH) {
+        setOpen(false);
+      } else {
+        setWidth(nextWidth);
+      }
     };
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);

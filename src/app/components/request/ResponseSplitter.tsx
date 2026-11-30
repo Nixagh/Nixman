@@ -1,6 +1,7 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
 
-import { useLayoutStore } from "@/stores/layout";
+import { MIN_RESPONSE_RATIO, useLayoutStore } from "@/stores/layout";
+import { useRequestStore } from "@/stores/request";
 
 export function ResponseSplitter() {
   const setResponseRatio = useLayoutStore((state) => state.setResponseRatio);
@@ -23,9 +24,11 @@ export function ResponseSplitter() {
 
     const onMove = (moveEvent: PointerEvent) => {
       const rect = container.getBoundingClientRect();
-      if (rect.height > 0) {
-        setResponseRatio((rect.bottom - moveEvent.clientY) / rect.height);
+      const ratio = (rect.bottom - moveEvent.clientY) / rect.height;
+      if (ratio < MIN_RESPONSE_RATIO) {
+        useRequestStore.getState().setResponseCollapsed(true);
       }
+      setResponseRatio(ratio);
     };
     const onUp = () => {
       window.removeEventListener("pointermove", onMove);

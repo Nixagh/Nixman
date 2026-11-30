@@ -76,8 +76,27 @@ export function codeExtensions(input: {
   return features;
 }
 
-export function codeEditorTheme(variant: "editor" | "viewer"): Extension {
+export function codeGutterTheme(): Extension {
   return EditorView.theme({
+    ".cm-lineNumbers .cm-gutterElement": {
+      boxSizing: "border-box",
+      width: "42px",
+      minWidth: "42px",
+      padding: "0 8px",
+    },
+    ".cm-foldGutter .cm-gutterElement": {
+      boxSizing: "border-box",
+      width: "14px",
+      padding: "0 3px",
+      cursor: "pointer",
+    },
+  });
+}
+
+export function codeEditorTheme(variant: "editor" | "viewer"): Extension {
+  return [
+    codeGutterTheme(),
+    EditorView.theme({
     "&": {
       height: "100%",
       backgroundColor: "transparent",
@@ -103,15 +122,6 @@ export function codeEditorTheme(variant: "editor" | "viewer"): Extension {
       borderRight: "1px solid var(--border)",
       color: "var(--text-faint)",
     },
-    ".cm-lineNumbers .cm-gutterElement": {
-      padding: "0 12px 0 8px",
-      minWidth: "44px",
-    },
-    ".cm-foldGutter .cm-gutterElement": {
-      width: "16px",
-      padding: "0 4px",
-      cursor: "pointer",
-    },
     ".cm-activeLineGutter": {
       backgroundColor: "transparent",
       color: "var(--text-muted)",
@@ -130,5 +140,6 @@ export function codeEditorTheme(variant: "editor" | "viewer"): Extension {
       backgroundColor: "var(--surface-2)",
       color: "var(--text)",
     },
-  });
+    }),
+  ];
 }
