@@ -13,6 +13,7 @@ export const commands = {
 	sendRequest: (requestId: string, spec: RequestSpec_Deserialize, variables: HeaderEntry_Deserialize[], historyMeta: HistoryMeta_Deserialize, redactValues: string[], onEvent: Channel<HttpEvent>, options?: InvokeOptions) => __TAURI_INVOKE<ResponseEnvelope_Serialize>("send_request", { requestId, spec, variables, historyMeta, redactValues, onEvent }, options),
 	cancelRequest: (requestId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("cancel_request", { requestId }, options),
 	responseBodyText: (requestId: string, maxBytes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<BodyTextResponse>("response_body_text", { requestId, maxBytes }, options),
+	responseBodyBytes: (requestId: string, maxBytes: number | null, options?: InvokeOptions) => __TAURI_INVOKE<BodyBytesResponse_Serialize>("response_body_bytes", { requestId, maxBytes }, options),
 	responseBodySave: (requestId: string, destination: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("response_body_save", { requestId, destination }, options),
 	cookiesList: (options?: InvokeOptions) => __TAURI_INVOKE<CookieInfo_Serialize[]>("cookies_list", undefined, options),
 	cookieDelete: (domain: string, path: string, name: string, options?: InvokeOptions) => __TAURI_INVOKE<boolean>("cookie_delete", { domain, path, name }, options),
@@ -147,6 +148,20 @@ export type Auth_Serialize = {
 	tokenRef?: string,
 	valueRef?: string,
 	oauth2?: OAuth2Config_Serialize,
+};
+
+export type BodyBytesResponse = BodyBytesResponse_Serialize | BodyBytesResponse_Deserialize;
+
+export type BodyBytesResponse_Deserialize = {
+	dataBase64: string,
+	charset?: string | null,
+	truncated: boolean,
+};
+
+export type BodyBytesResponse_Serialize = {
+	dataBase64: string,
+	charset: string | null,
+	truncated: boolean,
 };
 
 export type BodyKind = "text" | "binary" | "empty";

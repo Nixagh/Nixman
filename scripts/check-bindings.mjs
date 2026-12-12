@@ -19,7 +19,10 @@ if (result.status !== 0) {
   process.exit(result.status ?? 1);
 }
 const after = readFileSync(target);
-if (!before.equals(after)) {
+// The generator always emits LF, while a checkout with core.autocrlf can hold CRLF.
+const sameContent =
+  before.toString("utf8").replace(/\r\n/g, "\n") === after.toString("utf8").replace(/\r\n/g, "\n");
+if (!sameContent) {
   console.error(
     "Generated bindings changed. Commit src/lib/ipc/bindings.ts before release.",
   );

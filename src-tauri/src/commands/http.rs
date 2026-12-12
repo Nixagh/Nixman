@@ -1,11 +1,12 @@
 use std::sync::Arc;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use nixman_core::{
     error::CoreError,
     http::{self, HttpEvent},
     model::{
-        BodyKind, BodyTextResponse, CookieInfo, HeaderEntry, HistoryMeta, RequestSpec,
-        ResponseEnvelope,
+        BodyBytesResponse, BodyKind, BodyTextResponse, CookieInfo, HeaderEntry, HistoryMeta,
+        RequestSpec, ResponseEnvelope,
     },
     secrets::{resolve_auth, resolve_variable_entries},
     storage::history::{HistoryOutcome, build_entry},
@@ -286,6 +287,48 @@ pub async fn response_body_text(
 
     Ok(BodyTextResponse {
         text: http::decode_text(&bytes, cached.charset.as_deref()),
+        truncated: hit_limit || cached.truncated,
+    })
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn response_body_bytes(
+    state: State<'_, AppState>,
+    request_id: String,
+    max_bytes: Option<u32>,
+) -> Result<BodyBytesResponse, IpcError> {
+    let Some(cached) = state.cached_response(&request_id) else {
+        return Err(IpcError {
+            code: "NOT_FOUND".to_owned(),
+            message: "response body is no longer available".to_owned(),
+            retryable: false,
+        });
+    };
+
+    let limit = u64::from(
+        max_bytes
+            .unwrap_or(10 * 1024 * 1024)
+            .clamp(1, 50 * 1024 * 1024),
+    );
+    let file = tokio::fs::File::open(&cached.path)
+        .await
+        .map_err(|error| CoreError::Io(format!("cannot open response body: {error}")))?;
+    let mut bytes = Vec::new();
+    let mut reader = file.take(limit + 1);
+    reader
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|error| CoreError::Io(format!("cannot read response body: {error}")))?;
+
+    let hit_limit = bytes.len() as u64 > limit;
+    if hit_limit {
+        bytes.truncate(limit as usize);
+    }
+
+    Ok(BodyBytesResponse {
+        data_base64: BASE64.encode(bytes),
+        charset: cached.charset.clone(),
         truncated: hit_limit || cached.truncated,
     })
 }

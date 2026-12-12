@@ -55,7 +55,6 @@ import {
   cancelHttpRequest,
   createRequestChannel,
   getResponseBodyText,
-  saveResponseBody,
   sendHttpRequest,
 } from "@/lib/ipc/http";
 import type { ParsedCurl } from "@/lib/curl";
@@ -114,6 +113,7 @@ export type RequestTabState = {
   response: ResponseState;
   activeRequestId: string | null;
   responseCollapsed: boolean;
+  responseFilter: string;
 };
 
 type RequestState = {
@@ -160,7 +160,9 @@ type RequestState = {
   undo: () => void;
   redo: () => void;
   toggleResponseCollapsed: () => void;
-  send: (options?: { downloadPath?: string }) => Promise<void>;
+  setResponseCollapsed: (collapsed: boolean) => void;
+  setResponseFilter: (filter: string) => void;
+  send: () => Promise<ResponseEnvelope_Serialize | null>;
   cancel: () => void;
   loadFullBody: () => Promise<void>;
   saveActive: () => Promise<boolean>;
@@ -248,6 +250,7 @@ function makeTab(input: {
     response: input.response ?? idleResponse(),
     activeRequestId: null,
     responseCollapsed: false,
+    responseFilter: "",
   };
 }
 
@@ -662,11 +665,39 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     });
   },
 
-  send: async (options) => {
+  setResponseCollapsed: (collapsed) => {
+    const state = get();
+    const current = activeTab(state);
+    if (!current) {
+      return;
+    }
+    set({
+      tabs: updateTab(state.tabs, current.id, (tab) => ({
+        ...tab,
+        responseCollapsed: collapsed,
+      })),
+    });
+  },
+
+  setResponseFilter: (filter) => {
+    const state = get();
+    const current = activeTab(state);
+    if (!current) {
+      return;
+    }
+    set({
+      tabs: updateTab(state.tabs, current.id, (tab) => ({
+        ...tab,
+        responseFilter: filter,
+      })),
+    });
+  },
+
+  send: async () => {
     const state = get();
     const tab = activeTab(state);
     if (!tab || tab.response.phase === "loading" || tab.draft.protocol !== "http") {
-      return;
+      return null;
     }
 
     const toast = useToastStore.getState().push;
@@ -685,7 +716,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         })),
       });
       toast(error.message, "error");
-      return;
+      return null;
     }
 
     if (!isTauriRuntime()) {
@@ -701,7 +732,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         })),
       });
       toast(error.message, "error");
-      return;
+      return null;
     }
 
     const requestId = newId();
@@ -928,17 +959,6 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         redactValues,
         channel,
       );
-      if (options?.downloadPath) {
-        try {
-          await saveResponseBody(requestId, options.downloadPath);
-          useToastStore.getState().push("Response saved", "success");
-        } catch (caught) {
-          useToastStore
-            .getState()
-            .push(normalizeIpcError(caught).message, "error");
-        }
-      }
-
       const scriptTests = [...preTests];
       const scriptConsole = [...preConsole];
       const scriptErrors = [...preErrors];
@@ -1020,9 +1040,10 @@ export const useRequestStore = create<RequestState>((set, get) => ({
 
       const current = get().tabs.find((value) => value.id === tab.id);
       if (!current || current.activeRequestId !== requestId) {
-        return;
+        return null;
       }
       stopTimer(tab.id);
+      const result = structuredClone(envelope);
       set({
         tabs: updateTab(get().tabs, tab.id, (value) => ({
           ...value,
@@ -1049,10 +1070,11 @@ export const useRequestStore = create<RequestState>((set, get) => ({
           },
         })),
       });
+      return result;
     } catch (caught) {
       const current = get().tabs.find((value) => value.id === tab.id);
       if (!current || current.activeRequestId !== requestId) {
-        return;
+        return null;
       }
       stopTimer(tab.id);
       const error = normalizeIpcError(caught);
@@ -1072,6 +1094,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
       if (error.code !== "CANCELLED") {
         toast(`${error.code}: ${error.message}`, "error");
       }
+      return null;
     }
   },
 
@@ -1274,6 +1297,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         response: idleResponse(),
         activeRequestId: null,
         responseCollapsed: false,
+        responseFilter: "",
       } satisfies RequestTabState;
     });
 

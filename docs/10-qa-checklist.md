@@ -19,6 +19,21 @@
 - [ ] End-to-end OAuth2 authorization/token exchange against a real HTTPS staging provider
 - [ ] Clean-VM install/uninstall and dogfood before tagging
 
+## Response tree addendum (2026-12-12)
+
+Verified with `npm run verify:ui` on a release build driven over WebView2 CDP
+(43/43 checks) plus `npm run check` (168 Vitest tests).
+
+- [x] Tree view on a real loopback JSON response: nested expand, collapsed containers
+      reduced to `1 keys`, type colours, no layout shift for the hover action
+- [x] **Set as variable** from a tree row keeps the name editable, prefills the value and
+      writes to `library/globals.json`
+- [x] **Set as variable** from a response `Set-Cookie` row reaches the same file
+- [x] **JSON filter** drives the tree root and clearing it restores the whole tree
+- [x] **Raw** view selectable for a JSON body (previously forced back to Pretty)
+- [x] Real `%APPDATA%\dev.nixman.app` unchanged (22 files, hash-equal before/after)
+- [ ] Tree behaviour on a large real response (10k+ keys) and wildcard `[*]` filters
+
 Use this checklist on a clean Windows VM (primary) and smoke-test macOS/Linux
 before publishing. Mark each item with date, OS and result.
 

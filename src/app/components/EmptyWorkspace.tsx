@@ -11,7 +11,7 @@ export function EmptyWorkspace() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex h-9 shrink-0 items-end gap-1 border-b border-[var(--border)] bg-[var(--bg)] px-2">
+      <div className="flex h-[var(--toolbar-height)] shrink-0 items-end gap-1 border-b border-[var(--border)] bg-[var(--bg)] px-2">
         <div className="flex h-[30px] items-center rounded-t-md border border-b-0 border-[var(--border)] bg-[var(--surface)] px-3 text-[11px] text-[var(--text-muted)]">
           No request open
         </div>
@@ -19,7 +19,7 @@ export function EmptyWorkspace() {
       </div>
 
       <div className="flex flex-1 items-center justify-center overflow-auto px-4 py-6 lg:px-8 lg:py-10">
-        <div className="animate-rise-in w-full max-w-[560px] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 transition-colors duration-200 lg:p-8">
+        <div className="animate-rise-in w-full max-w-[560px] rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 transition-colors duration-[var(--motion-ui)] lg:p-8">
           <div className="flex items-center gap-3">
             <Logo size={36} />
             <div>

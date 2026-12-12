@@ -1,3 +1,4 @@
+import { defaultKeymap } from "@codemirror/commands";
 import {
   bracketMatching,
   foldGutter,
@@ -71,13 +72,38 @@ export function codeExtensions(input: {
     features.push(EditorView.lineWrapping);
   }
   if (readOnly) {
-    features.push(EditorState.readOnly.of(true), EditorView.editable.of(false));
+    features.push(
+      // Keep the content editable in the DOM sense: `editable(false)` also
+      // stops copy events, so Ctrl+C on a selected response body does nothing.
+      // The read-only facet rejects every doc change from typing or pasting.
+      EditorState.readOnly.of(true),
+      keymap.of(defaultKeymap),
+    );
   }
   return features;
 }
 
-export function codeEditorTheme(variant: "editor" | "viewer"): Extension {
+export function codeGutterTheme(): Extension {
   return EditorView.theme({
+    ".cm-lineNumbers .cm-gutterElement": {
+      boxSizing: "border-box",
+      width: "42px",
+      minWidth: "42px",
+      padding: "0 8px",
+    },
+    ".cm-foldGutter .cm-gutterElement": {
+      boxSizing: "border-box",
+      width: "14px",
+      padding: "0 3px",
+      cursor: "pointer",
+    },
+  });
+}
+
+export function codeEditorTheme(variant: "editor" | "viewer"): Extension {
+  return [
+    codeGutterTheme(),
+    EditorView.theme({
     "&": {
       height: "100%",
       backgroundColor: "transparent",
@@ -103,14 +129,6 @@ export function codeEditorTheme(variant: "editor" | "viewer"): Extension {
       borderRight: "1px solid var(--border)",
       color: "var(--text-faint)",
     },
-    ".cm-lineNumbers .cm-gutterElement": {
-      padding: "0 8px 0 10px",
-      minWidth: "34px",
-    },
-    ".cm-foldGutter .cm-gutterElement": {
-      padding: "0 4px",
-      cursor: "pointer",
-    },
     ".cm-activeLineGutter": {
       backgroundColor: "transparent",
       color: "var(--text-muted)",
@@ -129,5 +147,6 @@ export function codeEditorTheme(variant: "editor" | "viewer"): Extension {
       backgroundColor: "var(--surface-2)",
       color: "var(--text)",
     },
-  });
+    }),
+  ];
 }

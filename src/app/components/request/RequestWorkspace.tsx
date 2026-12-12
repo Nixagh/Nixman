@@ -36,8 +36,15 @@ import {
   type RawLanguage,
 } from "@/lib/body";
 import { looksLikeCurl, parseCurl } from "@/lib/curl";
+import {
+  detectCompositeKind,
+  type CompositeKind,
+} from "@/lib/compositeValue";
 import { generateCurl } from "@/lib/curlGenerate";
 import { methodColor, HTTP_METHODS } from "@/lib/method";
+import { saveResponseBody } from "@/lib/ipc/http";
+import { responseFileName } from "@/lib/responseFileName";
+import type { KeyValueRow } from "@/lib/rows";
 import { resolveSavePath } from "@/lib/savePaths";
 import {
   closeAllTabsWithConfirm,
@@ -47,6 +54,7 @@ import {
 } from "@/lib/tabActions";
 import { collectUsedVariableKeys } from "@/lib/requestVariables";
 import {
+  extractTokens,
   isDynamicVariable,
   mergeVariables,
   toHeaderEntries,
@@ -68,6 +76,7 @@ import type { Item_Serialize } from "@/lib/ipc/bindings";
 import { ResponsePane } from "../response/ResponsePane";
 import { ScriptPairEditor } from "../scripts/ScriptPairEditor";
 import { SelectMenu } from "../ui/SelectMenu";
+import { CompositeFieldsModal } from "../variables/CompositeFieldsModal";
 import { VariableDialog, type VariableScopeOption } from "../variables/VariableDialog";
 import { AuthEditor } from "./AuthEditor";
 import { BodyEntriesEditor } from "./BodyEntriesEditor";
@@ -154,6 +163,17 @@ export function RequestWorkspace() {
   const [variableDialog, setVariableDialog] = useState<{
     token: string;
     existing: ScopeVariable | null;
+    initialValue?: string;
+    lockKey?: boolean;
+  } | null>(null);
+  const [fieldsEdit, setFieldsEdit] = useState<{
+    title: string;
+    kind: CompositeKind;
+    value: string;
+    target:
+      | { type: "variable"; variable: ScopeVariable }
+      | { type: "params"; rowId: string }
+      | { type: "headers"; rowId: string };
   } | null>(null);
 
   const handleSave = useCallback(async () => {
@@ -413,6 +433,77 @@ export function RequestWorkspace() {
     setVariableDialog({ token, existing });
   };
 
+  // Values lifted out of a response start as a draft the user can rename.
+  const setResponseVariable = (name: string, value: string) => {
+    setVariableDialog({
+      token: name,
+      existing: null,
+      initialValue: value,
+      lockKey: false,
+    });
+  };
+
+  const openValueFields =
+    (editor: "params" | "headers") =>
+    (row: KeyValueRow) => {
+      const fallback: CompositeKind =
+        detectCompositeKind(row.key, row.value) ?? "cookie";
+      const tokens = extractTokens([row.value]);
+      const only = tokens.length === 1 ? tokens[0] : undefined;
+      const isSingleToken = only !== undefined && row.value.trim() === `{{${only}}}`;
+      const variable = isSingleToken
+        ? variables.find((item) => item.key === only)
+        : undefined;
+
+      if (variable && variable.secretRef) {
+        // The stored value is only a keychain reference until it is revealed.
+        setVariableDialog({ token: variable.key, existing: variable });
+        return;
+      }
+      if (variable && variable.value.trim() !== "") {
+        setFieldsEdit({
+          title: `Edit fields · {{${variable.key}}}`,
+          kind: detectCompositeKind(variable.key, variable.value) ?? fallback,
+          value: variable.value,
+          target: { type: "variable", variable },
+        });
+        return;
+      }
+      setFieldsEdit({
+        title: `Edit fields · ${row.key || (editor === "params" ? "param" : "header")}`,
+        kind: fallback,
+        value: row.value,
+        target: { type: editor, rowId: row.id },
+      });
+    };
+
+  const applyValueFields = async (next: string) => {
+    const edit = fieldsEdit;
+    setFieldsEdit(null);
+    if (!edit) {
+      return;
+    }
+    const target = edit.target;
+    if (target.type === "variable") {
+      const variable = target.variable;
+      const saved = await saveInspectorVariable(variable, next);
+      useToastStore
+        .getState()
+        .push(
+          saved ? `{{${variable.key}}} updated` : "Could not save the variable",
+          saved ? "success" : "error",
+        );
+      return;
+    }
+    const rows = target.type === "params" ? tab.draft.params : tab.draft.headers;
+    const setter = target.type === "params" ? setParams : setHeaders;
+    setter(
+      rows.map((row) =>
+        row.id === target.rowId ? { ...row, value: next } : row,
+      ),
+    );
+  };
+
   const importCurl = (text: string): boolean => {
     if (isWebSocket || !looksLikeCurl(text)) {
       return false;
@@ -444,13 +535,25 @@ export function RequestWorkspace() {
   };
 
   const sendAndDownload = async () => {
+    const envelope = await send();
+    if (!envelope) {
+      return;
+    }
     const path = await resolveSavePath(
       appSettings,
       "Save response body",
-      "response.bin",
+      responseFileName(envelope.finalUrl, envelope.body.mime),
     );
-    if (path) {
-      await send({ downloadPath: path });
+    if (!path) {
+      return;
+    }
+    try {
+      await saveResponseBody(envelope.requestId, path);
+      useToastStore.getState().push("Response saved", "success");
+    } catch (error) {
+      useToastStore
+        .getState()
+        .push(error instanceof Error ? error.message : String(error), "error");
     }
   };
 
@@ -466,7 +569,7 @@ export function RequestWorkspace() {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div
-        className="flex h-9 shrink-0 items-end gap-1 border-b border-[var(--border)] bg-[var(--bg)] px-2"
+        className="flex h-[var(--toolbar-height)] shrink-0 items-end gap-1 border-b border-[var(--border)] bg-[var(--bg)] px-2"
         onContextMenu={(event) => {
           event.preventDefault();
           const tabElement = (event.target as HTMLElement).closest<HTMLElement>(
@@ -493,9 +596,9 @@ export function RequestWorkspace() {
         />
       </div>
 
-      <div className="flex min-h-[52px] shrink-0 items-start gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3 py-2.5">
+      <div className="flex h-[var(--toolbar-height)] shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3">
         {isWebSocket ? (
-          <span className="flex h-[32px] w-[88px] items-center justify-center rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 font-mono text-[11px] font-bold text-[var(--accent)]">
+          <span className="flex h-[26px] w-[88px] items-center justify-center rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 font-mono text-[11px] font-bold text-[var(--accent)]">
             WS
           </span>
         ) : (
@@ -512,7 +615,7 @@ export function RequestWorkspace() {
               },
             ]}
             ariaLabel="HTTP method"
-            triggerClassName="h-[32px] w-[88px] pr-1 font-mono text-[11px] font-bold"
+            triggerClassName="h-[26px] w-[88px] pr-1 font-mono text-[11px] font-bold"
             contentClassName="w-[120px]"
           />
         )}
@@ -525,16 +628,17 @@ export function RequestWorkspace() {
           onPaste={isWebSocket ? undefined : importCurl}
           placeholder={isWebSocket ? "wss://api.example.com/ws" : "https://api.example.com/users  —  or paste a cURL command"}
           ariaLabel="Request URL"
-          className="no-scrollbar h-[32px] min-w-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
+          className="no-scrollbar h-[26px] min-w-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
         />
 
+        <div className="ml-auto flex shrink-0 items-center gap-2">
         <button
           type="button"
           onClick={undo}
           disabled={tab.history.length === 0}
           aria-label="Undo"
           title="Undo (Ctrl+Z)"
-          className="flex h-[32px] w-[26px] items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:opacity-35"
+          className="flex h-[26px] w-[26px] items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:opacity-35"
         >
           <Undo2 size={13} />
         </button>
@@ -544,7 +648,7 @@ export function RequestWorkspace() {
           disabled={tab.future.length === 0}
           aria-label="Redo"
           title="Redo (Ctrl+Shift+Z)"
-          className="flex h-[32px] w-[26px] items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:opacity-35"
+          className="flex h-[26px] w-[26px] items-center justify-center rounded-md text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:opacity-35"
         >
           <Redo2 size={13} />
         </button>
@@ -554,7 +658,7 @@ export function RequestWorkspace() {
           onClick={() => void handleSave()}
           title="Save request (Ctrl+S)"
           aria-label="Save request"
-          className={`flex h-[32px] w-[32px] items-center justify-center rounded-md border ${
+          className={`flex h-[26px] w-[32px] items-center justify-center rounded-md border ${
             tab.dirty
               ? "border-[var(--warning)]/50 text-[var(--warning)]"
               : "border-[var(--border)] text-[var(--text-muted)] hover:text-[var(--text)]"
@@ -569,7 +673,7 @@ export function RequestWorkspace() {
               type="button"
               onClick={() => void wsDisconnect(tab.id, 1000, "")}
               disabled={wsSession.phase === "connecting" || wsSession.phase === "closing"}
-              className="h-[32px] min-w-[104px] rounded-md border border-[var(--danger)]/50 px-3 text-[11px] font-medium text-[var(--danger)] hover:bg-[var(--danger)]/10 disabled:opacity-60"
+              className="h-[26px] min-w-[104px] rounded-md border border-[var(--danger)]/50 px-3 text-[11px] font-medium text-[var(--danger)] hover:bg-[var(--danger)]/10 disabled:opacity-60"
             >
               {wsSession.phase === "open" ? "Disconnect" : wsSession.phase === "closing" ? "Closing…" : "Connecting…"}
             </button>
@@ -581,7 +685,7 @@ export function RequestWorkspace() {
                   ? wsReconnect(tab.id, wsSpec, wsVariables)
                   : wsConnect(tab.id, wsSpec, wsVariables))
               }
-              className="flex h-[32px] min-w-[104px] items-center justify-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--accent-hover)]"
+              className="flex h-[26px] min-w-[104px] items-center justify-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--accent-hover)]"
             >
               {wsSession?.phase === "closed" || wsSession?.phase === "error" ? <Unplug size={12} /> : <Plug size={12} />}
               {wsSession?.phase === "closed" || wsSession?.phase === "error" ? "Reconnect" : "Connect"}
@@ -592,17 +696,17 @@ export function RequestWorkspace() {
             type="button"
             onClick={cancel}
             disabled={tab.response.cancelling}
-            className="h-[32px] min-w-[80px] rounded-md border border-[var(--danger)]/50 px-3 text-[11px] font-medium text-[var(--danger)] hover:bg-[var(--danger)]/10 disabled:opacity-60"
+            className="h-[26px] min-w-[80px] rounded-md border border-[var(--danger)]/50 px-3 text-[11px] font-medium text-[var(--danger)] hover:bg-[var(--danger)]/10 disabled:opacity-60"
           >
             {tab.response.cancelling ? "Cancelling…" : "Cancel"}
           </button>
         ) : (
-          <div className="flex h-[32px]">
+          <div className="flex h-[26px]">
             <button
               type="button"
               onClick={() => void send()}
               title="Send request (Ctrl+Enter)"
-              className="flex h-[32px] min-w-[72px] items-center justify-center gap-1.5 rounded-l-md bg-[var(--accent)] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
+              className="flex h-[26px] min-w-[72px] items-center justify-center gap-1.5 rounded-l-md bg-[var(--accent)] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[var(--accent-hover)]"
             >
               <Send size={12} />
               Send
@@ -613,7 +717,7 @@ export function RequestWorkspace() {
                   type="button"
                   aria-label="Send options"
                   title="Send options"
-                  className="flex h-[32px] w-[24px] items-center justify-center rounded-r-md border-l border-white/20 bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]"
+                  className="flex h-[26px] w-[24px] items-center justify-center rounded-r-md border-l border-white/20 bg-[var(--accent)] text-white hover:bg-[var(--accent-hover)]"
                 >
                   <ChevronDown size={11} />
                 </button>
@@ -636,12 +740,13 @@ export function RequestWorkspace() {
             </DropdownMenu.Root>
           </div>
         )}
+        </div>
       </div>
 
       <div className="flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--surface)]">
-          <div className="flex h-9 shrink-0 items-stretch gap-0.5 border-b border-[var(--border)] px-2">
+          <div className="flex h-[var(--toolbar-height)] shrink-0 items-stretch gap-0.5 border-b border-[var(--border)] px-2">
             {editorTabs.map((editorTab) => {
               const active = editorTab.id === currentEditorTab;
               const count =
@@ -704,6 +809,7 @@ export function RequestWorkspace() {
                   onChange={setParams}
                   variables={variables}
                   onVariableClick={openVariable}
+                  onValueFields={openValueFields("params")}
                   rowLabel="Param"
                   keyPlaceholder="param"
                   valuePlaceholder="value"
@@ -721,6 +827,7 @@ export function RequestWorkspace() {
                   onChange={setHeaders}
                   variables={variables}
                   onVariableClick={openVariable}
+                  onValueFields={openValueFields("headers")}
                   rowLabel="Header"
                   keyPlaceholder="Header"
                   valuePlaceholder="Value"
@@ -812,13 +919,13 @@ export function RequestWorkspace() {
             onToggleCollapsed={useRequestStore.getState().toggleResponseCollapsed}
           />
         ) : (
-          <ResponsePane />
+          <ResponsePane onSetVariable={setResponseVariable} />
         )}
         </div>
         <RequestInspector
           variables={inspectorVariables}
           curl={curlPreview}
-          showCurl={!isWebSocket}
+          showCurl={!isWebSocket || import.meta.env.DEV}
           onSaveVariable={saveInspectorVariable}
           onEditVariable={openVariable}
         />
@@ -900,7 +1007,22 @@ export function RequestWorkspace() {
           token={variableDialog.token}
           existing={variableDialog.existing}
           options={scopeOptions}
+          variables={variables}
+          initialValue={variableDialog.initialValue}
+          lockKey={variableDialog.lockKey ?? true}
           onClose={() => setVariableDialog(null)}
+        />
+      ) : null}
+
+      {fieldsEdit ? (
+        <CompositeFieldsModal
+          title={fieldsEdit.title}
+          source={fieldsEdit.value}
+          kind={fieldsEdit.kind}
+          variables={variables}
+          onVariableClick={openVariable}
+          onApply={(next) => void applyValueFields(next)}
+          onClose={() => setFieldsEdit(null)}
         />
       ) : null}
     </div>

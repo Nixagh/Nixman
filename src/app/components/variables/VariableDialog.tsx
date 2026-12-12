@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { canEditComposite, detectCompositeKind } from "@/lib/compositeValue";
 import type { Variable_Serialize } from "@/lib/ipc/bindings";
 import {
   isDynamicVariable,
@@ -11,6 +12,7 @@ import { useToastStore } from "@/stores/toast";
 import { revealSecret } from "@/lib/ipc/secrets";
 
 import { Modal } from "../ui/Modal";
+import { CompositeFieldsModal } from "./CompositeFieldsModal";
 import { VariableScopeTree } from "./VariableScopeTree";
 
 export type VariableScopeOption = {
@@ -29,6 +31,11 @@ type VariableDialogProps = {
   token: string;
   existing: ScopeVariable | null;
   options: VariableScopeOption[];
+  variables?: ScopeVariable[];
+  /** Seeds the value field when the dialog opens for a brand new variable. */
+  initialValue?: string;
+  /** A token typed by the caller names an existing variable, so it stays fixed. */
+  lockKey?: boolean;
   onClose: () => void;
 };
 
@@ -64,21 +71,25 @@ export function VariableDialog({
   token,
   existing,
   options,
+  variables = [],
+  initialValue,
+  lockKey = true,
   onClose,
 }: VariableDialogProps) {
   const [optionId, setOptionId] = useState(() => chooseOption(options, existing));
   const [key, setKey] = useState(token);
-  const [value, setValue] = useState(existing?.value ?? "");
+  const [value, setValue] = useState(existing?.value ?? initialValue ?? "");
   const [secret, setSecret] = useState(existing?.secret ?? false);
   const [saving, setSaving] = useState(false);
   const [revealing, setRevealing] = useState(false);
+  const [fieldsOpen, setFieldsOpen] = useState(false);
 
   const option = options.find((item) => item.id === optionId) ?? options[0];
   const selectedVariable = option?.variables.find(
     (item) => item.key.trim() === key.trim(),
   );
   const secretRef = selectedVariable?.secretRef ?? existing?.secretRef ?? null;
-  const keyLocked = token !== "";
+  const keyLocked = lockKey && token !== "";
 
   const save = async () => {
     const trimmedKey = key.trim();
@@ -178,7 +189,7 @@ export function VariableDialog({
 
   return (
     <Modal
-      title={existing ? `Edit {{${token}}}` : `Create {{${token || "variable"}}}`}
+      title={existing ? `Edit {{${token}}}` : `Create {{${key || "variable"}}}`}
       onClose={onClose}
       widthClass="max-w-[520px]"
       footer={
@@ -222,6 +233,7 @@ export function VariableDialog({
             value={key}
             onChange={(event) => setKey(event.target.value)}
             disabled={keyLocked}
+            aria-label="Variable key"
             placeholder="baseUrl"
             spellCheck={false}
             className="h-[30px] rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2.5 font-mono text-[12px] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)] disabled:opacity-60"
@@ -236,12 +248,23 @@ export function VariableDialog({
             value={value}
             onChange={(event) => setValue(event.target.value)}
             autoFocus
+            aria-label="Variable value"
             placeholder={secretRef ? "Stored in OS keychain" : "https://api.example.com"}
             spellCheck={false}
             type={secret ? "password" : "text"}
             className="h-[30px] rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2.5 font-mono text-[12px] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)]"
           />
         </label>
+
+        {canEditComposite(key, value) ? (
+          <button
+            type="button"
+            onClick={() => setFieldsOpen(true)}
+            className="h-[28px] self-start rounded-md border border-[var(--border)] px-2.5 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+          >
+            Break into fields…
+          </button>
+        ) : null}
 
         {secretRef ? (
           <button
@@ -275,6 +298,21 @@ export function VariableDialog({
           <p className="text-[10px] leading-4 text-[var(--text-faint)]">
             Dynamic variables are generated when the request is sent.
           </p>
+        ) : null}
+
+        {fieldsOpen ? (
+          <CompositeFieldsModal
+            title={`Edit fields · ${key || "variable"}`}
+            source={value}
+            kind={detectCompositeKind(key, value) ?? "cookie"}
+            variables={variables}
+            zClass="z-[110]"
+            onApply={(next) => {
+              setValue(next);
+              setFieldsOpen(false);
+            }}
+            onClose={() => setFieldsOpen(false)}
+          />
         ) : null}
       </div>
     </Modal>

@@ -293,6 +293,16 @@ OpenAPI callbacks/webhooks/per-operation security, and virtualization >500 tree 
 - [x] Settings canary, reveal secret, UI-state scrub và native execution resolution.
 - [ ] QA WebView2/clean-VM cho keychain và OAuth2 provider thật.
 
+### M5d — Response tree & variable capture (2026-12-12)
+
+- [x] `JsonTree` cho body JSON: một dòng mỗi key, màu theo kiểu dữ liệu, container hiển
+      thị kích thước khi đóng (`3 items`), giới hạn 200 sibling mỗi cấp.
+- [x] Nút **Set as variable** trên mỗi row và mỗi cookie, mở dialog với key gợi ý từ đường
+      dẫn (`data.items[0].id` → `item_id`) và key vẫn sửa được vì là biến mới.
+- [x] Tree dùng chung **JSON filter**: filter trỏ tới đâu thì cây root nằm tới đó.
+- [x] Sửa bug sẵn có: tab **Raw** không bật được với body JSON (preview clamp quá rộng).
+- [x] Spec UI QA `response-tree` chạy trên app build thật, request tới loopback server.
+
 ## 5. Critical path & song song hóa
 
 ```

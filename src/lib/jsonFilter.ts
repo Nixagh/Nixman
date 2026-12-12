@@ -57,7 +57,7 @@ function parseSegments(filter: string): Segment[] {
 function walk(
   value: unknown,
   segments: Segment[],
-  index: number,
+  index = 0,
 ): unknown {
   if (index >= segments.length) {
     return value;
@@ -96,6 +96,10 @@ function walk(
     return undefined;
   }
   return walk(record[segment.key], segments, index + 1);
+}
+
+export function resolveJsonFilterPath(source: string, path: string): unknown {
+  return walk(JSON.parse(source), parseSegments(path));
 }
 
 export function filterJson(source: string, filter: string): JsonFilterResult {

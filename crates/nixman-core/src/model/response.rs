@@ -58,3 +58,11 @@ pub struct BodyTextResponse {
     pub text: String,
     pub truncated: bool,
 }
+
+#[derive(Debug, Clone, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct BodyBytesResponse {
+    pub data_base64: String,
+    pub charset: Option<String>,
+    pub truncated: bool,
+}

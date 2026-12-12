@@ -31,7 +31,7 @@
 │ ▸ History    │ Response  200 OK · 124 ms · 2.3 KB · https://…        [Save ▾]        │
 │              │ RespTabs  Body | Headers | Cookies | Tests (2/2) | Console | Timeline│
 │              │ ┌───────────────────────────────────────────────────────────────────┐   │
-│              │ │  Pretty / Raw / Preview · wrap · search · copy                     │   │
+│              │ │  Pretty / Tree / Raw / Preview · wrap · search · copy              │   │
 │              │ │  { "id": 42, ... }                                                 │   │
 │              │ └───────────────────────────────────────────────────────────────────┘   │
 └──────────────┴───────────────────────────────────────────────────────────────────────┘
@@ -93,7 +93,8 @@
 | `ScriptEditor` | CM6 JS + snippet + lint-lite | |
 | `RequestSettingsForm` | Timeout/redirect/TLS/HTTP2 | |
 | `ResponsePane` | Status row + tabs + nội dung | |
-| `ResponseBodyView` | Pretty/Raw, line numbers, search, JSON folding/filter, copy, save | |
+| `ResponseBodyView` | Pretty/Tree/Raw, line numbers, search, JSON folding/filter, copy, save | |
+| `JsonTree` | Cây JSON response: expand/collapse theo path, màu theo type, "Set as variable" mỗi row | |
 | `HeadersTable`, `CookiesTable` | Bảng read-only | |
 | `TestResultsList` | Summary + list theo source | |
 | `ConsoleList` | Log levels, copy/clear | |
@@ -249,9 +250,9 @@ body lưu exact bytes kể cả binary).
 
 | Tab | Nội dung |
 |---|---|
-| Body | Pretty/Raw; line numbers; search; JSON fold/collapse + Fold all/Unfold all; JSON filter path (`data.items[0].name`, wildcard `[*]`); copy/save; truncated banner; ảnh/HTML preview có kiểm soát |
+| Body | Pretty/Tree/Raw; line numbers; search; JSON fold/collapse + Fold all/Unfold all; JSON filter path (`data.items[0].name`, wildcard `[*]`); copy/save; truncated banner; ảnh/HTML preview có kiểm soát. Tree: mỗi key một dòng, màu theo type, container đóng hiện `N items`/`N keys`, action "Set as variable" |
 | Headers | Bảng key/value read-only + copy all; header nhạy cảm hiển thị mask? (response header không phải secret của user — hiển thị bình thường, trừ Set-Cookie mask value) |
-| Cookies | Danh sách cookie response này set (name/value/domain/path/flags); quản lý toàn bộ jar ở Settings → Data → Manage cookies |
+| Cookies | Danh sách cookie response này set (name/value/domain/path/flags); hover mỗi row có "Set as variable"; quản lý toàn bộ jar ở Settings → Data → Manage cookies |
 | Tests | Summary `2 passed / 1 failed`; nhóm theo source; lỗi mở rộng được |
 | Console | Log levels + source; copy all |
 | Timeline | TTFB, download, total + bar; phases DNS/TCP/TLS hiển thị "—" + tooltip "coming later" |

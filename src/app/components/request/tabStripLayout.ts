@@ -15,6 +15,18 @@ export type TabStripLayout<Item> = {
 
 export type TabDropPosition = "before" | "after";
 
+export function sameTabStripLayout<Item>(
+  current: TabStripLayout<Item>,
+  next: TabStripLayout<Item>,
+): boolean {
+  return (
+    current.visible.length === next.visible.length &&
+    current.hidden.length === next.hidden.length &&
+    current.visible.every((tab, index) => tab === next.visible[index]) &&
+    current.hidden.every((tab, index) => tab === next.hidden[index])
+  );
+}
+
 export type ReorderTabsInput<Item extends { id: string }> = {
   tabs: Item[];
   visibleIds: string[];

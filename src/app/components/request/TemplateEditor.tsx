@@ -37,6 +37,7 @@ import {
 
 import {
   codeExtensions,
+  codeGutterTheme,
   type CodeLanguage,
 } from "@/lib/codeMirrorExtensions";
 import { scriptCompletion } from "@/lib/codeCompletions";
@@ -239,10 +240,12 @@ function variableCompletion(context: CompletionContext): CompletionResult | null
 
 function themeFor(variant: TemplateVariant): Extension {
   const fontSize = variant === "body" ? "11px" : variant === "compact" ? "11px" : "12px";
-  const lineHeight = variant === "body" ? "20px" : variant === "compact" ? "18px" : "18px";
-  const padding = variant === "body" ? "12px" : variant === "compact" ? "5px 0" : "6px 10px";
+  const lineHeight = variant === "body" ? "20px" : variant === "url" ? "24px" : "18px";
+  const padding = variant === "body" ? "12px" : variant === "url" ? "0 10px" : variant === "compact" ? "5px 0" : "6px 10px";
 
-  return EditorView.theme({
+  return [
+    codeGutterTheme(),
+    EditorView.theme({
     "&": {
       height: variant === "url" ? "auto" : "100%",
       backgroundColor: "transparent",
@@ -284,10 +287,6 @@ function themeFor(variant: TemplateVariant): Extension {
       backgroundColor: "transparent",
       color: "var(--text-muted)",
     },
-    ".cm-foldGutter .cm-gutterElement": {
-      padding: "0 4px",
-      cursor: "pointer",
-    },
     "&.cm-focused": {
       outline: "none",
     },
@@ -307,7 +306,8 @@ function themeFor(variant: TemplateVariant): Extension {
     ".cm-selectionLayer .cm-selectionBackground": {
       backgroundColor: "color-mix(in srgb, var(--accent) 18%, transparent)",
     },
-  });
+    }),
+  ];
 }
 
 function extensionsFor(input: {

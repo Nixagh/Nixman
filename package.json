@@ -1,7 +1,7 @@
 {
   "name": "nixman",
   "private": true,
-  "version": "1.1.0",
+  "version": "1.2.0",
   "license": "Apache-2.0",
   "type": "module",
   "engines": {
@@ -19,6 +19,7 @@
     "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace",
     "check:bindings": "node scripts/check-bindings.mjs",
     "verify": "node scripts/verify.mjs",
+    "verify:ui": "node scripts/ui-qa/run.mjs",
     "release:build": "node scripts/release.mjs",
     "version:bump": "node scripts/bump-version.mjs",
     "tauri": "tauri",
