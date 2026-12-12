@@ -34,6 +34,12 @@ All notable changes to Nixman are documented here. Format follows
   real WebView2 window over CDP and fails the run if the developer's own library changed;
   specs live in `scripts/ui-qa/specs` and screenshots in `target/ui-qa/shots`.
 
+### Security
+
+- Upgrade `serde_json` to 1.0.157 for RUSTSEC-2026-0649, RUSTSEC-2026-0650 and
+  RUSTSEC-2026-0659. `deny.toml` keeps no advisory ignore list, so the vulnerable
+  version is fixed rather than suppressed.
+
 ### Changed
 
 - Sidebar, request tabs, URL bar, response header and related toolbars share one
