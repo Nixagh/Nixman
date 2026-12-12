@@ -138,6 +138,7 @@ Các script Node trong `scripts/` dùng cho CI/release, không liên quan sandbo
 | Lệnh | Mục đích |
 |---|---|
 | `npm run verify` | Chạy frontend check, Rust fmt/clippy/test, cargo-deny, kiểm tra bindings |
+| `npm run verify:ui` | Build app thật với identifier QA riêng, thao tác UI qua WebView2 CDP, xác nhận thư viện thật không đổi |
 | `npm run check:bindings` | Regenerate bindings và fail nếu file thay đổi |
 | `npm run release:build` | Build installer, checksum, copy artifacts vào `release/v<version>/`, tạo manifest |
 | `npm run release:build -- --no-build` | Chỉ đóng gói artifacts đã build |
@@ -145,3 +146,10 @@ Các script Node trong `scripts/` dùng cho CI/release, không liên quan sandbo
 
 `release:build` **không** tag, push hay publish — các bước đó vẫn làm thủ công sau
 QA/dogfood.
+
+`verify:ui` build app thật với identifier `dev.nixman.qa` (không đụng bản cài
+`dev.nixman.app`), mở WebView2 ở port debug rồi chạy các spec trong
+`scripts/ui-qa/specs/*.mjs`; screenshot và ảnh hiện trường ghi ở
+`target/ui-qa/shots/`. Script fail nếu thư viện thật thay đổi trong lúc chạy. Cờ
+hữu ích: `--spec=<tên>`, `--no-build`, `--keep` (giữ app mở), `--keep-data`,
+`--identifier=<id>`, `--port=<n>`.

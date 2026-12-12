@@ -44,6 +44,7 @@ npm run dev
 | `npm run lint` / `npm test` | ESLint / Vitest |
 | `npm run check` / `npm run check:rust` | Full frontend / Rust check suite |
 | `npm run verify` | Frontend + Rust + cargo-deny + bindings verification |
+| `npm run verify:ui` | Build an isolated app instance, drive its UI over WebView2 CDP, and prove the real library stayed untouched |
 | `npm run check:bindings` | Regenerate and verify typed IPC bindings |
 | `npm run release:build` | Build installers, checksum and collect into `release/v<version>/` |
 | `npm run version:bump -- 1.1.1` | Update version in package/Cargo/Tauri files |
