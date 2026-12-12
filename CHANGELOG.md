@@ -4,7 +4,7 @@ All notable changes to Nixman are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning follows
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [1.2.0] — 2026-12-12
 
 ### Added
 
@@ -24,6 +24,15 @@ All notable changes to Nixman are documented here. Format follows
 - Request tabs close with a middle click and no longer show a grab cursor.
 - Dragging the response pane or inspector past their minimum size collapses them.
 - Dev builds expose the cURL inspector for WebSocket requests.
+- JSON responses have a **Tree** view: one row per key, colours by value type, closed
+  containers reduced to `3 items`, 200 siblings per level, and it follows the JSON
+  filter path, so a filter can be read as a subtree instead of text.
+- Every tree row and every cookie in the response **Cookies** tab offers **Set as
+  variable**, which opens the variable dialog with the value already filled in and a
+  name derived from where it came from (`data.items[0].id` becomes `item_id`).
+- `npm run verify:ui` builds an isolated release instance (`dev.nixman.qa`), drives its
+  real WebView2 window over CDP and fails the run if the developer's own library changed;
+  specs live in `scripts/ui-qa/specs` and screenshots in `target/ui-qa/shots`.
 
 ### Changed
 
@@ -50,6 +59,9 @@ All notable changes to Nixman are documented here. Format follows
   creation or reordering.
 - Send and Download now asks for the destination after receiving the response and
   derives the filename extension from Content-Type instead of always using `.bin`.
+- The **Raw** response view could not be selected for JSON bodies: the preview
+  fallback forced every text response back to Pretty. Only the preview choice is
+  clamped now, and it falls back when the response cannot be previewed.
 
 ## [1.1.0] — 2026-11-29
 

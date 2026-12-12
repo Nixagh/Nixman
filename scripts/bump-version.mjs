@@ -44,8 +44,8 @@ writeFileSync(files.tauri, `${JSON.stringify(tauri, null, 2)}\n`);
 
 const lockUpdate = spawnSync(
   "cargo",
-  ["metadata", "--no-deps", "--format-version", "1"],
-  { stdio: "ignore" },
+  ["update", "--workspace"],
+  { stdio: "inherit" },
 );
 if (lockUpdate.status !== 0) {
   console.warn("Version files updated, but Cargo.lock could not be refreshed.");

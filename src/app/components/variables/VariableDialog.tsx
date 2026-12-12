@@ -32,6 +32,10 @@ type VariableDialogProps = {
   existing: ScopeVariable | null;
   options: VariableScopeOption[];
   variables?: ScopeVariable[];
+  /** Seeds the value field when the dialog opens for a brand new variable. */
+  initialValue?: string;
+  /** A token typed by the caller names an existing variable, so it stays fixed. */
+  lockKey?: boolean;
   onClose: () => void;
 };
 
@@ -68,11 +72,13 @@ export function VariableDialog({
   existing,
   options,
   variables = [],
+  initialValue,
+  lockKey = true,
   onClose,
 }: VariableDialogProps) {
   const [optionId, setOptionId] = useState(() => chooseOption(options, existing));
   const [key, setKey] = useState(token);
-  const [value, setValue] = useState(existing?.value ?? "");
+  const [value, setValue] = useState(existing?.value ?? initialValue ?? "");
   const [secret, setSecret] = useState(existing?.secret ?? false);
   const [saving, setSaving] = useState(false);
   const [revealing, setRevealing] = useState(false);
@@ -83,7 +89,7 @@ export function VariableDialog({
     (item) => item.key.trim() === key.trim(),
   );
   const secretRef = selectedVariable?.secretRef ?? existing?.secretRef ?? null;
-  const keyLocked = token !== "";
+  const keyLocked = lockKey && token !== "";
 
   const save = async () => {
     const trimmedKey = key.trim();
@@ -183,7 +189,7 @@ export function VariableDialog({
 
   return (
     <Modal
-      title={existing ? `Edit {{${token}}}` : `Create {{${token || "variable"}}}`}
+      title={existing ? `Edit {{${token}}}` : `Create {{${key || "variable"}}}`}
       onClose={onClose}
       widthClass="max-w-[520px]"
       footer={
@@ -227,6 +233,7 @@ export function VariableDialog({
             value={key}
             onChange={(event) => setKey(event.target.value)}
             disabled={keyLocked}
+            aria-label="Variable key"
             placeholder="baseUrl"
             spellCheck={false}
             className="h-[30px] rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-2.5 font-mono text-[12px] outline-none placeholder:text-[var(--text-faint)] focus:border-[var(--accent)] disabled:opacity-60"
@@ -241,6 +248,7 @@ export function VariableDialog({
             value={value}
             onChange={(event) => setValue(event.target.value)}
             autoFocus
+            aria-label="Variable value"
             placeholder={secretRef ? "Stored in OS keychain" : "https://api.example.com"}
             spellCheck={false}
             type={secret ? "password" : "text"}

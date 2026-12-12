@@ -54,6 +54,11 @@ from the upload button or the empty workspace.
    button/`Ctrl+F`, fold JSON objects, or type a path in **JSON filter** such as
    `data.items[0].name` or `data.items[*].id`. Response text can be selected and copied
    with the mouse/keyboard while the viewer remains read-only.
+   For JSON bodies, **Tree** lists one row per key with its type colour; a closed
+   container shows only its size (`3 items`), and each row and each **Cookies** entry has
+   a **Set as variable** action that opens the variable dialog with the value filled in
+   and a name derived from the path (`data.items[0].id` becomes `item_id`). The tree
+   follows the same **JSON filter** path.
    For HTML, images and PDF responses, choose **Preview**. HTML runs in a sandbox
    with scripts and network access blocked; images include zoom controls. Preview
    is limited to 10MB and can be saved to open externally. History only previews

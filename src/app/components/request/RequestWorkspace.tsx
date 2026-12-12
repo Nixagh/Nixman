@@ -163,6 +163,8 @@ export function RequestWorkspace() {
   const [variableDialog, setVariableDialog] = useState<{
     token: string;
     existing: ScopeVariable | null;
+    initialValue?: string;
+    lockKey?: boolean;
   } | null>(null);
   const [fieldsEdit, setFieldsEdit] = useState<{
     title: string;
@@ -429,6 +431,16 @@ export function RequestWorkspace() {
       return;
     }
     setVariableDialog({ token, existing });
+  };
+
+  // Values lifted out of a response start as a draft the user can rename.
+  const setResponseVariable = (name: string, value: string) => {
+    setVariableDialog({
+      token: name,
+      existing: null,
+      initialValue: value,
+      lockKey: false,
+    });
   };
 
   const openValueFields =
@@ -907,7 +919,7 @@ export function RequestWorkspace() {
             onToggleCollapsed={useRequestStore.getState().toggleResponseCollapsed}
           />
         ) : (
-          <ResponsePane />
+          <ResponsePane onSetVariable={setResponseVariable} />
         )}
         </div>
         <RequestInspector
@@ -996,6 +1008,8 @@ export function RequestWorkspace() {
           existing={variableDialog.existing}
           options={scopeOptions}
           variables={variables}
+          initialValue={variableDialog.initialValue}
+          lockKey={variableDialog.lockKey ?? true}
           onClose={() => setVariableDialog(null)}
         />
       ) : null}

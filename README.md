@@ -3,11 +3,12 @@
 A fast, local-first HTTP and WebSocket client built with Rust and Tauri. No accounts, no cloud, no AI,
 no telemetry — collections live as JSON files you can read, diff, and commit.
 
-> Status: v1.1.0 — HTTP and WebSocket clients, collections/environments, OS keychain,
+> Status: v1.2.0 — HTTP and WebSocket clients, collections/environments, OS keychain,
 > OAuth2 PKCE, auth/body/cookies/history, Postman + OpenAPI/Swagger import, Boa
-> scripting/tests, global search, JSON viewer/filter, keyboard-first tree navigation
-> and release packaging are implemented. Dogfood/QA sign-off is the final step before
-> tagging. See
+> scripting/tests, global search, JSON viewer with tree/filter and response-to-variable
+> capture, keyboard-first tree navigation and release packaging are implemented.
+> UI behaviour is checked on a real build with `npm run verify:ui`. Dogfood/QA sign-off is
+> the final step before tagging. See
 > [docs/README.md](docs/README.md) for the plan and
 > [docs/09-user-guide.md](docs/09-user-guide.md) for usage.
 >
@@ -62,7 +63,7 @@ npm run checksums
 Artifacts are written under `target/release/bundle/` (NSIS/MSI on Windows,
 DMG/APP on macOS, AppImage/DEB/RPM on Linux). The build is unsigned; code
 signing/notarization is planned for a later release. Release notes and QA checklist live in
-[docs/releases/v1.1.0.md](docs/releases/v1.1.0.md) and
+[docs/releases/v1.2.0.md](docs/releases/v1.2.0.md) and
 [docs/10-qa-checklist.md](docs/10-qa-checklist.md).
 
 ## Branching and releases

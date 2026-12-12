@@ -10,6 +10,7 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  Variable,
   X,
 } from "lucide-react";
 import { useRef, useState } from "react";
@@ -17,6 +18,7 @@ import { useRef, useState } from "react";
 import { formatBytes, formatMs, prettyBody } from "@/lib/format";
 import { saveResponseBody } from "@/lib/ipc/http";
 import { filterJson } from "@/lib/jsonFilter";
+import { suggestVariableName } from "@/lib/jsonTree";
 import { responsePreviewKind } from "@/lib/responsePreview";
 import { responseFileName } from "@/lib/responseFileName";
 import { resolveSavePath } from "@/lib/savePaths";
@@ -27,12 +29,18 @@ import { useToastStore } from "@/stores/toast";
 
 import { CodeViewer, type CodeViewerHandle } from "./CodeViewer";
 import { JsonFilterInput } from "./JsonFilterInput";
+import { JsonTree } from "./JsonTree";
 import { VisualPreview } from "./VisualPreview";
 
 type Panel = "body" | "headers" | "cookies" | "tests" | "console";
-type View = "pretty" | "raw" | "preview";
+type View = "pretty" | "raw" | "preview" | "tree";
 
-export function ResponsePane() {
+export function ResponsePane({
+  onSetVariable,
+}: {
+  /** Opens the variable dialog prefilled with a value taken from the response. */
+  onSetVariable?: (name: string, value: string) => void;
+}) {
   const tab = useActiveTab();
   const response = tab?.response;
   const collapsed = tab?.responseCollapsed ?? false;
@@ -74,22 +82,26 @@ export function ResponsePane() {
   const rawText = response.fullBody?.text ?? envelope?.body.previewText ?? "";
   const previewKind = responsePreviewKind(envelope?.body.mime ?? null);
   const canPreview = Boolean(previewKind) && (!isHistory || previewKind === "html");
-  const activeView: View = canPreview ? view : "pretty";
+  const jsonBody =
+    envelope?.body.kind === "text" && isJsonBody(rawText, envelope?.body.mime ?? null);
+  // Only a view the current body cannot show falls back, so pretty, raw and the
+  // preview-only choices keep working independently.
+  const activeView: View =
+    (view === "preview" && !canPreview) || (view === "tree" && !jsonBody) ? "pretty" : view;
+  const textViews: View[] =
+    jsonBody && onSetVariable ? ["pretty", "tree", "raw"] : ["pretty", "raw"];
   const availableViews: View[] =
     envelope?.body.kind === "text"
       ? canPreview
-        ? ["pretty", "raw", "preview"]
-        : ["pretty", "raw"]
+        ? [...textViews, "preview"]
+        : textViews
       : canPreview
         ? ["preview"]
         : [];
   const displayText =
     activeView === "pretty" ? prettyBody(rawText, envelope?.body.mime ?? null) : rawText;
-  const jsonBody =
-    envelope?.body.kind === "text" &&
-    isJsonBody(rawText, envelope?.body.mime ?? null);
   const filterResult =
-    jsonBody && activeView === "pretty" && jsonFilter.trim()
+    jsonBody && (activeView === "pretty" || activeView === "tree") && jsonFilter.trim()
       ? filterJson(rawText, jsonFilter)
       : null;
   const viewerText =
@@ -328,45 +340,49 @@ export function ResponsePane() {
                     ))}
                     {envelope.body.kind === "text" && activeView !== "preview" ? (
                       <>
-                    <button
-                      type="button"
-                      onClick={() => viewerRef.current?.openSearch()}
-                      aria-label="Find in response body"
-                      title="Find in response body (Ctrl+F)"
-                      className="flex h-[22px] w-[22px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-                    >
-                      <Search size={11} />
-                    </button>
-                    {jsonBody ? (
-                      <>
+                        {activeView !== "tree" ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => viewerRef.current?.openSearch()}
+                              aria-label="Find in response body"
+                              title="Find in response body (Ctrl+F)"
+                              className="flex h-[22px] w-[22px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                            >
+                              <Search size={11} />
+                            </button>
+                            {jsonBody ? (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => viewerRef.current?.foldAll()}
+                                  aria-label="Fold all JSON"
+                                  title="Fold all JSON"
+                                  className="flex h-[22px] w-[22px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                                >
+                                  <ChevronsDownUp size={11} />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => viewerRef.current?.unfoldAll()}
+                                  aria-label="Unfold all JSON"
+                                  title="Unfold all JSON"
+                                  className="flex h-[22px] w-[22px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                                >
+                                  <ChevronsUpDown size={11} />
+                                </button>
+                              </>
+                            ) : null}
+                          </>
+                        ) : null}
                         <button
                           type="button"
-                          onClick={() => viewerRef.current?.foldAll()}
-                          aria-label="Fold all JSON"
-                          title="Fold all JSON"
-                          className="flex h-[22px] w-[22px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
+                          onClick={() => void copy(viewerText)}
+                          className="flex h-[22px] items-center gap-1 rounded px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
                         >
-                          <ChevronsDownUp size={11} />
+                          <Copy size={11} />
+                          Copy
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => viewerRef.current?.unfoldAll()}
-                          aria-label="Unfold all JSON"
-                          title="Unfold all JSON"
-                          className="flex h-[22px] w-[22px] items-center justify-center rounded text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-                        >
-                          <ChevronsUpDown size={11} />
-                        </button>
-                      </>
-                    ) : null}
-                    <button
-                      type="button"
-                      onClick={() => void copy(viewerText)}
-                      className="flex h-[22px] items-center gap-1 rounded px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-                    >
-                      <Copy size={11} />
-                      Copy
-                    </button>
                       </>
                     ) : null}
                   </>
@@ -500,7 +516,7 @@ export function ResponsePane() {
                     />
                   ) : envelope.body.kind === "text" ? (
                     <>
-                      {jsonBody && activeView === "pretty" ? (
+                      {jsonBody && (activeView === "pretty" || activeView === "tree") ? (
                         <div className="relative border-b border-[var(--border)] px-3 py-1.5">
                           <div className="flex items-center gap-2">
                             <Filter
@@ -533,14 +549,23 @@ export function ResponsePane() {
                           ) : null}
                         </div>
                       ) : null}
-                      <CodeViewer
-                        key={`${envelope.requestId}:${activeView}:${jsonBody}`}
-                        ref={viewerRef}
-                        value={viewerText}
-                        language={jsonBody ? "json" : "text"}
-                        ariaLabel="Response body"
-                        className="min-h-0 flex-1"
-                      />
+                      {activeView === "tree" && jsonBody && onSetVariable ? (
+                        <JsonTree
+                          source={rawText}
+                          filter={jsonFilter}
+                          onSetVariable={onSetVariable}
+                          className="min-h-0 flex-1"
+                        />
+                      ) : (
+                        <CodeViewer
+                          key={`${envelope.requestId}:${activeView}:${jsonBody}`}
+                          ref={viewerRef}
+                          value={viewerText}
+                          language={jsonBody ? "json" : "text"}
+                          ariaLabel="Response body"
+                          className="min-h-0 flex-1"
+                        />
+                      )}
                     </>
                   ) : envelope.body.kind === "empty" ? (
                     <div className="flex flex-1 items-center justify-center text-[11px] text-[var(--text-faint)]">
@@ -565,7 +590,7 @@ export function ResponsePane() {
                     envelope.cookies.map((cookie, index) => (
                       <div
                         key={`${cookie.name}-${index}`}
-                        className="grid grid-cols-[minmax(110px,0.8fr)_minmax(0,1.4fr)] gap-3 border-b border-[var(--border)] px-3 py-1.5 last:border-b-0"
+                        className="group grid grid-cols-[minmax(110px,0.8fr)_minmax(0,1.4fr)] gap-3 border-b border-[var(--border)] px-3 py-1.5 last:border-b-0 hover:bg-[var(--surface-2)]"
                       >
                         <div className="min-w-0">
                           <div className="selectable truncate font-mono text-[10px] text-[var(--text)]">
@@ -578,8 +603,23 @@ export function ResponsePane() {
                           </div>
                         </div>
                         <div className="min-w-0">
-                          <div className="selectable break-all font-mono text-[10px] text-[var(--text-muted)]">
-                            {cookie.value}
+                          <div className="flex items-start gap-1">
+                            <div className="selectable min-w-0 flex-1 break-all font-mono text-[10px] text-[var(--text-muted)]">
+                              {cookie.value}
+                            </div>
+                            {onSetVariable && cookie.name ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onSetVariable(suggestVariableName([cookie.name]), cookie.value)
+                                }
+                                aria-label={`Set ${cookie.name} as variable`}
+                                title="Set as variable"
+                                className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-[var(--text-faint)] opacity-0 hover:bg-[var(--surface)] hover:text-[var(--text)] focus-visible:opacity-100 group-hover:opacity-100"
+                              >
+                                <Variable size={12} />
+                              </button>
+                            ) : null}
                           </div>
                           <div className="mt-0.5 flex flex-wrap gap-1.5 text-[9px] text-[var(--text-faint)]">
                             {cookie.secure ? <span>Secure</span> : null}
