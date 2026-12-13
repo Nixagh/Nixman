@@ -19,3 +19,8 @@ export function deleteRuns(ids: string[]): Promise<number> {
 export function clearRuns(collectionId: string | null): Promise<number> {
   return commands.runsClear(collectionId);
 }
+
+/** Writes an export the caller has already shaped; returns the byte count. */
+export function writeRunExport(path: string, contents: string): Promise<number> {
+  return commands.runsExport(path, contents);
+}

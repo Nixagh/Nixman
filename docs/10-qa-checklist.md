@@ -112,7 +112,7 @@ state, so its teardown restores it.
 - [x] Real `%APPDATA%\dev.nixman.app` unchanged (22 files, sha256 of the walked tree equal
       before and after: `1a2e2486b71038616aa9f4df35e04df6fdf4484c1b97b3f6abba071aea195e83`)
 - [x] Stored run history for comparison — covered by the saved-runs addendum below
-- [ ] Concurrent runs — still deferred (M5e backlog)
+- [ ] Concurrent runs — deferred in that build, shipped later the same day (batch 4 addendum)
 - [ ] A run where a pre-request `pm.environment.set` value is read by the following step —
       the loopback QA server has no such flow yet, only unit-level scope tests
 - [ ] macOS/Linux smoke on a clean VM
@@ -148,10 +148,77 @@ data directory and a second concurrent run makes unrelated checks fail.
       then disables itself; switching back to Report restores the 2 step rows
 - [ ] Settings → Runs off-switch and the per-target retention cap have Rust storage tests but no
       UI QA yet
-- [ ] Concurrent runs — still deferred (M5e backlog)
+- [ ] Concurrent runs — verified in the batch 4 addendum below, not in this run
 - [ ] A run where a pre-request `pm.environment.set` value is read by the following step —
       the loopback QA server has no such flow yet, only unit-level scope tests
 - [ ] macOS/Linux smoke on a clean VM
+
+## Batch 4 runner completion addendum (2026-12-13)
+
+Verified with `node scripts/ui-qa/run.mjs` on the release build driven over WebView2 CDP
+(180/180 checks: 119 `collection-runner`, 29 `composite-fields`, 14 `response-tree`,
+18 `sse-stream`), `npm run check` (247 frontend tests over 35 files), `npm run check:rust`
+(122 tests, `cargo fmt --all --check` and clippy with warnings denied) and `npm run check:bindings`.
+Logs: `logs/uiqa-20261213-201720.log`, `logs/check-20261213-201625.log`,
+`logs/checkrust-20261213-202431.log`. The QA identifier stays `dev.nixman.qa`; one suite run at a
+time, because the specs share that data directory.
+
+### Chạy đồng thời
+
+- [x] `Parallel` bị chặn ở 6 ngay trên ô nhập (`the lane count stops at the transport permit
+      limit`, `capped: "6"`) vì `Semaphore::new(6)` ở `src-tauri/src/state.rs:83` giữ permit suốt
+      một lượt gửi
+- [x] Một lane không bao giờ có hai request đồng thời: probe phía loopback server báo
+      `peak: 1` cho run `Parallel = 1`, và record lưu `options.concurrency: 1`
+- [x] Ba lane thực sự chạm server cùng lúc: `peak: 3`, mỗi step chậm vẫn chờ đúng latency của nó
+      (`[353, 364, 358]` ms cho `?ms=350`), wall time 497 ms < 1096 ms tổng step (`< 0.75×`)
+- [x] Cảnh báo xuất hiện đúng lúc và nói đủ điều người dùng phải biết: `3 iterations run at once,
+      in request order inside each one. Variables are shared, so a script in one iteration can
+      change what another sends — keep chained flows at 1. Timings widen under parallelism.`,
+      và khi số lane lớn hơn số iteration thì thêm `Only 3 iterations planned, so fewer lanes start.`
+- [x] `Stop` trả lời mọi lane chứ không chỉ lane đầu: `stopLatencyMs: 246` trong khi mỗi lane đang
+      giữ request 900 ms; run stopped lưu `concurrency: 2`, `iterations: 6` và đúng số step đã
+      thực sự rơi xuống (`steps: 2`, `phase: stopped at 2 steps`)
+
+### Regression so với baseline
+
+- [x] Chọn baseline từ danh sách run đã lưu, note nói rõ luật: `Baseline: Runner QA · 08:23:10 PM
+      — a step is red only when both gates are exceeded.`
+- [x] Step vượt **cả hai** ngưỡng (>20% và >150 ms) thì đỏ: ba step `/slow` bị kéo từ ~350 ms lên
+      ~910 ms đều `regressed` (`909 ms +556 ms`), sáu step nhanh vẫn `same`/trống
+- [x] Chip tổng hợp đếm đúng số step đã xét: `3 slower · 0 faster of 6 vs baseline`
+- [x] So khớp theo ô plan `iteration:requestId` chứ không theo URL, vì redirect biến
+      `/slow?ms=350` thành `/ok` trong tiêu đề row; record trên đĩa vẫn giữ URL nguyên văn
+- [x] Cùng verdict lặp lại trong bảng diff 2 run (`parallel 3 → 1`,
+      `flagged: [same, same, same, regressed, regressed, regressed]`)
+
+### Xuất kết quả run
+
+- [x] Report xuất CSV cho run đang hiển thị: file `Runner QA-run-20261213-202315162.csv` có
+      10 dòng (header + 9 step), mở đầu bằng BOM (`charCodeAt(0) === 65279`), toast
+      `Exported 1 run · 1149 bytes`
+- [x] Cột `url` là URL collection đang giữ (`http://127.0.0.1:…/slow?ms=350`) trong khi `status`
+      là `200` — vừa chứng minh xuất raw URL, vừa chứng minh app có theo redirect
+- [x] JSON là tài liệu `nixman-run-export` v1, metadata-only: keys của một step là
+      `attempts, error, failed, iteration, method, name, passed, requestId, sizeBytes, status,
+      timeMs, url` — không body, không header, không secret
+- [x] Tab Runs không tick run nào thì xuất cả lịch sử: `Runner QA-run-20261213-202323266.csv`
+      19 dòng (header + 2 run × 9 step)
+- [x] Đường lưu đi theo Settings → Save (`defaultSavePath` + `saveWithoutPrompt`), spec tự bật
+      rồi tắt lại và trả nguyên trạng cho các spec dùng chung instance
+
+### Sửa phát hiện từ chính spec này
+
+- [x] `saveSettings` từng nhận nguyên object settings do section dựng lại từ render của nó, nên
+      blur ô folder rồi tick checkbox ngay dưới đã ghi đè folder về rỗng. API giờ là patch
+      (`Partial<AppSettings_Serialize>`); `the folder survives the write that follows it` và
+      `src/stores/library.test.ts` giữ cho hai write trong cùng interaction không xoá nhau
+- [x] Tên file export từng mang dấu thời gian hai lần (`…-run-<stamp>-<stamp>.csv`) vì cả
+      `runExportFileName` lẫn `resolveSavePath` cùng đóng dấu; chỉ `resolveSavePath` stamp nữa
+- [x] Ba chuỗi `.replace(/\s+/g, " ")` trong spec nằm trong template literal nên sang trang thành
+      `/s+/g`, tức **ăn mất chữ "s"** của văn bản đo được — thủ phạm của 3 check "text mismatch"
+      ở lượt chạy 169/179 trước, không phải lỗi app (screenshot xác nhận UI hiển thị đủ chữ)
+- [x] Real `%APPDATA%\dev.nixman.app` unchanged (23 files) sau cả lượt chạy
 
 Use this checklist on a clean Windows VM (primary) and smoke-test macOS/Linux
 before publishing. Mark each item with date, OS and result.

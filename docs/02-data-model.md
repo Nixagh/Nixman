@@ -395,7 +395,7 @@ file này **không** chứa bất kỳ dữ liệu payload nào, nên không c�
   "label": "Runner QA",
   "environmentId": "019abd00-...",
   "outcome": "done",
-  "options": { "iterations": 2, "delayMs": 50, "retries": 1, "stopOnFailure": false },
+  "options": { "iterations": 2, "delayMs": 50, "retries": 1, "stopOnFailure": false, "concurrency": 2 },
   "plan": { "planned": 4, "skipped": 1, "deselected": 0 },
   "stats": {
     "total": 4, "passed": 3, "failed": 1,

@@ -32,6 +32,11 @@ export const commands = {
 	runsAppend: (record: RunRecord_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("runs_append", { record }, options),
 	runsDelete: (ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<number>("runs_delete", { ids }, options),
 	runsClear: (collectionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("runs_clear", { collectionId }, options),
+	/**
+	 *  Writes a run export the frontend has already shaped. The extension allowlist keeps a
+	 *  mistyped path from landing a CSV somewhere the shell would later treat as executable.
+	 */
+	runsExport: (path: string, contents: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("runs_export", { path, contents }, options),
 	postmanImport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("postman_import", { path }, options),
 	postmanExportCollection: (collectionId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PostmanExportReport>("postman_export_collection", { collectionId, path }, options),
 	postmanExportEnvironment: (environmentId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PostmanExportReport>("postman_export_environment", { environmentId, path }, options),
@@ -749,6 +754,8 @@ export type RunOptionsSnapshot_Deserialize = {
 	delayMs?: number,
 	retries?: number,
 	stopOnFailure?: boolean,
+	/**  Parallel iterations; 0 only appears in records written before the field existed. */
+	concurrency?: number,
 };
 
 export type RunOptionsSnapshot_Serialize = {
@@ -756,6 +763,8 @@ export type RunOptionsSnapshot_Serialize = {
 	delayMs: number,
 	retries: number,
 	stopOnFailure: boolean,
+	/**  Parallel iterations; 0 only appears in records written before the field existed. */
+	concurrency: number,
 };
 
 export type RunPlanInfo = RunPlanInfo_Serialize | RunPlanInfo_Deserialize;

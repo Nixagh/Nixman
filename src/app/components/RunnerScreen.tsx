@@ -7,10 +7,30 @@ import type {
   RunRecord_Serialize,
   RunStepRecord_Serialize,
 } from "@/lib/ipc/bindings";
+import { writeRunExport } from "@/lib/ipc/runs";
+import { normalizeIpcError } from "@/lib/ipc/errors";
+import {
+  buildBaselineIndex,
+  classifyStep,
+  stepKey,
+  summarizeRegression,
+  type RegressionThresholds,
+  type RegressionVerdict,
+} from "@/lib/regression";
+import { resolveSavePath } from "@/lib/savePaths";
+import {
+  buildRunCsv,
+  buildRunJson,
+  runExportFileName,
+  type RunExportFormat,
+  type RunRecordExport,
+} from "@/lib/runExport";
 import { statsFor } from "@/lib/runStats";
 import { useDialogStore } from "@/stores/dialog";
 import { useLibraryStore } from "@/stores/library";
 import {
+  liveRunRecord,
+  MAX_RUN_CONCURRENCY,
   MAX_RETAINED_RESPONSES,
   requestIdsUnder,
   rowFailed,
@@ -22,9 +42,56 @@ import {
   type RunRow,
   type RunView,
 } from "@/stores/runner";
+import { useToastStore } from "@/stores/toast";
 
 /** Rendering thousands of rows would stall the webview, so the table shows the tail. */
 const MAX_VISIBLE_ROWS = 300;
+
+/** Baseline steps are stored per run; a failed one measures the retry budget, not the service. */
+function failedStep(step: RunStepRecord_Serialize): boolean {
+  return step.error !== null || step.failed > 0;
+}
+
+function baselineSteps(run: RunRecord_Serialize | null | undefined) {
+  return (run?.steps ?? []).map((step) => ({
+    requestId: step.requestId,
+    iteration: step.iteration,
+    timeMs: step.timeMs,
+    isFailure: failedStep(step),
+  }));
+}
+
+/** Shares the Save path rules with response exports, including "save without prompt". */
+async function exportRuns(
+  runs: RunRecordExport[],
+  label: string,
+  format: RunExportFormat,
+): Promise<void> {
+  const toast = useToastStore.getState().push;
+  if (runs.length === 0) {
+    toast("Nothing to export yet", "info");
+    return;
+  }
+  const settings = useLibraryStore.getState().settings ?? null;
+  try {
+    const path = await resolveSavePath(
+      settings,
+      `Export ${format === "csv" ? "spreadsheet" : "JSON"} run`,
+      runExportFileName(label, format),
+    );
+    if (!path) {
+      return;
+    }
+    const contents =
+      format === "csv"
+        ? buildRunCsv(runs)
+        : buildRunJson(runs, new Date().toISOString());
+    const bytes = await writeRunExport(path, contents);
+    toast(`Exported ${runs.length} run${runs.length === 1 ? "" : "s"} · ${bytes} bytes`, "success");
+  } catch (error) {
+    toast(`Export failed: ${normalizeIpcError(error).message}`, "error");
+  }
+}
 
 export function RunnerScreenHost() {
   const target = useRunnerStore((state) => state.target);
@@ -141,6 +208,7 @@ export function RunnerScreen({ label }: { label: string }) {
   const options = useRunnerStore((state) => state.options);
   const phase = useRunnerStore((state) => state.phase);
   const rows = useRunnerStore((state) => state.rows);
+  const activeSendIds = useRunnerStore((state) => state.activeSendIds);
   const planSize = useRunnerStore((state) => state.planSize);
   const view = useRunnerStore((state) => state.activeView);
   const runs = useRunnerStore((state) => state.runs);
@@ -206,6 +274,14 @@ export function RunnerScreen({ label }: { label: string }) {
             disabled={running}
             onChange={(retries) => setOptions({ retries })}
           />
+          <NumberField
+            label="Parallel"
+            value={options.concurrency}
+            min={1}
+            max={MAX_RUN_CONCURRENCY}
+            disabled={running}
+            onChange={(concurrency) => setOptions({ concurrency })}
+          />
           <label className="flex h-[26px] items-center gap-1.5 text-[11px] text-[var(--text)]">
             <input
               type="checkbox"
@@ -218,6 +294,17 @@ export function RunnerScreen({ label }: { label: string }) {
           </label>
         </div>
 
+        {options.concurrency > 1 ? (
+          <p data-runner-concurrency-note className="-mt-1 text-[10px] text-[var(--warning)]">
+            {options.concurrency} iterations run at once, in request order inside each one.
+            Variables are shared, so a script in one iteration can change what another sends —
+            keep chained flows at 1. Timings widen under parallelism.
+            {options.iterations < options.concurrency
+              ? ` Only ${options.iterations} iteration${options.iterations === 1 ? "" : "s"} planned, so fewer lanes start.`
+              : ""}
+          </p>
+        ) : null}
+
         {view === "report" ? <ReportBody /> : <RunsBody />}
       </div>
 
@@ -225,7 +312,11 @@ export function RunnerScreen({ label }: { label: string }) {
         <span className="mr-auto text-[11px] text-[var(--text-muted)]">
           {phase === "idle"
             ? `${planned} request${planned === 1 ? "" : "s"} · ${options.iterations} iteration${options.iterations === 1 ? "" : "s"}`
-            : `${rows.length}/${planSize} steps`}
+            : `${rows.length}/${planSize} steps${
+                running && activeSendIds.length > 0
+                  ? ` · ${activeSendIds.length} in flight`
+                  : ""
+              }`}
         </span>
         {running ? (
           <button
@@ -303,15 +394,39 @@ function ReportBody() {
   const reopen = useRunnerStore((state) => state.reopen);
   const startedAt = useRunnerStore((state) => state.runStartedAt);
   const endedAt = useRunnerStore((state) => state.runEndedAt);
+  const runs = useRunnerStore((state) => state.runs);
+  const target = useRunnerStore((state) => state.target);
+  const baselineId = useRunnerStore((state) => state.baselineId);
+  const setBaseline = useRunnerStore((state) => state.setBaseline);
+  const regression = useRunnerStore((state) => state.regression);
   const listRef = useRef<HTMLDivElement>(null);
   const [stick, setStick] = useState(true);
 
+  const stepRows = useMemo(() => statRows(rows), [rows]);
   const summary = runSummary(rows);
+  const baselineRun = useMemo(
+    () => runs.find((run) => run.id === baselineId) ?? null,
+    [baselineId, runs],
+  );
   // Wall clock only exists once the run ends; while it goes the progress bar is the timer.
   const stats = useMemo(
-    () => statsFor(statRows(rows), startedAt && endedAt ? endedAt - startedAt : 0),
-    [rows, startedAt, endedAt],
+    () => statsFor(stepRows, startedAt && endedAt ? endedAt - startedAt : 0),
+    [endedAt, startedAt, stepRows],
   );
+  const { verdicts, gate } = useMemo(() => {
+    if (!baselineRun) {
+      return { verdicts: null as Map<string, RegressionVerdict> | null, gate: null };
+    }
+    const index = buildBaselineIndex(baselineSteps(baselineRun));
+    const map = new Map<string, RegressionVerdict>();
+    for (const row of stepRows) {
+      const verdict = classifyStep(index.get(stepKey(row)), row, regression);
+      if (verdict.state !== "unknown") {
+        map.set(stepKey(row), verdict);
+      }
+    }
+    return { verdicts: map, gate: summarizeRegression(stepRows, index, regression) };
+  }, [baselineRun, regression, stepRows]);
   const visible = useMemo(() => {
     const indexed = rows.map((row, position) => ({ row, position }));
     const filtered = failuresOnly
@@ -359,7 +474,34 @@ function ReportBody() {
           {summary.testsPassed} assertions passed · {summary.testsFailed} failed
         </Chip>
         <TimingChip stats={stats} />
+        {gate && verdicts ? (
+          <span
+            data-runner-gate
+            className={`rounded border border-[var(--border)] bg-[var(--surface-2)] px-1.5 py-0.5 ${
+              gate.regressed > 0 ? "text-[var(--danger)]" : "text-[var(--text-muted)]"
+            }`}
+          >
+            {gate.regressed} slower · {gate.improved} faster of {gate.comparable} vs baseline
+            <button
+              type="button"
+              onClick={() => setBaseline(null)}
+              title="Stop comparing against this baseline"
+              className="ml-1.5 text-[var(--text-faint)] hover:text-[var(--text)]"
+            >
+              clear
+            </button>
+          </span>
+        ) : null}
         <div className="flex-1" />
+        <ExportPair
+          scope="report"
+          disabled={rows.length === 0}
+          label={target?.label ?? "run"}
+          getRecords={() => {
+            const record = liveRunRecord(useRunnerStore.getState());
+            return record ? [record] : [];
+          }}
+        />
         <label className="flex h-[22px] items-center gap-1.5 text-[var(--text-muted)]">
           <input
             type="checkbox"
@@ -400,6 +542,7 @@ function ReportBody() {
                 key={row.id}
                 row={row}
                 number={position + 1}
+                verdict={verdicts?.get(stepKey(row))}
                 onReopen={() => reopen(row.id)}
               />
             ))}
@@ -439,6 +582,10 @@ function RunsBody() {
   const toggleCompare = useRunnerStore((state) => state.toggleCompare);
   const deleteRun = useRunnerStore((state) => state.deleteRun);
   const clearSavedRuns = useRunnerStore((state) => state.clearSavedRuns);
+  const baselineId = useRunnerStore((state) => state.baselineId);
+  const setBaseline = useRunnerStore((state) => state.setBaseline);
+  const regression = useRunnerStore((state) => state.regression);
+  const setRegression = useRunnerStore((state) => state.setRegression);
   const recordRuns = useLibraryStore((state) => state.settings?.recordRuns ?? true);
   const maxPerTarget = useLibraryStore((state) => state.settings?.runsMaxPerTarget ?? 30);
 
@@ -452,6 +599,10 @@ function RunsBody() {
         .map((id) => runs.find((run) => run.id === id))
         .filter((run): run is RunRecord_Serialize => Boolean(run)),
     [compared, runs],
+  );
+  const baselineRun = useMemo(
+    () => runs.find((run) => run.id === baselineId) ?? null,
+    [baselineId, runs],
   );
   const pair = useMemo(() => {
     if (picked.length !== 2) {
@@ -485,6 +636,12 @@ function RunsBody() {
           {maxPerTarget} per collection or folder
         </span>
         <div className="flex-1" />
+        <ExportPair
+          scope="runs"
+          label={target?.label ?? "runs"}
+          disabled={ordered.length === 0}
+          getRecords={() => (picked.length > 0 ? picked : ordered)}
+        />
         <button
           type="button"
           data-clear-runs
@@ -494,6 +651,35 @@ function RunsBody() {
         >
           Clear runs
         </button>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+        <span className="text-[var(--text-muted)]">Regression gate</span>
+        <NumberField
+          label="slower by %"
+          value={regression.pct}
+          min={0}
+          max={1_000}
+          disabled={false}
+          onChange={(pct) => setRegression({ pct })}
+        />
+        <NumberField
+          label="and by ms"
+          value={regression.floorMs}
+          min={0}
+          max={600_000}
+          step={10}
+          disabled={false}
+          onChange={(floorMs) => setRegression({ floorMs })}
+        />
+        <span
+          data-runner-baseline-note
+          className="text-[10px] text-[var(--text-faint)]"
+        >
+          {baselineRun
+            ? `Baseline: ${baselineRun.label} · ${formatRunTime(baselineRun.startedAt)} — a step is red only when both gates are exceeded.`
+            : "Mark a run as the baseline to flag steps that got slower."}
+        </span>
       </div>
       {recordRuns ? null : (
         <p className="text-[10px] text-[var(--warning)]">
@@ -516,7 +702,7 @@ function RunsBody() {
               <th className="w-16 text-right">Avg</th>
               <th className="w-16 text-right">Δ avg</th>
               <th className="w-20 text-right">Took</th>
-              <th className="w-16" />
+              <th className="w-40" />
             </tr>
           </thead>
           <tbody>
@@ -532,6 +718,8 @@ function RunsBody() {
                     : null
                 }
                 onToggle={() => toggleCompare(run.id)}
+                isBaseline={run.id === baselineId}
+                onBaseline={() => setBaseline(run.id === baselineId ? null : run.id)}
                 onDelete={() => void deleteRun(run.id)}
               />
             ))}
@@ -547,7 +735,11 @@ function RunsBody() {
       </div>
 
       {pair ? (
-        <RunDiff baseline={pair.baseline} candidate={pair.candidate} />
+        <RunDiff
+          baseline={pair.baseline}
+          candidate={pair.candidate}
+          thresholds={regression}
+        />
       ) : picked.length === 1 ? (
         <p className="text-[10px] text-[var(--text-faint)]">
           Tick one more run to see a step-by-step comparison.
@@ -561,15 +753,19 @@ function SavedRunRow({
   run,
   checked,
   isCurrent,
+  isBaseline,
   deltaAvgMs,
   onToggle,
+  onBaseline,
   onDelete,
 }: {
   run: RunRecord_Serialize;
   checked: boolean;
   isCurrent: boolean;
+  isBaseline: boolean;
   deltaAvgMs: number | null;
   onToggle: () => void;
+  onBaseline: () => void;
   onDelete: () => void;
 }) {
   const stats = run.stats;
@@ -598,6 +794,11 @@ function SavedRunRow({
           <span className="min-w-0 truncate">{run.label}</span>
           {run.outcome === "stopped" ? (
             <span className="shrink-0 text-[10px] text-[var(--warning)]">stopped</span>
+          ) : null}
+          {isBaseline ? (
+            <span data-run-baseline-flag className="shrink-0 text-[10px] text-[var(--accent)]">
+              baseline
+            </span>
           ) : null}
           {isCurrent ? (
             <span className="shrink-0 text-[10px] text-[var(--text-faint)]">this run</span>
@@ -630,15 +831,31 @@ function SavedRunRow({
         {formatMs(stats.durationMs)}
       </td>
       <td>
-        <button
-          type="button"
-          onClick={onDelete}
-          aria-label={`Delete run started ${formatRunTime(run.startedAt)}`}
-          title="Delete this saved run"
-          className="h-[22px] rounded border border-[var(--border-strong)] px-1.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--danger)] hover:text-[var(--danger)]"
-        >
-          Delete
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-run-baseline={run.id}
+            aria-pressed={isBaseline}
+            onClick={onBaseline}
+            title={isBaseline ? "Use no baseline" : "Flag steps slower than this run"}
+            className={`h-[22px] rounded border px-1.5 text-[10px] ${
+              isBaseline
+                ? "border-[var(--accent)] text-[var(--accent)]"
+                : "border-[var(--border-strong)] text-[var(--text-muted)] hover:bg-[var(--surface-2)]"
+            }`}
+          >
+            Baseline
+          </button>
+          <button
+            type="button"
+            onClick={onDelete}
+            aria-label={`Delete run started ${formatRunTime(run.startedAt)}`}
+            title="Delete this saved run"
+            className="h-[22px] rounded border border-[var(--border-strong)] px-1.5 text-[10px] text-[var(--text-muted)] hover:border-[var(--danger)] hover:text-[var(--danger)]"
+          >
+            Delete
+          </button>
+        </div>
       </td>
     </tr>
   );
@@ -648,11 +865,22 @@ function SavedRunRow({
 function RunDiff({
   baseline,
   candidate,
+  thresholds,
 }: {
   baseline: RunRecord_Serialize;
   candidate: RunRecord_Serialize;
+  thresholds: RegressionThresholds;
 }) {
   const rows = useMemo(() => diffRows(baseline.steps, candidate.steps), [baseline, candidate]);
+  const gate = useMemo(
+    () =>
+      summarizeRegression(
+        baselineSteps(candidate),
+        buildBaselineIndex(baselineSteps(baseline)),
+        thresholds,
+      ),
+    [baseline, candidate, thresholds],
+  );
   const notes = diffNotes(baseline, candidate);
   const deltaAvg = candidate.stats.avgMs - baseline.stats.avgMs;
   const label = (run: RunRecord_Serialize) =>
@@ -671,6 +899,9 @@ function RunDiff({
         <Chip tone="muted">
           p95 {formatMs(baseline.stats.p95Ms)} → {formatMs(candidate.stats.p95Ms)}
         </Chip>
+        <Chip tone={gate.regressed > 0 ? "danger" : gate.improved > 0 ? "success" : "muted"}>
+          {gate.regressed} slower · {gate.improved} faster of {gate.comparable} comparable
+        </Chip>
       </div>
       {notes.length > 0 ? (
         <p className="mt-1 text-[10px] text-[var(--warning)]">{notes.join(" · ")}</p>
@@ -688,7 +919,7 @@ function RunDiff({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <DiffRowView key={`${row.iteration}:${row.requestId}`} row={row} />
+              <DiffRowView key={stepKey(row)} row={row} thresholds={thresholds} />
             ))}
           </tbody>
         </table>
@@ -706,22 +937,35 @@ type DiffRow = {
   after: RunStepRecord_Serialize | null;
 };
 
-function DiffRowView({ row }: { row: DiffRow }) {
+function DiffRowView({
+  row,
+  thresholds,
+}: {
+  row: DiffRow;
+  thresholds: RegressionThresholds;
+}) {
   const before = row.before;
   const after = row.after;
   const missing = !before || !after;
   const delta = before && after ? after.timeMs - before.timeMs : null;
   const broke = !missing && statusOf(before) !== statusOf(after);
-  // A slowdown only counts as "worse" when the outcome itself did not change.
-  const worse =
-    !missing &&
-    (delta ?? 0) > 0 &&
-    statusOf(before) === statusOf(after) &&
-    after.failed === before.failed;
+  // The same gates as the live report: a failed baseline step measured retries, not service.
+  const verdict =
+    before && after && !failedStep(before)
+      ? classifyStep(
+          before.timeMs,
+          { timeMs: after.timeMs, isFailure: failedStep(after) },
+          thresholds,
+        )
+      : null;
+  const regressed = verdict?.state === "regressed";
+  const improved = verdict?.state === "improved";
   return (
     <tr
+      data-diff-row={`${row.iteration}:${row.requestId}`}
+      data-diff-regression={verdict?.state ?? ""}
       className={`[&>td]:border-t [&>td]:border-[var(--border)] [&>td]:px-2 [&>td]:py-1 ${
-        broke ? "bg-[var(--danger)]/10" : ""
+        broke || regressed ? "bg-[var(--danger)]/10" : ""
       }`}
     >
       <td className="min-w-0">
@@ -753,14 +997,18 @@ function DiffRowView({ row }: { row: DiffRow }) {
         className={`text-right tabular-nums ${
           delta === null || delta === 0
             ? "text-[var(--text-faint)]"
-            : delta > 0
-              ? worse || broke
-                ? "text-[var(--danger)]"
-                : "text-[var(--warning)]"
-              : "text-[var(--success)]"
+            : regressed || broke
+              ? "text-[var(--danger)]"
+              : improved
+                ? "text-[var(--success)]"
+                : delta > 0
+                  ? "text-[var(--warning)]"
+                  : "text-[var(--success)]"
         }`}
       >
-        {delta === null ? "—" : formatDeltaMs(delta)}
+        {delta === null
+          ? "—"
+          : `${formatDeltaMs(delta)}${verdict && verdict.state !== "same" ? ` · ${verdict.deltaPct ?? 0}%` : ""}`}
       </td>
       <td className="tabular-nums text-[var(--text-muted)]">
         {testsOf(row.before)} → {testsOf(row.after)}
@@ -827,10 +1075,12 @@ function diffNotes(
   }
   const before = baseline.options;
   const after = candidate.options;
-  const changed: Array<[string, number | boolean, number | boolean]> = [
+  // Records saved before the field existed store 0, which meant "one lane at a time".
+  const changed: Array<[string, string | number | boolean, string | number | boolean]> = [
     ["iterations", before.iterations, after.iterations],
     ["delay", before.delayMs, after.delayMs],
     ["retries", before.retries, after.retries],
+    ["parallel", before.concurrency || 1, after.concurrency || 1],
     ["stop on failure", before.stopOnFailure, after.stopOnFailure],
   ];
   for (const [name, left, right] of changed) {
@@ -1002,19 +1252,29 @@ function PhaseChip({
 function RunRowView({
   row,
   number,
+  verdict,
   onReopen,
 }: {
   row: RunRow;
   number: number;
+  verdict?: RegressionVerdict;
   onReopen: () => void;
 }) {
   const failed = rowFailed(row);
+  const regressed = verdict?.state === "regressed";
   return (
     <tr
+      data-runner-row={row.id}
+      data-runner-regression={verdict?.state ?? ""}
       className={`[&>td]:border-t [&>td]:border-[var(--border)] [&>td]:px-2 [&>td]:py-1 ${
-        failed ? "bg-[var(--danger)]/10" : ""
+        failed || regressed ? "bg-[var(--danger)]/10" : ""
       }`}
-      title={row.error?.message ?? row.url}
+      title={
+        row.error?.message ??
+        (regressed && verdict
+          ? `${row.url} · ${formatMs(row.timeMs - verdict.deltaMs)} in the baseline (${formatDeltaMs(verdict.deltaMs)}, ${verdict.deltaPct ?? 0}%)`
+          : row.url)
+      }
     >
       <td className="tabular-nums text-[var(--text-faint)]">{number}</td>
       <td className="min-w-0">
@@ -1033,8 +1293,19 @@ function RunRowView({
       >
         {row.error ? row.error.code : (row.status ?? "—")}
       </td>
-      <td className="text-right tabular-nums text-[var(--text-muted)]">
+      <td
+        className={`text-right tabular-nums ${
+          regressed
+            ? "text-[var(--danger)]"
+            : verdict?.state === "improved"
+              ? "text-[var(--success)]"
+              : "text-[var(--text-muted)]"
+        }`}
+      >
         {formatMs(row.timeMs)}
+        {verdict && verdict.state !== "same" ? (
+          <span className="ml-1 text-[10px]">{formatDeltaMs(verdict.deltaMs)}</span>
+        ) : null}
       </td>
       <td className="text-right tabular-nums text-[var(--text-muted)]">
         {row.envelope || row.sizeBytes ? formatBytes(row.sizeBytes) : "—"}
@@ -1102,6 +1373,46 @@ function NumberField({
         className="h-[26px] w-20 rounded border border-[var(--border)] bg-[var(--surface-2)] px-1.5 tabular-nums text-[var(--text)] disabled:opacity-60"
       />
     </label>
+  );
+}
+
+/** The Save-path export affordance, shared by the live report and the saved-run table. */
+function ExportPair({
+  scope,
+  label,
+  disabled,
+  getRecords,
+}: {
+  scope: "report" | "runs";
+  label: string;
+  disabled: boolean;
+  getRecords: () => RunRecordExport[];
+}) {
+  const shape =
+    "h-[22px] rounded border border-[var(--border-strong)] px-2 text-[10px] text-[var(--text-muted)] hover:bg-[var(--surface-2)] hover:text-[var(--text)] disabled:opacity-40";
+  return (
+    <>
+      <button
+        type="button"
+        data-export={`${scope}-csv`}
+        onClick={() => void exportRuns(getRecords(), label, "csv")}
+        disabled={disabled}
+        title="Export one row per step as a spreadsheet"
+        className={shape}
+      >
+        Export CSV
+      </button>
+      <button
+        type="button"
+        data-export={`${scope}-json`}
+        onClick={() => void exportRuns(getRecords(), label, "json")}
+        disabled={disabled}
+        title="Export the full run records, metadata only"
+        className={shape}
+      >
+        Export JSON
+      </button>
+    </>
   );
 }
 

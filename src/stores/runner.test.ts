@@ -9,7 +9,11 @@ import type {
 
 import {
   appendRunRow,
+  clampConcurrency,
+  DEFAULT_RUN_OPTIONS,
+  liveRunRecord,
   MAX_RETAINED_RESPONSES,
+  MAX_RUN_CONCURRENCY,
   planForRun,
   planTree,
   requestIdsUnder,
@@ -267,5 +271,54 @@ describe("run rows", () => {
       rows.map((_, index) => `${index}`),
     );
     expect(runSummary(rows).passed).toBe(rows.length);
+  });
+});
+
+describe("parallel lanes and the on-screen record", () => {
+  it("keeps lanes inside the transport permit count", () => {
+    expect(clampConcurrency(1)).toBe(1);
+    expect(clampConcurrency(0)).toBe(1);
+    expect(clampConcurrency(-4)).toBe(1);
+    expect(clampConcurrency(Number.NaN)).toBe(1);
+    expect(clampConcurrency(2.9)).toBe(2);
+    expect(clampConcurrency(99)).toBe(MAX_RUN_CONCURRENCY);
+  });
+
+  it("records the lanes the run actually used", () => {
+    const record = liveRunRecord({
+      target: { collectionId: "collection", folderId: null, label: "Collection" },
+      rows: [row(), row({ id: "2:request", iteration: 2, requestId: "request" })],
+      options: { ...DEFAULT_RUN_OPTIONS, concurrency: 3, iterations: 2 },
+      planInfo: { planned: 2, skipped: 0, deselected: 1 },
+      runStartedAt: 1_000,
+      runEndedAt: 5_250,
+      recordId: "record",
+      phase: "stopped",
+    });
+    expect(record?.options).toEqual({
+      iterations: 2,
+      delayMs: 0,
+      retries: 0,
+      stopOnFailure: false,
+      concurrency: 3,
+    });
+    expect(record?.outcome).toBe("stopped");
+    expect(record?.steps.map((step) => step.iteration)).toEqual([1, 2]);
+    expect(record?.stats.durationMs).toBe(4_250);
+  });
+
+  it("refuses to invent a record for a run with no steps", () => {
+    expect(
+      liveRunRecord({
+        target: { collectionId: "collection", folderId: null, label: "Collection" },
+        rows: [],
+        options: DEFAULT_RUN_OPTIONS,
+        planInfo: { planned: 0, skipped: 0, deselected: 0 },
+        runStartedAt: 1_000,
+        runEndedAt: 2_000,
+        recordId: "record",
+        phase: "running",
+      }),
+    ).toBeNull();
   });
 });

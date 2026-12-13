@@ -303,7 +303,7 @@ OpenAPI callbacks/webhooks/per-operation security, and virtualization >500 tree 
 - [x] Sửa bug sẵn có: tab **Raw** không bật được với body JSON (preview clamp quá rộng).
 - [x] Spec UI QA `response-tree` chạy trên app build thật, request tới loopback server.
 
-### M5e — Batch 3: streaming & collection runner (đang làm, nhánh `feature/batch3-streaming-runner`)
+### M5e — Batch 3 streaming & collection runner (đã commit) + Batch 4 hoàn thiện runner (nhánh `feature/batch4-runner-complete`)
 
 - [x] SSE / NDJSON streaming: frame render dần trong lúc response còn mở, tab **Events**
       trong response pane, `Cancel` giữ lại các frame đã nhận.
@@ -326,11 +326,30 @@ OpenAPI callbacks/webhooks/per-operation security, and virtualization >500 tree 
       xoá từng run và clear cả collection sau confirm; Settings → Runs tắt ghi hoặc đổi số run
       giữ lại mỗi target (mặc định 30). Spec UI QA `collection-runner` lên 76 check (tổng
       suite 137/137), `src/lib/runStats.ts` thêm 7 unit test, `statRows` thêm 1.
-- [ ] Chạy đồng thời (opt-in + cảnh báo) — quyết định 2026-12-13 để lại batch sau của M5e:
-      cần đổi `activeSendId` đơn lẻ thành map per-row; groundwork `startedAt/endedAt` cho từng
-      step đã có từ batch lưu run.
-- [ ] Flag regression "baseline + chậm hơn X% thì đỏ" và xuất CSV/JSON cho report/run — chưa làm
-      ở batch này, vẫn thuộc backlog M5e (không phải CLI runner).
+- [x] Chạy đồng thời (opt-in + cảnh báo) — batch 4, nhánh `feature/batch4-runner-complete`:
+      một lane = một iteration, trong lane vẫn theo thứ tự plan; `activeSendIds` là map per-row
+      nên Stop huỷ hết mọi lane đang gửi; `Parallel` chặn ở 6 vì `Semaphore::new(6)` ở
+      `src-tauri/src/state.rs:83`; biến vẫn dùng chung nên có cảnh báo "Variables are shared"
+      kèm nhắc số lane lớn hơn số iteration; footer hiện `N in flight`; record lưu
+      `options.concurrency` thật mà run đã chạy.
+- [x] Flag regression "baseline + chậm hơn X% thì đỏ": chọn baseline từ run đã lưu
+      (`src/lib/regression.ts`), gate là **chậm hơn >20% VÀ >150 ms** (mỗi ngưỡng sửa được ở
+      tab Runs, chỉ giữ trong store chứ không ghi xuống đĩa), step fail không bị xét,
+      so theo ô `iteration:requestId`; chip tổng hợp `N slower · M faster of K vs baseline` ở
+      report, đỏ từng row qua `data-runner-regression` và cả trong bảng diff.
+- [x] Xuất CSV/JSON cho report và cho run đã lưu: `src/lib/runExport.ts` + lệnh
+      `write_run_export` tạo thư mục cha; CSV một dòng mỗi step, BOM + quoting RFC 4180,
+      URL ghi nguyên văn chưa resolve; JSON là `nixman-run-export` v1 metadata-only (không body,
+      không header). Nút xuất nằm ở report (run trên màn hình) và tab Runs (run được tick,
+      nếu không tick thì hết lịch sử của collection), đường lưu theo Settings →
+      `defaultSavePath`/`saveWithoutPrompt`.
+- [x] Sửa lost-update mà spec export phơi ra: mỗi section Settings dựng lại nguyên object
+      settings từ render của nó, nên blur ô `defaultSavePath` rồi tick `saveWithoutPrompt` ở
+      ngay dưới ghi folder trở lại giá trị rỗng cũ. `saveSettings` giờ nhận patch
+      (`Partial<AppSettings_Serialize>`) và store ghép lên settings hiện hành, có test cho hai
+      write trong cùng một interaction.
+- [x] Bỏ CLI runner hẳn (quyết định 2026-12-13): runner chỉ trong app, export đã có đường
+      ra file riêng nên không còn lý do giữ backlog CLI.
 - [ ] gRPC (M7) tách sang nhánh `feature/m7-grpc` cho v2.0 — xem quyết định 2026-12-13 ở
       [README.md](README.md); lý do: docs ước tính 10–15 ngày và cần crate transport mới.
 

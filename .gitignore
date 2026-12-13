@@ -18,3 +18,7 @@ coverage/
 .idea/
 .DS_Store
 Thumbs.db
+
+# local verification output
+logs/
+*.tsbuildinfo

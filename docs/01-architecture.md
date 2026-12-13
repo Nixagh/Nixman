@@ -206,6 +206,7 @@ Mã lỗi: `VALIDATION`, `NOT_FOUND`, `IO`, `PARSE`, `HTTP_BUILD`, `NETWORK`, `T
 | | `history_get` / `history_clear` | `{id}` / `{before?}` → `()` |
 | Runs | `runs_list` | `{collectionId?, limit?}` → `RunRecord[]` (mới nhất trước) |
 | | `runs_append` / `runs_delete` / `runs_clear` | `RunRecord` → `()` / `{ids}` → `u32` / `{collectionId?}` → `u32` |
+| | `runs_export` | `{path, contents}` → `u32` (chỉ nhận `.csv`/`.json`, có trần dung lượng, tự tạo thư mục cha) |
 | Cookies | `cookies_list` / `cookies_delete` / `cookies_clear` | – |
 | Postman | `postman_import` | `{path, targetCollectionName?}` → `ImportReport` |
 | | `postman_export_collection` | `{collectionId, path}` → `{path}` |

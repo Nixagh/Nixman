@@ -36,6 +36,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::runs::runs_append,
         commands::runs::runs_delete,
         commands::runs::runs_clear,
+        commands::runs::runs_export,
         commands::postman::postman_import,
         commands::postman::postman_export_collection,
         commands::postman::postman_export_environment,

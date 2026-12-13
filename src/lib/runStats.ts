@@ -42,6 +42,8 @@ export type RunOptionsSnapshot = {
   delayMs: number;
   retries: number;
   stopOnFailure: boolean;
+  /** Parallel iterations; a lane walks the plan in order. */
+  concurrency: number;
 };
 
 export type RunPlanSnapshot = {
@@ -162,6 +164,7 @@ export function buildRunRecord(input: {
       delayMs: clampU32(input.options.delayMs),
       retries: clampU32(input.options.retries),
       stopOnFailure: input.options.stopOnFailure,
+      concurrency: clampU32(input.options.concurrency) || 1,
     },
     plan: {
       planned: clampU32(input.plan.planned),

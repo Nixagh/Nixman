@@ -52,6 +52,35 @@ All notable changes to Nixman are documented here. Format follows
   file. Retention keeps the newest *N* runs per collection or folder (default 30, capped by a
   5MB budget) and is configurable in **Settings → Runs**, where recording can also be switched
   off.
+- The runner can now repeat the plan in parallel: **Parallel** sets how many iterations run at
+  once, each lane walking the requests in plan order, so a slow step no longer blocks the other
+  iterations. Lanes stop at 6 because that is how many in-flight HTTP sends the shell allows.
+  The screen warns that variables are shared between lanes (a script in one iteration can change
+  what another sends, so a chained flow should stay at 1), that timings widen under parallelism,
+  and when there are fewer iterations than lanes. The footer counts the sends currently in flight,
+  **Stop** cancels every lane rather than only the first, and each saved record carries the lane
+  count the run actually used.
+- Runs can be compared against a baseline: mark any saved run as the baseline and the report
+  re-judges every step of the run on screen — a step turns red when it is both more than 20% and
+  more than 150 ms slower than it was in the baseline, with the two thresholds editable per
+  session, a chip summarising `N slower · M faster of K`, the baseline timing in the row's
+  tooltip, and the same verdicts inside the two-run diff. Failed steps are never judged, so a
+  timeout does not read as a regression.
+- Run results export to **CSV** and **JSON** from both the report (the run on screen) and the
+  **Runs** tab (the ticked runs, or the whole saved history when none is ticked). The CSV has one
+  row per step with a byte-order mark and RFC 4180 quoting for spreadsheets; the JSON is a
+  `nixman-run-export` document holding the same metadata-only record that is saved to disk — no
+  response body, no headers, no resolved secret, and the URL as the collection stores it rather
+  than the final redirected one. Files go through the same save rules as a response export,
+  including **Settings → Save** one-click saving into a default folder.
+
+### Fixed
+
+- A settings write no longer reverts a change made moments earlier in the same interaction. Every
+  section rebuilt the whole settings object from the render it was drawn with, so blurring the
+  default save folder and then ticking *Save responses without asking* wrote the folder and
+  immediately overwrote it with the empty value the checkbox still held. Sections now send only
+  the fields they change, which the store applies to the settings it holds.
 
 ## [1.2.0] — 2026-12-12
 

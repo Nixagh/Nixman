@@ -27,6 +27,8 @@ pub struct RunOptionsSnapshot {
     pub delay_ms: u32,
     pub retries: u32,
     pub stop_on_failure: bool,
+    /// Parallel iterations; 0 only appears in records written before the field existed.
+    pub concurrency: u32,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]

@@ -107,7 +107,7 @@ describe("run records", () => {
     label: "Runner QA",
     environmentId: "env",
     outcome: "done" as const,
-    options: { iterations: 2, delayMs: 50, retries: 1, stopOnFailure: false },
+    options: { iterations: 2, delayMs: 50, retries: 1, stopOnFailure: false, concurrency: 2 },
     plan: { planned: 4, skipped: 1, deselected: 0 },
   };
 

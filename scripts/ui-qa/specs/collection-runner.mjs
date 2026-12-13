@@ -21,6 +21,10 @@ const PILL = "[data-runner-pill]";
 const OK_BODY = JSON.stringify({ id: "ok", token: "abc123" });
 const MISSING_BODY = JSON.stringify({ error: "not found" });
 const URL_FIELD = '[aria-label="Request URL"]';
+const SLOW_PATH = "/slow?ms=350";
+const EXPORT_DIR = "run-exports";
+const CSV_HEADER =
+  "run,runLabel,iteration,requestName,method,url,status,responseTimeMs,responseSizeBytes,testsPassed,testsFailed,attempts,error";
 
 const snap = (evaluate) =>
   evaluate(`(() => {
@@ -38,7 +42,7 @@ const snap = (evaluate) =>
       body: top.innerText.replace(/\\s+/g, " "),
       phase: (top.querySelector("[data-runner-phase]")?.innerText || "").trim() || null,
       timing: (top.querySelector("[data-runner-timing]")?.innerText || "")
-        .replace(/\s+/g, " ")
+        .replace(/\\s+/g, " ")
         .trim(),
       runBtn: (() => {
         const b = top.querySelector("footer button:last-of-type");
@@ -61,10 +65,18 @@ const snap = (evaluate) =>
         .filter((row) => row.querySelectorAll("td").length > 1)
         .map((row) => ({
         cells: [...row.querySelectorAll("td")].map((cell) => cell.innerText.trim()),
+        rowId: row.getAttribute("data-runner-row"),
         title: row.getAttribute("title"),
+        regression: row.getAttribute("data-runner-regression") ?? null,
         failed: (row.getAttribute("class") || "").includes("danger"),
         viewDisabled: row.querySelector("button")?.disabled ?? null,
       })),
+      gate: (top.querySelector("[data-runner-gate]")?.innerText || "")
+        .replace(/\\s+/g, " ")
+        .trim(),
+      lanes: (top.querySelector("[data-runner-concurrency-note]")?.innerText || "")
+        .replace(/\\s+/g, " ")
+        .trim(),
       buttons: [...top.querySelectorAll("button")].map((b) => b.textContent.trim()).filter(Boolean),
     };
   })()`);
@@ -86,13 +98,19 @@ const snapRuns = (evaluate) =>
             cells: [...row.querySelectorAll("td")].map((cell) => cell.innerText.trim()),
             checked: row.querySelector("input[type=checkbox]")?.checked ?? null,
             title: row.getAttribute("title"),
+            baseline: !!row.querySelector("[data-run-baseline-flag]"),
+            baselinePressed: row.querySelector("[data-run-baseline]")?.getAttribute("aria-pressed"),
           }))
         : null,
+      gateNote: read(top.querySelector("[data-runner-baseline-note]")),
       empty: read(table),
       diff: top.querySelector("[data-run-diff]")
         ? {
             head: read(top.querySelector("[data-run-diff] > div")),
             notes: read(top.querySelector("[data-run-diff] p")),
+            flagged: [...top.querySelectorAll("[data-diff-row]")]
+              .map((row) => row.getAttribute("data-diff-regression"))
+              .filter((state) => state && state !== ""),
             rows: [...top.querySelectorAll("[data-run-diff] tbody tr")].map((row) =>
               [...row.querySelectorAll("td")].map((cell) => cell.innerText.trim()),
             ),
@@ -144,6 +162,39 @@ const settle = async ({ evaluate, waitFor, wait }) => {
 const clickRun = async (ctx) => {
   await settle(ctx);
   await ctx.clickAt(ctx.send, ctx.evaluate, `${SCREEN} footer button:last-of-type`, 0);
+};
+
+/** Options sit in one wrapped row, so a checkbox is found by the text beside it. */
+const toggleOption = async ({ clickAt, evaluate, send, wait }, text) => {
+  const index = await evaluate(`(() => {
+    const labels = [...document.querySelectorAll(${JSON.stringify(SCREEN)} + " label")];
+    return labels.findIndex(l => (l.innerText || "").includes(${JSON.stringify(text)}));
+  })()`);
+  if (typeof index !== "number" || index < 0) {
+    return false;
+  }
+  await clickAt(send, evaluate, `${SCREEN} label`, index);
+  await wait(250);
+  return true;
+};
+
+/** Scrolls a control into the dialog's clip before aiming at it. */
+const reveal = async ({ evaluate, wait }, selector) => {
+  await evaluate(
+    `document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ block: "center" })`,
+  );
+  await wait(250);
+};
+
+/** Export files land in a folder the spec picks, so Node can read them back byte for byte. */
+const exportFiles = (dataDir, extension) => {
+  const dir = join(dataDir, EXPORT_DIR);
+  if (!existsSync(dir)) {
+    return [];
+  }
+  return readdirSync(dir)
+    .filter((file) => file.endsWith(extension))
+    .sort();
 };
 
 /** Radix puts submenu triggers and plain items in different roles, so both are searched. */
@@ -348,6 +399,7 @@ export async function run(ctx) {
     clickButton,
     dataDir,
     evaluate,
+    pressKey,
     readDataFile,
     send,
     shot,
@@ -356,6 +408,11 @@ export async function run(ctx) {
     wait,
   } = ctx;
 
+  // /slow waits for as long as this spec says and then redirects, so the parallel,
+  // regression and export checks below measure a latency and a pair of URLs they chose
+  // themselves instead of whatever the machine feels like at that moment.
+  let slowHoldMs = 0;
+  const slow = { inFlight: 0, peak: 0 };
   const server = createServer((req, res) => {
     if (req.url === "/ok") {
       res.writeHead(200, { "content-type": "application/json" });
@@ -365,6 +422,17 @@ export async function run(ctx) {
     if (req.url === "/missing") {
       res.writeHead(404, { "content-type": "application/json" });
       res.end(MISSING_BODY);
+      return;
+    }
+    if (req.url?.startsWith("/slow")) {
+      const asked = Number(new URL(req.url, "http://127.0.0.1").searchParams.get("ms")) || 350;
+      slow.inFlight += 1;
+      slow.peak = Math.max(slow.peak, slow.inFlight);
+      setTimeout(() => {
+        slow.inFlight -= 1;
+        res.writeHead(302, { location: `${origin}/ok` });
+        res.end();
+      }, slowHoldMs || asked);
       return;
     }
     res.writeHead(404).end("no route");
@@ -969,7 +1037,7 @@ export async function run(ctx) {
     });
 
     const keptId = (await snapRuns(evaluate))?.saved?.[1]?.id ?? null;
-    await clickAt(send, evaluate, "[data-runner-runs] [data-saved-run] button", 0);
+    await clickAt(send, evaluate, '[data-runner-runs] [data-saved-run] button[title="Delete this saved run"]', 0);
     const oneFewer = await waitFor(
       evaluate,
       `document.querySelectorAll('[data-runner-runs] [data-saved-run]').length === ${savedCount - 1} ? 1 : 0`,
@@ -1043,6 +1111,527 @@ export async function run(ctx) {
       Boolean(back) && (report?.rows?.length ?? 0) === 2,
       { rows: report?.rows?.length ?? null, timing: report?.timing ?? null },
     );
+
+    // ------------------------------------------- a slow step so lanes have something to overlap on
+    await clickAt(send, evaluate, `${SCREEN} button[aria-label="Close runner"]`, 0);
+    await wait(300);
+    if (!(await addRequest(ctx, `${origin}${SLOW_PATH}`))) {
+      await shot("runner-no-slow-request");
+      return;
+    }
+    await clickAt(send, evaluate, `${PILL} button`, 0);
+    const reopened = await waitFor(
+      evaluate,
+      `document.querySelector(${JSON.stringify('[data-runner-plan-panel] [data-runner-plan] + p')})?.innerText.includes("3/3") ? 1 : 0`,
+      6000,
+    );
+    check("the new request joins the plan of the run still open", Boolean(reopened), {
+      plan: await evaluate(
+        `document.querySelector(${JSON.stringify('[data-runner-plan-panel] [data-runner-plan] + p')})?.innerText ?? null`,
+      ),
+    });
+
+    // Retries and stop-on-failure from the earlier section would hide how the lanes behave.
+    await typeInto(send, evaluate, `${SCREEN} input[aria-label="Retries"]`, "0");
+    await typeInto(send, evaluate, `${SCREEN} input[aria-label="Delay (ms)"]`, "0");
+    await typeInto(send, evaluate, `${SCREEN} input[aria-label="Iterations"]`, "3");
+    const stopTicked = await evaluate(`(() => {
+      const labels = [...document.querySelectorAll(${JSON.stringify(SCREEN)} + " label")];
+      const hit = labels.find(l => (l.innerText || "").includes("Stop on failure"));
+      return hit ? !!hit.querySelector("input[type=checkbox]")?.checked : null;
+    })()`);
+    if (stopTicked) {
+      await toggleOption(ctx, "Stop on failure");
+    }
+    const optionsNow = await evaluate(`(() => {
+      const read = (label) =>
+        document.querySelector(${JSON.stringify(SCREEN)} + " input[aria-label='" + label + "']")?.value ?? null;
+      const labels = [...document.querySelectorAll(${JSON.stringify(SCREEN)} + " label")];
+      const stop = labels.find((l) => (l.innerText || "").includes("Stop on failure"));
+      return {
+        iterations: read("Iterations"),
+        delay: read("Delay (ms)"),
+        retries: read("Retries"),
+        parallel: read("Parallel"),
+        stop: stop?.querySelector("input[type=checkbox]")?.checked ?? null,
+      };
+    })()`);
+    check(
+      "the run options were put back to a plain repeat",
+      optionsNow?.iterations === "3" &&
+        optionsNow?.delay === "0" &&
+        optionsNow?.retries === "0" &&
+        optionsNow?.stop === false,
+      optionsNow,
+    );
+
+    // ---------------------------------------------------------- one lane, then three
+    // The record is written by the app as the run joins, so the file is polled rather than read
+    // the instant a toast appears.
+    const newestRun = async (expected) => {
+      for (let attempt = 0; attempt < 25; attempt += 1) {
+        const saved = runsLines(readDataFile).filter((entry) => entry.label === COLLECTION);
+        if (saved.length >= expected) {
+          return saved.at(-1) ?? null;
+        }
+        await wait(200);
+      }
+      return null;
+    };
+    const stepsOf = (record, needle) =>
+      (record?.steps ?? []).filter((step) => (step.url || "").includes(needle));
+
+    await typeInto(send, evaluate, `${SCREEN} input[aria-label="Parallel"]`, "1");
+    await wait(300);
+    const serial = await snap(evaluate);
+    check("a single lane gets no parallel warning", !serial?.lanes, {
+      lanes: serial?.lanes ?? null,
+    });
+    slow.peak = 0;
+    await clickRun(ctx);
+    const serialDone = await waitFor(
+      evaluate,
+      `document.body.innerText.includes("Run finished") ? 1 : 0`,
+      30000,
+    );
+    await wait(400);
+    const serialSnap = await snap(evaluate);
+    const serialRecord = await newestRun(1);
+    check(
+      "three repeats of three requests produce nine steps",
+      Boolean(serialDone) && (serialSnap?.rows?.length ?? 0) === 9,
+      { rows: serialSnap?.rows?.length ?? null, phase: serialSnap?.phase ?? null },
+    );
+    check("one lane never keeps two requests in flight", slow.peak === 1, { peak: slow.peak });
+    check(
+      "a single-lane run records that",
+      serialRecord?.options?.concurrency === 1 && (serialRecord?.steps?.length ?? 0) === 9,
+      { options: serialRecord?.options ?? null, steps: serialRecord?.steps?.length ?? null },
+    );
+
+    await typeInto(send, evaluate, `${SCREEN} input[aria-label="Parallel"]`, "9");
+    await wait(300);
+    const capped = await evaluate(
+      `document.querySelector(${JSON.stringify(`${SCREEN} input[aria-label="Parallel"]`)})?.value ?? null`,
+    );
+    check("the lane count stops at the transport permit limit", capped === "6", { capped });
+    await typeInto(send, evaluate, `${SCREEN} input[aria-label="Parallel"]`, "4");
+    await wait(300);
+    const overLapped = await snap(evaluate);
+    check(
+      "more lanes than steps says fewer lanes will start",
+      /Only 3 iterations planned/.test(overLapped?.lanes ?? ""),
+      { lanes: overLapped?.lanes ?? null },
+    );
+    await typeInto(send, evaluate, `${SCREEN} input[aria-label="Parallel"]`, "3");
+    await wait(300);
+    const warned = await snap(evaluate);
+    check(
+      "three lanes warn that the variables they write are shared",
+      /3 iterations run at once/.test(warned?.lanes ?? "") &&
+        /Variables are shared/.test(warned?.lanes ?? ""),
+      { lanes: warned?.lanes ?? null },
+    );
+    slow.peak = 0;
+    await clickRun(ctx);
+    const parallelDone = await waitFor(
+      evaluate,
+      `document.body.innerText.includes("Run finished") ? 1 : 0`,
+      30000,
+    );
+    await wait(400);
+    const parallelSnap = await snap(evaluate);
+    const parallelRecord = await newestRun(2);
+    const parallelSlow = stepsOf(parallelRecord, "/slow");
+    check(
+      "the parallel run covers the same plan",
+      Boolean(parallelDone) &&
+        (parallelSnap?.rows?.length ?? 0) === 9 &&
+        parallelRecord?.options?.concurrency === 3,
+      {
+        rows: parallelSnap?.rows?.length ?? null,
+        concurrency: parallelRecord?.options?.concurrency ?? null,
+      },
+    );
+    check("lanes really reach the server at the same time", slow.peak >= 2, {
+      peak: slow.peak,
+    });
+    check(
+      "every slow step still waits its own latency",
+      parallelSlow.length === 3 &&
+        parallelSlow.every((step) => step.timeMs >= 300) &&
+        new Set(parallelSlow.map((step) => step.iteration)).size === 3,
+      { slow: parallelSlow.map((step) => [step.iteration, step.timeMs]) },
+    );
+    const parallelStepSum = (parallelRecord?.steps ?? []).reduce(
+      (sum, step) => sum + (step.timeMs || 0),
+      0,
+    );
+    check(
+      "the run took less wall time than its steps add up to",
+      parallelStepSum > 0 && (parallelRecord?.stats?.durationMs ?? Infinity) < parallelStepSum * 0.75,
+      { durationMs: parallelRecord?.stats?.durationMs ?? null, stepSumMs: parallelStepSum },
+    );
+    await shot("runner-parallel");
+
+    // ------------------------------------------------------- exports written to disk
+    const exportDir = join(dataDir, EXPORT_DIR);
+    const savedSettings = () => {
+      try {
+        return JSON.parse(readDataFile("settings.json") ?? "{}");
+      } catch {
+        return null;
+      }
+    };
+    /** Settings reach the file through an async save, so each write is waited for in turn. */
+    const storedIs = async (predicate, ms = 4000) => {
+      const deadline = Date.now() + ms;
+      for (;;) {
+        if (predicate(savedSettings())) {
+          return true;
+        }
+        if (Date.now() > deadline) {
+          return false;
+        }
+        await wait(150);
+      }
+    };
+    await clickAt(send, evaluate, 'button[aria-label="Settings"]', 0);
+    const settingsOpen = await waitFor(
+      evaluate,
+      `!!document.querySelector('[role="dialog"] input[aria-label="Default save folder"]')`,
+      6000,
+    );
+    check("settings offer a default save folder", Boolean(settingsOpen), null);
+    if (settingsOpen) {
+      await reveal(ctx, '[role="dialog"] input[aria-label="Default save folder"]');
+      await typeInto(send, evaluate, '[role="dialog"] input[aria-label="Default save folder"]', exportDir);
+      // Enter blurs the field, which is what commits the folder; a dialog close may not.
+      await pressKey(send, "Enter", "Enter");
+      await storedIs((s) => s?.defaultSavePath === exportDir);
+      await reveal(ctx, '[role="dialog"] input[aria-label="Save without asking"]');
+      await clickAt(send, evaluate, '[role="dialog"] input[aria-label="Save without asking"]', 0);
+      // The folder write and the checkbox write are one blur-and-click apart, which is how a
+      // lost update would show up: the second write must not put the folder back to empty.
+      const bothStored = await storedIs(
+        (s) => s?.saveWithoutPrompt === true && s?.defaultSavePath === exportDir,
+      );
+      check(
+        "the folder survives the write that follows it",
+        bothStored,
+        { stored: savedSettings() },
+      );
+      await clickAt(send, evaluate, '[role="dialog"] button[aria-label="Close dialog"]', 0);
+    }
+    const settingsClosed = await waitFor(
+      evaluate,
+      `!document.querySelector('[role="dialog"]') ? 1 : 0`,
+      5000,
+    );
+    check(
+      "one-click saving points at the folder the spec chose",
+      savedSettings()?.saveWithoutPrompt === true &&
+        savedSettings()?.defaultSavePath === exportDir,
+      { stored: savedSettings() },
+    );
+    check("the run report is still open behind settings", Boolean(await snap(evaluate)), null);
+
+    // A native save dialog would hang the harness, so the byte-level checks only run once the
+    // spec has really switched one-click saving on.
+    if (settingsOpen && settingsClosed && savedSettings()?.saveWithoutPrompt === true) {
+      await settle(ctx);
+      await reveal(ctx, '[data-export="report-csv"]');
+      await clickAt(send, evaluate, '[data-export="report-csv"]', 0);
+      const csvToasts = await watchToasts(evaluate);
+      await wait(600);
+      const csvName = exportFiles(dataDir, ".csv").at(-1) ?? null;
+      const csvText = csvName ? readFileSync(join(exportDir, csvName), "utf8") : null;
+      const csvLines = csvText
+        ? csvText.replace(/^\uFEFF/, "").replace(/\r\n$/, "").split("\r\n")
+        : [];
+      check(
+        "the report exports one row per step",
+        Boolean(csvName) &&
+          csvLines[0] === CSV_HEADER &&
+          csvLines.length === 10 &&
+          /Exported 1 run/.test(csvToasts.join(" | ")),
+        { csvName, lines: csvLines.length, toasts: csvToasts },
+      );
+      check(
+        "the export starts with a byte-order mark so a spreadsheet reads it",
+        csvText?.charCodeAt(0) === 0xfeff,
+        { first: csvText ? csvText.charCodeAt(0) : null },
+      );
+      const slowCells = csvLines
+        .slice(1)
+        .map((line) => line.split(","))
+        .filter((cells) => cells[5]?.includes("/slow"));
+      check(
+        "the url column keeps the stored url while the status shows the redirect landed",
+        slowCells.length === 3 &&
+          slowCells.every((cells) => cells[5]?.endsWith(SLOW_PATH) && cells[6] === "200"),
+        { slow: slowCells.map((cells) => [cells[5], cells[6]]) },
+      );
+      check(
+        "the export names the run it came from",
+        csvName?.startsWith("Runner QA-run-") === true && /-run-\d{8}-\d{9}\.csv$/.test(csvName ?? ""),
+        { csvName },
+      );
+
+      await settle(ctx);
+      await reveal(ctx, '[data-export="report-json"]');
+      await clickAt(send, evaluate, '[data-export="report-json"]', 0);
+      await watchToasts(evaluate);
+      await wait(600);
+      const jsonName = exportFiles(dataDir, ".json").at(-1) ?? null;
+      let jsonDoc = null;
+      try {
+        jsonDoc = jsonName ? JSON.parse(readFileSync(join(exportDir, jsonName), "utf8")) : null;
+      } catch {
+        jsonDoc = null;
+      }
+      check(
+        "the json export is a shaped run document",
+        jsonDoc?.format === "nixman-run-export" &&
+          jsonDoc?.version === 1 &&
+          jsonDoc?.runs?.length === 1 &&
+          jsonDoc.runs[0]?.options?.concurrency === 3 &&
+          jsonDoc.runs[0]?.steps?.length === 9,
+        {
+          jsonName,
+          format: jsonDoc?.format ?? null,
+          runs: jsonDoc?.runs?.length ?? null,
+          concurrency: jsonDoc?.runs?.[0]?.options?.concurrency ?? null,
+        },
+      );
+      check(
+        "the json export carries no response payload",
+        (jsonDoc?.runs?.[0]?.steps ?? []).every(
+          (step) => !("body" in step) && !("headers" in step) && !("envelope" in step),
+        ),
+        { keys: jsonDoc?.runs?.[0]?.steps?.[0] ? Object.keys(jsonDoc.runs[0].steps[0]).sort() : null },
+      );
+
+      await clickAt(send, evaluate, '[data-runner-view="runs"]', 0);
+      const bothListed = await waitFor(
+        evaluate,
+        `document.querySelectorAll('[data-runner-runs] [data-saved-run]').length === 2 ? 1 : 0`,
+        6000,
+      );
+      await settle(ctx);
+      await reveal(ctx, '[data-export="runs-csv"]');
+      await clickAt(send, evaluate, '[data-export="runs-csv"]', 0);
+      await watchToasts(evaluate);
+      await wait(600);
+      const allName = exportFiles(dataDir, ".csv").at(-1) ?? null;
+      const allText = allName ? readFileSync(join(exportDir, allName), "utf8") : null;
+      const allLines = allText ? allText.replace(/^\uFEFF/, "").replace(/\r\n$/, "").split("\r\n") : [];
+      check(
+        "the runs tab exports every saved run when none is ticked",
+        Boolean(bothListed) && allName !== csvName && allLines.length === 19,
+        { allName, lines: allLines.length, listed: Boolean(bothListed) },
+      );
+
+      // The QA profile is shared with the other specs, so prompting is handed back as found.
+      await clickAt(send, evaluate, 'button[aria-label="Settings"]', 0);
+      if (
+        await waitFor(
+          evaluate,
+          `!!document.querySelector('[role="dialog"] input[aria-label="Save without asking"]')`,
+          6000,
+        )
+      ) {
+        await reveal(ctx, '[role="dialog"] input[aria-label="Save without asking"]');
+        const stillOn = await evaluate(
+          `document.querySelector('[role="dialog"] input[aria-label="Save without asking"]')?.checked ?? null`,
+        );
+        check("the saving setting round-trips through the store", stillOn === true, { stillOn });
+        await clickAt(send, evaluate, '[role="dialog"] input[aria-label="Save without asking"]', 0);
+        await reveal(ctx, '[role="dialog"] input[aria-label="Default save folder"]');
+        await typeInto(send, evaluate, '[role="dialog"] input[aria-label="Default save folder"]', " ");
+        // Enter blurs the field, which is what commits the folder; a dialog close may not.
+        await pressKey(send, "Enter", "Enter");
+        await wait(400);
+      }
+      await clickAt(send, evaluate, '[role="dialog"] button[aria-label="Close dialog"]', 0).catch(
+        () => null,
+      );
+      await waitFor(evaluate, `!document.querySelector('[role="dialog"]') ? 1 : 0`, 5000);
+      const handed = savedSettings();
+      check(
+        "the save settings are handed back as the other specs expect them",
+        handed?.saveWithoutPrompt === false && handed?.defaultSavePath === "",
+        { stored: handed },
+      );
+    }
+    await wait(400);
+
+    // ------------------------------------------------ the regression gate against a baseline
+    await clickAt(send, evaluate, "[data-runner-runs] [data-saved-run] button[data-run-baseline]", 0);
+    const marked = await waitFor(
+      evaluate,
+      `!!document.querySelector("[data-run-baseline-flag]") ? 1 : 0`,
+      5000,
+    );
+    r = await snapRuns(evaluate);
+    check(
+      "a saved run can be marked as the regression baseline",
+      Boolean(marked) && r?.saved?.[0]?.baseline === true && /Baseline: /.test(r?.gateNote ?? ""),
+      { marked: r?.saved?.[0]?.baseline ?? null, note: r?.gateNote ?? null },
+    );
+    const baselineTitle = r?.saved?.[0]?.title ?? null;
+    // A step is only identifiable by its plan slot once the redirect has overwritten the url in
+    // the row title, so the keys come from the baseline record the app itself saved.
+    const baselineId = r?.saved?.[0]?.id ?? null;
+    const baselineRecord = runsLines(readDataFile).find((entry) => entry.id === baselineId) ?? null;
+    const slotKey = (step) => `${step.iteration}:${step.requestId}`;
+    const slowKeys = new Set(
+      (baselineRecord?.steps ?? []).filter((step) => (step.url || "").includes("/slow")).map(slotKey),
+    );
+    const quickKeys = new Set(
+      (baselineRecord?.steps ?? []).filter((step) => !(step.url || "").includes("/slow")).map(slotKey),
+    );
+    check(
+      "the baseline holds the slow steps and the quick ones beside them",
+      slowKeys.size === 3 && quickKeys.size === 6,
+      { baselineId, slow: [...slowKeys], quick: [...quickKeys] },
+    );
+
+    await clickAt(send, evaluate, '[data-runner-view="report"]', 0);
+    await typeInto(send, evaluate, `${SCREEN} input[aria-label="Parallel"]`, "1");
+    await wait(300);
+    slowHoldMs = 900;
+    await clickRun(ctx);
+    const slowerDone = await waitFor(
+      evaluate,
+      `document.body.innerText.includes("Run finished") ? 1 : 0`,
+      30000,
+    );
+    await wait(500);
+    const gated = await snap(evaluate);
+    const gatedRows = gated?.rows ?? [];
+    const slowRows = gatedRows.filter((row) => slowKeys.has(row.rowId));
+    const quickRows = gatedRows.filter((row) => quickKeys.has(row.rowId));
+    const gate = (gated?.gate ?? "").match(/(\d+) slower · (\d+) faster of (\d+) vs baseline/);
+    check("the slower run repeats the same plan", Boolean(slowerDone) && gatedRows.length === 9, {
+      rows: gatedRows.length,
+      phase: gated?.phase ?? null,
+    });
+    check(
+      "every step that crossed both gates is flagged",
+      slowRows.length === 3 && slowRows.every((row) => row.regression === "regressed"),
+      { slow: slowRows.map((row) => [row.cells?.[3], row.regression]) },
+    );
+    check(
+      "a step that stayed as quick as it was does not get flagged",
+      quickRows.length === 6 && quickRows.every((row) => row.regression !== "regressed"),
+      { quick: quickRows.map((row) => [row.cells?.[3], row.regression]) },
+    );
+    check(
+      "the gate chip counts the steps it judged",
+      Boolean(gate) && Number(gate[1]) >= 3 && Number(gate[3]) >= 6,
+      { gate: gated?.gate ?? null, baselineTitle },
+    );
+    check(
+      "the flagged run still records one lane",
+      (await newestRun(3))?.options?.concurrency === 1,
+      { options: (await newestRun(3))?.options ?? null },
+    );
+    await shot("runner-regression");
+
+    await clickAt(send, evaluate, '[data-runner-view="runs"]', 0);
+    const threeSaved = await waitFor(
+      evaluate,
+      `document.querySelectorAll('[data-runner-runs] [data-saved-run]').length === 3 ? 1 : 0`,
+      6000,
+    );
+    await clickAt(send, evaluate, "[data-runner-runs] [data-saved-run] input[type=checkbox]", 0);
+    await clickAt(send, evaluate, "[data-runner-runs] [data-saved-run] input[type=checkbox]", 1);
+    const rediffed = await waitFor(
+      evaluate,
+      `!!document.querySelector("[data-run-diff]") ? 1 : 0`,
+      6000,
+    );
+    r = await snapRuns(evaluate);
+    check(
+      "the slower run lines up against the parallel one step by step",
+      Boolean(threeSaved && rediffed) && (r?.diff?.rows?.length ?? 0) === 9,
+      { rows: r?.diff?.rows?.length ?? null, saved: r?.saved?.length ?? null },
+    );
+    check(
+      "the diff says the lane count changed between them",
+      /parallel 3 → 1/.test(r?.diff?.notes ?? ""),
+      { notes: r?.diff?.notes ?? null },
+    );
+    check(
+      "the diff carries the same slower verdicts",
+      (r?.diff?.flagged ?? []).filter((state) => state === "regressed").length >= 3,
+      { flagged: r?.diff?.flagged ?? null },
+    );
+
+    // ---------------------------------------- stop cancels every lane, not only the first
+    // Six iterations on two lanes leaves a queued half that can never be reached, while the
+    // sends already on the wire are allowed to land.
+    await clickAt(send, evaluate, '[data-runner-view="report"]', 0);
+    await typeInto(send, evaluate, `${SCREEN} input[aria-label="Iterations"]`, "6");
+    await typeInto(send, evaluate, `${SCREEN} input[aria-label="Parallel"]`, "2");
+    await wait(300);
+    slow.peak = 0;
+    const plannedSteps = 18;
+    await clickRun(ctx);
+    const inFlight = await waitFor(
+      evaluate,
+      `document.querySelector(${JSON.stringify(SCREEN)})?.querySelector("footer")?.innerText.includes("in flight") ? 1 : 0`,
+      15000,
+    );
+    const midRows = (await snap(evaluate))?.rows?.length ?? 0;
+    check("the footer counts the sends that are in flight", Boolean(inFlight), {
+      midRows,
+      peak: slow.peak,
+    });
+    const stopAt = Date.now();
+    await clickButton(send, evaluate, "Stop", { root: `${SCREEN} button` });
+    const stoppedToast = await waitFor(
+      evaluate,
+      `document.body.innerText.includes("Run stopped") ? 1 : 0`,
+      20000,
+    );
+    const stopLatencyMs = Date.now() - stopAt;
+    const rowsAtStop = (await snap(evaluate))?.rows?.length ?? 0;
+    await wait(1600);
+    const afterStop = await snap(evaluate);
+    const finalRows = afterStop?.rows?.length ?? 0;
+    const stoppedRecord = await newestRun(4);
+    check(
+      "stop ends the run instead of walking its remaining steps",
+      Boolean(stoppedToast) && finalRows >= midRows && finalRows < plannedSteps,
+      { midRows, rowsAtStop, finalRows, plannedSteps },
+    );
+    check(
+      "every lane answers the stop, not only the first",
+      stopLatencyMs < 3000,
+      { stopLatencyMs, laneHoldMs: slowHoldMs },
+    );
+    check(
+      "no lane keeps going after the stop",
+      (afterStop?.phase ?? "").startsWith("stopped") && rowsAtStop === finalRows,
+      { phase: afterStop?.phase ?? null, rowsAtStop, finalRows },
+    );
+    check(
+      "the stopped run is saved with its lanes and its landed steps",
+      stoppedRecord?.outcome === "stopped" &&
+        stoppedRecord?.options?.concurrency === 2 &&
+        stoppedRecord?.options?.iterations === 6 &&
+        (stoppedRecord?.steps?.length ?? -1) === finalRows,
+      {
+        outcome: stoppedRecord?.outcome ?? null,
+        options: stoppedRecord?.options ?? null,
+        steps: stoppedRecord?.steps?.length ?? null,
+        finalRows,
+      },
+    );
+    slowHoldMs = 0;
+    await shot("runner-stopped-lanes");
   } finally {
     await teardown(ctx).catch(() => null);
     server.close();

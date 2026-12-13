@@ -19,6 +19,7 @@ import { cancelHttpRequest } from "@/lib/ipc/http";
 import { normalizeIpcError } from "@/lib/ipc/errors";
 import * as runsApi from "@/lib/ipc/runs";
 import { newId } from "@/lib/id";
+import { REGRESSION_DEFAULT_FLOOR_MS, REGRESSION_DEFAULT_PCT, type RegressionThresholds } from "@/lib/regression";
 import { runRequest } from "@/lib/runRequest";
 import { buildRunRecord, type RunStatRow } from "@/lib/runStats";
 import { testSummary } from "@/lib/scripting";
@@ -39,6 +40,8 @@ export type RunOptions = {
   delayMs: number;
   retries: number;
   stopOnFailure: boolean;
+  /** Iterations in flight at once. 1 keeps the strict plan order the scripts rely on. */
+  concurrency: number;
 };
 
 export type RunPhase = "idle" | "running" | "paused" | "done" | "stopped";
@@ -89,7 +92,18 @@ export const DEFAULT_RUN_OPTIONS: RunOptions = {
   delayMs: 0,
   retries: 0,
   stopOnFailure: false,
+  concurrency: 1,
 };
+
+/** The shell holds six HTTP permits for the whole app, so a seventh lane would only queue. */
+export const MAX_RUN_CONCURRENCY = 6;
+
+export function clampConcurrency(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 1;
+  }
+  return Math.min(MAX_RUN_CONCURRENCY, Math.max(1, Math.floor(value)));
+}
 
 /** A run row can be reopened, but only the newest responses stay held in memory. */
 export const MAX_RETAINED_RESPONSES = 200;
@@ -297,7 +311,8 @@ type RunnerState = {
   /** Index of the first row whose response is still held. */
   retainedFrom: number;
   failuresOnly: boolean;
-  activeSendId: string | null;
+  /** Every send currently in flight, so Stop can cancel all of them. */
+  activeSendIds: string[];
   /** Wall clock bounds of the run on screen, used for the saved record. */
   runStartedAt: number | null;
   runEndedAt: number | null;
@@ -311,6 +326,9 @@ type RunnerState = {
   activeView: RunView;
   /** Saved runs ticked for the diff table, at most two. */
   compared: string[];
+  /** Saved run the report is judged against for regression flags; null turns the gate off. */
+  baselineId: string | null;
+  regression: RegressionThresholds;
   openFor: (target: RunTarget) => void;
   show: () => void;
   /** Hide the runner without touching the run. */
@@ -331,12 +349,19 @@ type RunnerState = {
   loadRuns: () => Promise<void>;
   setActiveView: (view: RunView) => void;
   toggleCompare: (id: string) => void;
+  setBaseline: (id: string | null) => void;
+  setRegression: (patch: Partial<RegressionThresholds>) => void;
   deleteRun: (id: string) => Promise<void>;
   clearSavedRuns: () => Promise<void>;
 };
 
 /** Invalidates the loop of a previous run; a stale loop stops touching the store. */
 let runToken = 0;
+
+/** Flags the scheduler drains on: set from outside the async loop by Stop and stop-on-failure. */
+type RunLoop = { stopping: boolean; halted: boolean };
+
+let activeLoop: RunLoop | null = null;
 
 export const useRunnerStore = create<RunnerState>((set, get) => ({
   open: false,
@@ -349,7 +374,7 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
   planSize: 0,
   retainedFrom: 0,
   failuresOnly: false,
-  activeSendId: null,
+  activeSendIds: [],
   runStartedAt: null,
   runEndedAt: null,
   recordId: null,
@@ -358,6 +383,8 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
   runsLoaded: false,
   activeView: "report",
   compared: [],
+  baselineId: null,
+  regression: { pct: REGRESSION_DEFAULT_PCT, floorMs: REGRESSION_DEFAULT_FLOOR_MS },
 
   openFor: (target) => {
     const state = get();
@@ -370,6 +397,7 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
       state.stop();
     }
     runToken += 1;
+    activeLoop = null;
     const collection = findCollection(
       useLibraryStore.getState().collections,
       target.collectionId,
@@ -387,7 +415,7 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
       planSize: 0,
       retainedFrom: 0,
       failuresOnly: false,
-      activeSendId: null,
+      activeSendIds: [],
       runStartedAt: null,
       runEndedAt: null,
       recordId: null,
@@ -396,6 +424,7 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
       runsLoaded: false,
       activeView: "report",
       compared: [],
+      baselineId: null,
     });
   },
 
@@ -405,6 +434,7 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
 
   dismiss: () => {
     runToken += 1;
+    activeLoop = null;
     set({
       open: false,
       target: null,
@@ -413,13 +443,14 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
       planSize: 0,
       retainedFrom: 0,
       selected: null,
-      activeSendId: null,
+      activeSendIds: [],
       runStartedAt: null,
       runEndedAt: null,
       recordId: null,
       planInfo: { planned: 0, skipped: 0, deselected: 0 },
       activeView: "report",
       compared: [],
+      baselineId: null,
     });
   },
 
@@ -483,15 +514,19 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
     const iterations = Math.max(1, Math.floor(options.iterations));
     const retries = Math.max(0, Math.floor(options.retries));
     const delayMs = Math.max(0, Math.floor(options.delayMs));
+    const concurrency = clampConcurrency(options.concurrency);
     const totalSteps = plan.length * iterations;
     const token = (runToken += 1);
     const alive = () => runToken === token;
+    /** `stopping` drains steps already in flight instead of dropping their rows. */
+    const loop: RunLoop = { stopping: false, halted: false };
+    activeLoop = loop;
     /** A pause stops starting new steps but never cancels the request in flight. */
     const waitWhilePaused = async () => {
-      while (alive() && get().phase === "paused") {
+      while (alive() && !loop.stopping && get().phase === "paused") {
         await sleep(120);
       }
-      return alive();
+      return alive() && !loop.stopping;
     };
 
     set({
@@ -500,15 +535,22 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
       retainedFrom: 0,
       planSize: totalSteps,
       // The record has to describe the run that happens, not the numbers typed in the box.
-      options: { iterations, delayMs, retries, stopOnFailure: options.stopOnFailure },
+      options: { iterations, delayMs, retries, stopOnFailure: options.stopOnFailure, concurrency },
       runStartedAt: Date.now(),
       runEndedAt: null,
       recordId: newId(),
       planInfo: { planned: totalSteps, skipped, deselected },
       activeView: "report",
+      activeSendIds: [],
     });
 
+    // One lane walks the whole plan in order, so a script that sets a variable still feeds
+    // the next request of its own lane. Lanes only overlap with each other.
+    const queue: number[] = [];
     for (let iteration = 1; iteration <= iterations; iteration += 1) {
+      queue.push(iteration);
+    }
+    const runLane = async (iteration: number) => {
       for (const entry of plan) {
         if (!(await waitWhilePaused())) {
           return;
@@ -521,26 +563,53 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
           alive,
           set,
         });
-        if (!alive() || get().phase === "stopped") {
+        if (!alive()) {
           return;
         }
         appendRow(set, row);
         if (rowFailed(row) && options.stopOnFailure) {
-          set({ phase: "stopped", activeSendId: null });
-          finishRun(set, get, toast, "stopped");
+          loop.halted = true;
+          return;
+        }
+        if (loop.stopping || loop.halted) {
           return;
         }
         if (delayMs > 0 && get().rows.length < totalSteps) {
           await sleep(delayMs);
-          if (!alive() || get().phase === "stopped") {
+          if (!(await waitWhilePaused())) {
             return;
           }
         }
       }
-    }
+    };
 
-    set({ phase: "done", activeSendId: null });
-    finishRun(set, get, toast, "done");
+    await Promise.all(
+      Array.from({ length: Math.min(concurrency, iterations) }, () =>
+        (async () => {
+          for (;;) {
+            if (loop.stopping || loop.halted || !alive()) {
+              return;
+            }
+            const iteration = queue.shift();
+            if (iteration === undefined) {
+              return;
+            }
+            await runLane(iteration);
+          }
+        })()),
+    );
+
+    if (!alive()) {
+      return;
+    }
+    if (activeLoop === loop) {
+      activeLoop = null;
+    }
+    const outcome = loop.stopping || loop.halted ? "stopped" : "done";
+    set({ phase: outcome, activeSendIds: [] });
+    if (outcome === "done" || get().rows.length > 0) {
+      finishRun(set, get, toast, outcome);
+    }
   },
 
   pause: () => set((state) => (state.phase === "running" ? { phase: "paused" } : {})),
@@ -548,12 +617,19 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
   resume: () => set((state) => (state.phase === "paused" ? { phase: "running" } : {})),
 
   stop: () => {
-    runToken += 1;
-    const sending = get().activeSendId;
-    if (sending) {
-      void cancelHttpRequest(sending).catch(() => undefined);
+    const phase = get().phase;
+    for (const id of get().activeSendIds) {
+      void cancelHttpRequest(id).catch(() => undefined);
     }
-    set({ phase: "stopped", activeSendId: null });
+    const loop = activeLoop;
+    if (loop && (phase === "running" || phase === "paused")) {
+      // The run ends where it started: the loop records whatever lands after this cancel.
+      loop.stopping = true;
+      set({ phase: "stopped" });
+      return;
+    }
+    runToken += 1;
+    set({ phase: "stopped", activeSendIds: [] });
     if (get().rows.length > 0) {
       finishRun(set, get, useToastStore.getState().push, "stopped");
     }
@@ -589,10 +665,19 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
         : [...state.compared, id].slice(-2),
     })),
 
+  setBaseline: (id) => set({ baselineId: id }),
+
+  setRegression: (patch) =>
+    set((state) => ({ regression: { ...state.regression, ...patch } })),
+
   deleteRun: async (id) => {
     try {
       await runsApi.deleteRuns([id]);
-      set((state) => ({ runs: state.runs.filter((run) => run.id !== id) }));
+      set((state) => ({
+        runs: state.runs.filter((run) => run.id !== id),
+        compared: state.compared.filter((value) => value !== id),
+        baselineId: state.baselineId === id ? null : state.baselineId,
+      }));
       if (get().recordId === id) {
         set({ recordId: null });
       }
@@ -610,7 +695,7 @@ export const useRunnerStore = create<RunnerState>((set, get) => ({
     }
     try {
       await runsApi.clearRuns(target.collectionId);
-      set({ runs: [], compared: [], runsLoaded: true });
+      set({ runs: [], compared: [], baselineId: null, runsLoaded: true });
       useToastStore.getState().push("Saved runs cleared for this collection", "success");
     } catch (error) {
       useToastStore
@@ -741,9 +826,15 @@ async function runStep(input: {
         draft,
       },
       hooks: {
-        onSending: ({ requestId }) => set({ activeSendId: requestId }),
+        onSending: ({ requestId }) =>
+          set((state) => ({ activeSendIds: [...state.activeSendIds, requestId] })),
       },
     });
+    set((state) =>
+      state.activeSendIds.length === 0
+        ? {}
+        : { activeSendIds: state.activeSendIds.filter((id) => id !== result.requestId) },
+    );
     const envelope = result.envelope;
     const tests = testSummary(result.scriptTests);
     const finishedAt = Date.now();
@@ -796,35 +887,54 @@ function finishRun(
     summary.failed > 0 ? "error" : "success",
   );
   if (rows.length > 0) {
-    void persistRun(get, outcome);
+    void persistRun(get);
   }
 }
 
-async function persistRun(get: () => RunnerState, outcome: "done" | "stopped"): Promise<void> {
-  const state = get();
+/**
+ * The record for the run on screen. Shared with export so a saved run and an exported
+ * file describe exactly the same numbers.
+ */
+export function liveRunRecord(state: {
+  target: RunTarget | null;
+  rows: RunRow[];
+  options: RunOptions;
+  planInfo: { planned: number; skipped: number; deselected: number };
+  runStartedAt: number | null;
+  runEndedAt: number | null;
+  recordId: string | null;
+  phase: RunPhase;
+}): RunRecord_Serialize | null {
   const target = state.target;
   const startedAt = state.runStartedAt;
-  const recordId = state.recordId;
-  if (!target || !recordId || !startedAt || state.rows.length === 0) {
-    return;
+  if (!target || !startedAt || state.rows.length === 0) {
+    return null;
   }
-  const library = useLibraryStore.getState();
-  if (library.settings?.recordRuns === false) {
-    return;
-  }
-  const record = buildRunRecord({
-    id: recordId,
+  const endedAt = state.runEndedAt ?? Date.now();
+  return buildRunRecord({
+    id: state.recordId ?? newId(),
     startedAtMs: startedAt,
-    endedAtMs: state.runEndedAt ?? Date.now(),
+    endedAtMs: endedAt < startedAt ? startedAt : endedAt,
     collectionId: target.collectionId,
     folderId: target.folderId,
     label: target.label,
-    environmentId: library.activeEnvironmentId,
-    outcome,
+    environmentId: useLibraryStore.getState().activeEnvironmentId,
+    outcome: state.phase === "stopped" ? "stopped" : "done",
     options: state.options,
     plan: state.planInfo,
     rows: statRows(state.rows),
   });
+}
+
+async function persistRun(get: () => RunnerState): Promise<void> {
+  const state = get();
+  if (useLibraryStore.getState().settings?.recordRuns === false) {
+    return;
+  }
+  const record = liveRunRecord(state);
+  if (!record) {
+    return;
+  }
   try {
     await runsApi.appendRun(record);
     if (get().runsLoaded) {

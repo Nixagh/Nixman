@@ -16,6 +16,9 @@ const MAX_LABEL_CHARS: usize = 120;
 const MAX_NAME_CHARS: usize = 120;
 const MAX_URL_CHARS: usize = 500;
 const MAX_ERROR_CHARS: usize = 300;
+/// Matches the shell's outbound HTTP permit count, so a stored run cannot claim more
+/// parallelism than the transport could ever have honoured.
+const MAX_CONCURRENCY: u32 = 6;
 
 /// Append-only JSONL of finished runs, newest entry last. Metadata only: the caller
 /// has already redacted secrets out of every stored string.
@@ -201,6 +204,7 @@ fn truncate(value: &str, max: usize) -> String {
 fn sanitize(record: &RunRecord) -> RunRecord {
     let mut clean = record.clone();
     clean.label = truncate(clean.label.trim(), MAX_LABEL_CHARS);
+    clean.options.concurrency = clean.options.concurrency.clamp(1, MAX_CONCURRENCY);
     clean.steps.truncate(MAX_STORED_STEPS);
     for step in &mut clean.steps {
         sanitize_step(step);
@@ -260,6 +264,7 @@ mod tests {
                 delay_ms: 0,
                 retries: 0,
                 stop_on_failure: false,
+                concurrency: 1,
             },
             plan: RunPlanInfo {
                 planned: 2,

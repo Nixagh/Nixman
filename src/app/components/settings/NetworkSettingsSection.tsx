@@ -13,7 +13,7 @@ export function NetworkSettingsSection({
   saveSettings,
 }: {
   settings: AppSettings_Serialize;
-  saveSettings: (settings: AppSettings_Serialize) => Promise<boolean>;
+  saveSettings: (patch: Partial<AppSettings_Serialize>) => Promise<boolean>;
 }) {
   const [proxyUrl, setProxyUrl] = useState(settings.proxyUrl);
   const [noProxy, setNoProxy] = useState(settings.noProxy);
@@ -23,7 +23,7 @@ export function NetworkSettingsSection({
   );
 
   const commit = (patch: Partial<AppSettings_Serialize>) =>
-    saveSettings({ ...settings, ...patch });
+    saveSettings(patch);
 
   const commitProxyUrl = () => {
     if (proxyModeError(settings.proxyMode, proxyUrl)) {

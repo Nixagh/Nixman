@@ -10,7 +10,7 @@ export function KeychainSettingsSection({
   saveSettings,
 }: {
   settings: AppSettings_Serialize;
-  saveSettings: (settings: AppSettings_Serialize) => Promise<boolean>;
+  saveSettings: (patch: Partial<AppSettings_Serialize>) => Promise<boolean>;
 }) {
   const [checking, setChecking] = useState(false);
 
@@ -44,7 +44,7 @@ export function KeychainSettingsSection({
         setChecking(false);
       }
     }
-    await saveSettings({ ...settings, keychainEnabled: enabled });
+    await saveSettings({ keychainEnabled: enabled });
   };
 
   return (

@@ -7,7 +7,7 @@ export function RunsSettingsSection({
   saveSettings,
 }: {
   settings: AppSettings_Serialize;
-  saveSettings: (settings: AppSettings_Serialize) => Promise<boolean>;
+  saveSettings: (patch: Partial<AppSettings_Serialize>) => Promise<boolean>;
 }) {
   const [maxRuns, setMaxRuns] = useState(String(settings.runsMaxPerTarget));
   const value = Number(maxRuns);
@@ -17,7 +17,7 @@ export function RunsSettingsSection({
     if (invalid || value === settings.runsMaxPerTarget) {
       return;
     }
-    void saveSettings({ ...settings, runsMaxPerTarget: value });
+    void saveSettings({ runsMaxPerTarget: value });
   };
 
   return (
@@ -37,7 +37,6 @@ export function RunsSettingsSection({
             checked={settings.recordRuns}
             onChange={(event) =>
               void saveSettings({
-                ...settings,
                 recordRuns: event.target.checked,
               })
             }
