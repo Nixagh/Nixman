@@ -4,6 +4,55 @@ All notable changes to Nixman are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Streaming responses: a `text/event-stream` or NDJSON (`application/x-ndjson`,
+  `application/stream+json`, `application/jsonl`) body now renders frame by frame while
+  the request is still in flight, in a new **Events** view that the response pane selects
+  automatically. Each frame shows its event name, `id`/`retry` metadata and a pretty-printed
+  JSON payload; the frame that has not terminated yet is marked *in flight*.
+- The events list follows the tail of the stream and stops following when you scroll up,
+  with a **Jump to latest** control; SSE comments and keep-alives are listed as nothing
+  (matching the spec, which never dispatches a frame without `data`).
+- Live streaming is capped at 256KB of forwarded text per response; the pane says so, and
+  the complete body still arrives from the normal (spill-to-disk) read path.
+- **Cancel** on a stream keeps the frames already received visible under the cancellation
+  note instead of discarding them.
+- **Collection runner**: *Run collection…* and *Run folder…* in the collection tree menus
+  open a dedicated runner screen in the main area instead of a dialog. The plan takes the
+  sidebar slot — tick individual requests or a whole folder, or use *All*/*None*, and collapse
+  or restore the column with the usual sidebar toggle (Ctrl+B) — and the selection is
+  remembered per collection or folder across restarts. The screen executes the HTTP
+  requests in that scope in tree order and reports them in the app: one row per step with
+  status, time, size and `passed/total` assertions, a *Failures only* filter, and **View** to
+  reopen any step's response in its own tab. Options cover iterations, delay between steps,
+  retries per step and stop-on-failure; a run can be paused (without cancelling the request in
+  flight) and stopped. Leaving the screen — or opening any request — keeps the run going in the
+  background, with a status-bar pill for live progress and a way back to the report. Variables
+  written by scripts persist for the remaining steps, exactly as a manual send does. Toasts lift
+  above the runner footer while the screen is open so a notification never sits on the
+  Run/Stop controls.
+- The request executor behind the **Send** button (`src/lib/runRequest.ts`) is now shared
+  with the runner, so a run inherits auth, per-scope variables, pre-request and test
+  scripts through the same code path instead of a second implementation.
+- The runner screen now splits **Report** and **Runs** into a header segment. **Report** adds a
+  timing chip with **avg / p50 / p95** response time, computed over the steps that passed so a
+  timeout cannot bend the average (failed steps are counted separately and reported as
+  excluded). **Runs** lists the runs saved for that collection: start time, scope, steps,
+  assertions, average, wall-clock duration and **Δ avg**. Tick two runs for a step-by-step
+  comparison — average and p95 side by side, per-request status/time/test deltas, plus a note
+  naming whatever differed between the two runs (environment, iterations, delay, retries,
+  stop-on-failure, plan size, scope) — and delete one run from its row or clear them all behind
+  a confirmation.
+- Every finished or stopped run is now saved automatically as metadata only — names, methods,
+  the URL exactly as the collection holds it, statuses, timings, sizes and assertion counts, with
+  no response bodies, headers or resolved secret values — into `runs.jsonl` next to the history
+  file. Retention keeps the newest *N* runs per collection or folder (default 30, capped by a
+  5MB budget) and is configurable in **Settings → Runs**, where recording can also be switched
+  off.
+
 ## [1.2.0] — 2026-12-12
 
 ### Added

@@ -2,6 +2,7 @@ import { parseUiState } from "@/lib/uiState";
 import { loadUiState } from "@/lib/ipc/library";
 import { useLibraryStore } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
+import { useRunnerStore } from "@/stores/runner";
 import { useToastStore } from "@/stores/toast";
 
 let bootPromise: Promise<void> | null = null;
@@ -21,6 +22,7 @@ async function run(): Promise<void> {
     if (ui) {
       useLibraryStore.getState().setExpandedIds(ui.sidebar.expandedIds);
       useRequestStore.getState().restore(ui);
+      useRunnerStore.getState().hydrateSelections(ui.runner.selections);
     } else {
       useLibraryStore
         .getState()

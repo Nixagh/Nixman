@@ -22,6 +22,8 @@ const NATIVE_FILES: &[&str] = &[
     "ui-state.json.bak",
     "history.jsonl",
     "history.jsonl.bak",
+    "runs.jsonl",
+    "runs.jsonl.bak",
 ];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -21,4 +21,9 @@ pub enum HttpEvent {
         #[serde(rename = "ttfbMs")]
         ttfb_ms: u32,
     },
+    /// Decoded body text for streaming content types, flushed while the response
+    /// is still in flight.
+    Stream {
+        text: String,
+    },
 }

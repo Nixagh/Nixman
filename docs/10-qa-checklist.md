@@ -34,6 +34,125 @@ Verified with `npm run verify:ui` on a release build driven over WebView2 CDP
 - [x] Real `%APPDATA%\dev.nixman.app` unchanged (22 files, hash-equal before/after)
 - [ ] Tree behaviour on a large real response (10k+ keys) and wildcard `[*]` filters
 
+## Streaming responses addendum (2026-12-13)
+
+Verified with `node scripts/ui-qa/run.mjs --spec=sse-stream` on a release build driven
+over WebView2 CDP (15/15 checks) plus `npm run check` and `cargo test -p nixman-core`.
+
+- [x] SSE frames render while the response is still open (2 rows seen before the body
+      ended), and the live list stays shorter than the finished stream
+- [x] Exactly one row per dispatched frame: keep-alive comments never appear, a
+      multi-line `data:` stays one frame, `id`/`retry` show as metadata
+- [x] JSON payload pretty-printed; nothing left marked *in flight* after completion
+- [x] Header strip reports the kind and count (`Server-Sent Events 5 frames`,
+      `NDJSON 3 lines`)
+- [x] **Raw** still shows the untouched byte-exact stream; switching away and back to
+      **Events** rebuilds the same list
+- [x] NDJSON lists one row per line and keeps a non-JSON line verbatim
+- [x] **Cancel** mid-stream keeps the frames already received under the `CANCELLED` card
+- [x] Live forwarding capped at 256KB in the engine (`LiveStream`) and again in the store
+- [x] Rust integration tests: SSE chunks forwarded, plain JSON never forwarded, spill
+      file and preview still byte-exact
+- [x] Real `%APPDATA%\dev.nixman.app` unchanged (22 files, hash-equal before/after)
+- [ ] A real long-lived stream (>256KB) against a public SSE endpoint, plus macOS/Linux
+      smoke on a clean VM
+
+## Collection runner addendum (2026-12-13)
+
+Verified with `node scripts/ui-qa/run.mjs` on a release build driven over WebView2 CDP
+(96/96 checks: 35 `collection-runner`, 29 `composite-fields`, 18 `sse-stream`,
+14 `response-tree`) plus `npm run check`.
+
+- [x] The plan comes from the saved collection in tree order and counts its requests before
+      the run starts (`2 requests · 1 iteration`)
+- [x] A collection-level test script runs for every step, so the Tests column agrees with the
+      responses (`1/1` for the 200, `0/1` for the 404) and only the failed row is tinted
+- [x] The summary separates steps from assertions (`2 steps`, `1 passed`, `1 failed`,
+      `1 assertions passed · 1 failed`) and progress reaches `2/2 steps`
+- [x] Time and size are measured per step; **View** reopens that response in a
+      `<name> · iteration 1` tab without re-sending, and the body is readable there
+- [x] *Failures only* keeps exactly the 404 row and restores both when unchecked
+- [x] With iterations + delay, **Pause** swaps to **Resume** and no new step starts (row count
+      held for 2.5s); **Resume** continues the plan; **Stop** keeps finished steps and the
+      dialog offers **Run again**
+- [x] Retries badge (`×2`) appears on the retried step and *Stop on failure* halts the plan at
+      the first failed step (2 of 6 planned rows)
+- [x] The snippet inserted through the script editor reached the collection JSON on disk
+- [x] Runner teardown (dialog, tabs, QA collection removed) so the specs sharing one app
+      instance still see a clean workspace
+- [x] Real `%APPDATA%\dev.nixman.app` unchanged (22 files, hash-equal before/after)
+- [ ] A run where a pre-request `pm.environment.set` value is read by the following step —
+      the loopback QA server has no such flow yet, only unit-level scope tests
+- [ ] macOS/Linux smoke on a clean VM
+
+## Runner screen and sidebar-hosted plan addendum (2026-12-13)
+
+Verified with `node scripts/ui-qa/run.mjs` on a release build driven over WebView2 CDP
+(116/116 checks: 55 `collection-runner`, 29 `composite-fields`, 14 `response-tree`,
+18 `sse-stream`), `npm run check` (197 frontend tests over 31 files) and `npm run check:rust`
+(117 tests, clippy with warnings denied).
+The isolated QA identifier is `dev.nixman.qa`; the runner spec now owns the shared sidebar
+state, so its teardown restores it.
+
+- [x] *Run collection…* replaces the request workspace and the plan replaces the library tree in
+      the sidebar slot (`panel: true`, `tree: false`) — one column, not a dialog
+- [x] The panel collapses with the shared sidebar toggle (`280px → 0px`) and expanding it brings
+      back the identical plan (`2/2 selected`), so Ctrl+B behaves the same as in the library
+- [x] Unticking one of two requests gives `1/2 selected`, footer `1 request · 1 iteration`, and
+      the run reports exactly that step (`200`, `1/1` assertions, `1/1 steps passed`)
+- [x] *None* gives `0/2 selected` and disables the footer run control; *All* restores `2/2`
+- [x] A live summary toast no longer covers the footer: with the toast stack present, the run
+      button is still the topmost element at its own centre (`toastUp: true`, no cover hit)
+- [x] Pause lets the in-flight step land and starts no new one (`before: 0`, `after: 1`,
+      chip `paused`); *Resume* continues the plan; *Stop* keeps finished steps
+- [x] A hidden run keeps producing steps and its report survives the return (pill
+      `Runner Runner QA 0/6` → 3 steps while hidden → 6 rows after reopening the pill)
+- [x] Runner teardown leaves the sidebar expanded, closes the tabs it opened and deletes the QA
+      collection, so the three specs that share this app instance stay isolated
+- [x] Real `%APPDATA%\dev.nixman.app` unchanged (22 files, sha256 of the walked tree equal
+      before and after: `1a2e2486b71038616aa9f4df35e04df6fdf4484c1b97b3f6abba071aea195e83`)
+- [x] Stored run history for comparison — covered by the saved-runs addendum below
+- [ ] Concurrent runs — still deferred (M5e backlog)
+- [ ] A run where a pre-request `pm.environment.set` value is read by the following step —
+      the loopback QA server has no such flow yet, only unit-level scope tests
+- [ ] macOS/Linux smoke on a clean VM
+
+## Saved runs and run comparison addendum (2026-12-13)
+
+Verified with `node scripts/ui-qa/run.mjs` on the release build driven over WebView2 CDP
+(137/137 checks: 76 `collection-runner`, 29 `composite-fields`, 14 `response-tree`,
+18 `sse-stream`), `npm run check` (205 frontend tests over 32 files) and `npm run check:rust`
+(122 tests, `cargo fmt --all --check` and clippy with warnings denied).
+The QA identifier stays `dev.nixman.qa`; one suite run at a time, because the specs share that
+data directory and a second concurrent run makes unrelated checks fail.
+
+- [x] The report chip shows `avg … · p50 … · p95 …` and names the excluded failures
+      (`1 failed excluded`), so one timeout cannot bend the average
+- [x] Every finished or stopped run lands in `runs.jsonl` (5 stored after the run sequence) and a
+      record holds only `collectionId/endedAt/environmentId/folderId/id/label/options/outcome/
+      plan/startedAt/stats/steps` — no body, no headers, no resolved secret
+- [x] The **Runs (5)** segment count equals the number of rendered rows
+- [x] A row carries steps `1/2`, assertions `1/2`, avg `4 ms`, Δ avg `—` before any comparison,
+      wall-clock `491 ms` Took, and the `this run` marker; its title names the outcome the report
+      only hinted at (`Runner QA · stopped · 2 steps`)
+- [x] One tick shows no diff; two ticks produce a 6-row comparison whose header puts the earlier
+      run first (`09:11:40 AM → 09:11:47 AM`) with `avg … → … (±0 ms)` plus p95
+- [x] Every diff row either shows `status → status` with `time → time`, or says
+      `only in baseline` / `only in this run` (2 comparable + 4 one-sided here, because the two
+      runs had different plans); rows matching neither form: `odd: null`
+- [x] The notes line names what actually differed (`retries 0 → 1 · stop on failure false → true`)
+      and candidate rows show Δ avg (`±0 ms`, `—`, `−2 ms`, `−1 ms`, `+10 ms`)
+- [x] Un-ticking removes the table; **Delete** drops one row *and* one line in `runs.jsonl`
+      (5 → 4 on both sides)
+- [x] **Clear runs** confirms with `Clear saved runs?`, empties the table and the file (0 left),
+      then disables itself; switching back to Report restores the 2 step rows
+- [ ] Settings → Runs off-switch and the per-target retention cap have Rust storage tests but no
+      UI QA yet
+- [ ] Concurrent runs — still deferred (M5e backlog)
+- [ ] A run where a pre-request `pm.environment.set` value is read by the following step —
+      the loopback QA server has no such flow yet, only unit-level scope tests
+- [ ] macOS/Linux smoke on a clean VM
+
 Use this checklist on a clean Windows VM (primary) and smoke-test macOS/Linux
 before publishing. Mark each item with date, OS and result.
 

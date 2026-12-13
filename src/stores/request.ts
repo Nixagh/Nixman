@@ -1,12 +1,7 @@
 import { create } from "zustand";
 import type { MouseEvent } from "react";
 
-import {
-  authToPayload,
-  defaultAuth,
-  resolveEffectiveAuth,
-  type AuthDraft,
-} from "@/lib/auth";
+import { defaultAuth, type AuthDraft } from "@/lib/auth";
 import {
   createBodyRow,
   type BodyEntryRow,
@@ -14,49 +9,32 @@ import {
 } from "@/lib/body";
 import {
   addItem,
-  bodyFromDraft,
   collectionRequestIds,
   draftFromRequest,
   findCollection,
   findRequest,
-  folderChainForRequest,
   requestFromDraft,
   updateRequestItem,
 } from "@/lib/collection";
-import {
-  networkOptionsForRequest,
-  requestSettingsFromApp,
-} from "@/lib/requestSettings";
+import { requestSettingsFromApp } from "@/lib/requestSettings";
 import type {
   HistoryEntry_Serialize,
-  HttpEvent,
   IpcError,
-  RequestSpec_Deserialize,
   RequestProtocol,
   ResponseEnvelope_Serialize,
   ScriptConsoleEntry,
   ScriptError,
-  ScriptRequest_Serialize,
   ScriptTestResult_Serialize,
 } from "@/lib/ipc/bindings";
 import { draftFromHistory, responseFromHistory } from "@/lib/history";
-import { isTauriRuntime } from "@/lib/ipc/commands";
-import { runScriptPhase } from "@/lib/ipc/script";
+import { normalizeIpcError } from "@/lib/ipc/errors";
+import { cancelHttpRequest, getResponseBodyText } from "@/lib/ipc/http";
+import { runRequest } from "@/lib/runRequest";
 import {
-  applyScriptScopes,
-  buildScriptRequest,
-  buildScriptResponse,
-  buildScriptScopes,
-  resolveScriptVariableEntries,
-  scriptSourcesForPhase,
-  scriptVariables,
-} from "@/lib/scripting";
-import {
-  cancelHttpRequest,
-  createRequestChannel,
-  getResponseBodyText,
-  sendHttpRequest,
-} from "@/lib/ipc/http";
+  STREAM_LIVE_MAX_BYTES,
+  streamKindForMime,
+  type StreamKind,
+} from "@/lib/stream";
 import type { ParsedCurl } from "@/lib/curl";
 import { newId } from "@/lib/id";
 import type {
@@ -66,8 +44,7 @@ import type {
   RequestTab,
 } from "@/lib/requestTypes";
 import { createRow, ensureTrailingRow, type KeyValueRow } from "@/lib/rows";
-import { buildUrlWithParams, normalizeUrl, parseQueryParams, stripQuery } from "@/lib/url";
-import { mergeVariables, toHeaderEntries } from "@/lib/variables";
+import { buildUrlWithParams, parseQueryParams } from "@/lib/url";
 
 import { reorderTabs as reorderVisibleTabs } from "@/app/components/request/tabStripLayout";
 
@@ -94,6 +71,10 @@ export type ResponseState = {
   cancelling: boolean;
   fullBody: { text: string; truncated: boolean } | null;
   loadingFullBody: boolean;
+  /** Live body for streaming content types, while the response is still in flight. */
+  streamKind: StreamKind | null;
+  streamText: string;
+  streamTruncated: boolean;
   scriptTests: ScriptTestResult_Serialize[];
   scriptConsole: ScriptConsoleEntry[];
   scriptErrors: ScriptError[];
@@ -123,6 +104,14 @@ type RequestState = {
   newTab: (protocol?: RequestProtocol | MouseEvent) => void;
   openRequest: (collectionId: string, requestId: string) => void;
   openHistory: (entry: HistoryEntry_Serialize) => void;
+  /** Opens a captured run result in its own tab so the response stays inspectable. */
+  openResult: (input: {
+    collectionId: string | null;
+    requestId: string | null;
+    name: string;
+    draft: Draft;
+    response: ResponseState;
+  }) => void;
   closeTab: (id: string) => void;
   closeOtherTabs: (keepId: string) => void;
   closeAllTabs: () => void;
@@ -205,7 +194,7 @@ function defaultDraft(protocol: RequestProtocol = "http"): Draft {
   };
 }
 
-function idleResponse(): ResponseState {
+export function idleResponse(): ResponseState {
   return {
     phase: "idle",
     envelope: null,
@@ -221,6 +210,9 @@ function idleResponse(): ResponseState {
     cancelling: false,
     fullBody: null,
     loadingFullBody: false,
+    streamKind: null,
+    streamText: "",
+    streamTruncated: false,
     scriptTests: [],
     scriptConsole: [],
     scriptErrors: [],
@@ -307,47 +299,6 @@ function nextActiveId(tabs: RequestTabState[], closedId: string): string | null 
   return next?.id ?? null;
 }
 
-function normalizeIpcError(error: unknown): IpcError {
-  if (error && typeof error === "object") {
-    const candidate = error as Record<string, unknown>;
-    if (typeof candidate.code === "string" && typeof candidate.message === "string") {
-      return {
-        code: candidate.code,
-        message: candidate.message,
-        retryable: candidate.retryable === true,
-      };
-    }
-  }
-  return {
-    code: "IPC",
-    message: error instanceof Error ? error.message : String(error),
-    retryable: false,
-  };
-}
-
-function variablesForTab(tab: RequestTabState): ReturnType<typeof mergeVariables> {
-  const library = useLibraryStore.getState();
-  const collection = findCollection(library.collections, tab.collectionId);
-  const folders = collection
-    ? folderChainForRequest(collection, tab.requestId).map((folder) => ({
-        id: folder.id,
-        name: folder.name,
-        variables: folder.variables,
-      }))
-    : [];
-  const environment =
-    library.environments.find(
-      (value) => value.id === library.activeEnvironmentId,
-    ) ?? null;
-
-  return mergeVariables({
-    globals: library.globals,
-    collection: collection?.variables ?? [],
-    folders,
-    environment: environment?.values ?? [],
-  });
-}
-
 export const useRequestStore = create<RequestState>((set, get) => ({
   tabs: [],
   activeTabId: null,
@@ -407,6 +358,19 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         ),
         dirty: true,
         response: historyResponse(entry),
+      });
+      return { tabs: [...state.tabs, tab], activeTabId: tab.id };
+    }),
+
+  openResult: (input) =>
+    set((state) => {
+      const tab = makeTab({
+        collectionId: input.collectionId,
+        requestId: input.requestId,
+        name: input.name,
+        draft: input.draft,
+        dirty: false,
+        response: input.response,
       });
       return { tabs: [...state.tabs, tab], activeTabId: tab.id };
     }),
@@ -701,349 +665,132 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     }
 
     const toast = useToastStore.getState().push;
-    const normalized = normalizeUrl(tab.draft.url);
-
-    if (!normalized) {
-      const error: IpcError = {
-        code: "VALIDATION",
-        message: "Enter a URL before sending",
-        retryable: false,
-      };
-      set({
-        tabs: updateTab(state.tabs, tab.id, (current) => ({
-          ...current,
-          response: { ...idleResponse(), phase: "error", error },
-        })),
-      });
-      toast(error.message, "error");
-      return null;
-    }
-
-    if (!isTauriRuntime()) {
-      const error: IpcError = {
-        code: "RUNTIME",
-        message: "Run the desktop app (npm run tauri dev) to send requests",
-        retryable: false,
-      };
-      set({
-        tabs: updateTab(state.tabs, tab.id, (current) => ({
-          ...current,
-          response: { ...idleResponse(), phase: "error", error },
-        })),
-      });
-      toast(error.message, "error");
-      return null;
-    }
-
-    const requestId = newId();
-    const startedAt = Date.now();
-    const library = useLibraryStore.getState();
-    const collection = findCollection(library.collections, tab.collectionId);
-    const folders = collection
-      ? folderChainForRequest(collection, tab.requestId)
-      : [];
-    const environment =
-      library.environments.find(
-        (value) => value.id === library.activeEnvironmentId,
-      ) ?? null;
-    const effectiveAuth = resolveEffectiveAuth({
-      requestAuth: tab.draft.auth,
-      folders,
-      collection,
-    });
-    const network = networkOptionsForRequest(
-      tab.draft.settings,
-      library.settings,
-    );
-    const baseVariables = variablesForTab(tab);
-    const scriptsEnabled = library.settings?.scriptsEnabled !== false;
-    const scriptTimeoutMs = Math.min(
-      30_000,
-      Math.max(500, library.settings?.scriptTimeoutMs ?? 5_000),
-    );
-    const allowSendRequest =
-      library.settings?.allowSendRequestInScripts ?? true;
-
-    let scopes = buildScriptScopes({
-      collection,
-      environment,
-      globals: library.globals,
-      merged: baseVariables,
-    });
-    let variableEntries = toHeaderEntries(baseVariables);
-    let redactValues = baseVariables
-      .filter((variable) => variable.secret && variable.value.trim() !== "")
-      .map((variable) => variable.value);
-    let scriptedRequest: ScriptRequest_Serialize | null = null;
-    const preTests: ScriptTestResult_Serialize[] = [];
-    const preConsole: ScriptConsoleEntry[] = [];
-    const preErrors: ScriptError[] = [];
-    let preDuration = 0;
-
-    if (scriptsEnabled) {
-      const sources = scriptSourcesForPhase({
-        phase: "preRequest",
-        collection,
-        folders,
-        draft: tab.draft,
-      });
-      if (sources.length > 0) {
-        try {
-          const scriptRequest = buildScriptRequest({
-            draft: tab.draft,
-            collection,
-            folders,
-          });
-          scriptRequest.url = buildUrlWithParams(
-            normalized,
-            tab.draft.params,
-          );
-          const result = await runScriptPhase(
-            {
-              phase: "preRequest",
-              scripts: sources,
-              request: scriptRequest,
-              response: null,
-              scopes,
-              timeoutMs: scriptTimeoutMs,
-              allowSendRequest,
-            },
-            network,
-          );
-          applyScriptScopes(result.scopes, {
-            collectionId: tab.collectionId,
-            environmentId: library.activeEnvironmentId,
-          });
-          scopes = result.scopes;
-          scriptedRequest = result.request;
-          const refreshedVariables = variablesForTab(tab);
-          variableEntries = resolveScriptVariableEntries(
-            baseVariables,
-            refreshedVariables,
-            scriptVariables(result.scopes),
-          );
-          const secretKeys = new Set(
-            refreshedVariables
-              .filter((variable) => variable.secret)
-              .map((variable) => variable.key),
-          );
-          redactValues = variableEntries
-            .filter(
-              (variable) =>
-                secretKeys.has(variable.key) && variable.value.trim() !== "",
-            )
-            .map((variable) => variable.value);
-          preTests.push(...result.tests);
-          preConsole.push(...result.console);
-          preErrors.push(...result.errors);
-          preDuration = result.durationMs;
-        } catch (caught) {
-          const message = normalizeIpcError(caught).message;
-          preErrors.push({ source: "engine", message });
-          toast(`Pre-request script: ${message}`, "error");
-        }
-      }
-    }
-
-    const scriptedUrl = scriptedRequest
-      ? normalizeUrl(scriptedRequest.url) ?? scriptedRequest.url
-      : normalized;
-    const spec: RequestSpec_Deserialize = {
-      method: scriptedRequest?.method ?? tab.draft.method,
-      url: stripQuery(scriptedUrl),
-      query: scriptedRequest
-        ? parseQueryParams(scriptedUrl).map((row) => ({
-            key: row.key.trim(),
-            value: row.value,
-            enabled: true,
-          }))
-        : tab.draft.params
-            .filter((row) => row.enabled && row.key.trim() !== "")
-            .map((row) => ({
-              key: row.key.trim(),
-              value: row.value,
-              enabled: true,
-            })),
-      headers: scriptedRequest
-        ? scriptedRequest.headers.map((header) => ({
-            key: header.key,
-            value: header.value,
-            enabled: true,
-          }))
-        : tab.draft.headers
-            .filter((row) => row.enabled && row.key.trim() !== "")
-            .map((row) => ({
-              key: row.key.trim(),
-              value: row.value,
-              enabled: true,
-            })),
-      body: bodyFromDraft(tab.draft),
-      auth: authToPayload(effectiveAuth.auth),
-      network,
-      timeoutMs: tab.draft.settings.timeoutMs,
+    let runId: string | null = null;
+    const stillOurs = () => {
+      const current = get().tabs.find((value) => value.id === tab.id);
+      return Boolean(current && current.activeRequestId === runId);
     };
 
-    set({
-      tabs: updateTab(state.tabs, tab.id, (current) => ({
-        ...current,
-        responseCollapsed: false,
-        activeRequestId: requestId,
-        response: { ...idleResponse(), phase: "loading", startedAt },
-      })),
-    });
-
-    stopTimer(tab.id);
-    timers.set(
-      tab.id,
-      window.setInterval(() => {
-        const current = get().tabs.find((value) => value.id === tab.id);
-        if (!current || current.activeRequestId !== requestId) {
+    const result = await runRequest({
+      subject: {
+        name: tab.name,
+        collectionId: tab.collectionId,
+        requestId: tab.requestId,
+        draft: tab.draft,
+      },
+      hooks: {
+        onSending: ({ requestId, startedAt }) => {
+          runId = requestId;
+          set({
+            tabs: updateTab(get().tabs, tab.id, (current) => ({
+              ...current,
+              responseCollapsed: false,
+              activeRequestId: requestId,
+              response: { ...idleResponse(), phase: "loading", startedAt },
+            })),
+          });
           stopTimer(tab.id);
-          return;
-        }
-        set({
-          tabs: updateTab(get().tabs, tab.id, (value) => ({
-            ...value,
-            response: {
-              ...value.response,
-              elapsedMs: Date.now() - startedAt,
-            },
-          })),
-        });
-      }, 100),
-    );
-
-    const channel = createRequestChannel((event: HttpEvent) => {
-      const current = get().tabs.find((value) => value.id === tab.id);
-      if (!current || current.activeRequestId !== requestId) {
-        return;
-      }
-
-      if (event.type === "progress") {
-        set({
-          tabs: updateTab(get().tabs, tab.id, (value) => ({
-            ...value,
-            response: {
-              ...value.response,
-              downloadedBytes: event.downloadedBytes,
-              elapsedMs: Math.max(value.response.elapsedMs, event.elapsedMs),
-            },
-          })),
-        });
-      } else if (event.type === "responseHeaders") {
-        set({
-          tabs: updateTab(get().tabs, tab.id, (value) => ({
-            ...value,
-            response: {
-              ...value.response,
-              status: event.status,
-              statusText: event.statusText,
-              ttfbMs: event.ttfbMs,
-            },
-          })),
-        });
-      }
-    });
-
-    try {
-      const envelope = await sendHttpRequest(
-        requestId,
-        spec,
-        variableEntries,
-        {
-          name: tab.name,
-          collectionId: tab.collectionId,
-          requestId: tab.requestId,
-          environmentId: library.activeEnvironmentId,
-        },
-        redactValues,
-        channel,
-      );
-      const scriptTests = [...preTests];
-      const scriptConsole = [...preConsole];
-      const scriptErrors = [...preErrors];
-      let scriptDurationMs = preDuration;
-
-      if (scriptsEnabled) {
-        const testSources = scriptSourcesForPhase({
-          phase: "test",
-          collection,
-          folders,
-          draft: tab.draft,
-        });
-        if (testSources.length > 0) {
-          try {
-            let responseBody: string | null = null;
-            let bodyTruncated = false;
-            if (envelope.body.kind === "text") {
-              if (envelope.body.sizeBytes > 10 * 1024 * 1024) {
-                bodyTruncated = true;
-              } else {
-                try {
-                  const full = await getResponseBodyText(
-                    requestId,
-                    10 * 1024 * 1024,
-                  );
-                  responseBody = full.text;
-                  bodyTruncated = full.truncated;
-                } catch {
-                  responseBody = envelope.body.previewText;
-                  bodyTruncated = true;
-                }
+          timers.set(
+            tab.id,
+            window.setInterval(() => {
+              const current = get().tabs.find((value) => value.id === tab.id);
+              if (!current || current.activeRequestId !== requestId) {
+                stopTimer(tab.id);
+                return;
               }
-            }
-            const scriptResponse = buildScriptResponse({
-              envelope,
-              body: responseBody,
-              bodyTruncated,
+              set({
+                tabs: updateTab(get().tabs, tab.id, (value) => ({
+                  ...value,
+                  response: {
+                    ...value.response,
+                    elapsedMs: Date.now() - startedAt,
+                  },
+                })),
+              });
+            }, 100),
+          );
+        },
+        onEvent: (event) => {
+          if (!stillOurs()) {
+            return;
+          }
+          if (event.type === "progress") {
+            set({
+              tabs: updateTab(get().tabs, tab.id, (value) => ({
+                ...value,
+                response: {
+                  ...value.response,
+                  downloadedBytes: event.downloadedBytes,
+                  elapsedMs: Math.max(value.response.elapsedMs, event.elapsedMs),
+                },
+              })),
             });
-            const result = await runScriptPhase(
-              {
-                phase: "test",
-                scripts: testSources,
-                request: scriptedRequest
-                  ? {
-                      method: scriptedRequest.method,
-                      url: scriptedRequest.url,
-                      headers: scriptedRequest.headers,
-                      body: scriptedRequest.body,
-                      authType: scriptedRequest.authType,
-                    }
-                  : buildScriptRequest({
-                      draft: tab.draft,
-                      collection,
-                      folders,
-                    }),
-                response: scriptResponse,
-                scopes,
-                timeoutMs: scriptTimeoutMs,
-                allowSendRequest,
-              },
-              network,
-            );
-            applyScriptScopes(result.scopes, {
-              collectionId: tab.collectionId,
-              environmentId: library.activeEnvironmentId,
+          } else if (event.type === "responseHeaders") {
+            const contentType = event.headers.find(
+              (header) => header.key.toLowerCase() === "content-type",
+            )?.value;
+            set({
+              tabs: updateTab(get().tabs, tab.id, (value) => ({
+                ...value,
+                response: {
+                  ...value.response,
+                  status: event.status,
+                  statusText: event.statusText,
+                  ttfbMs: event.ttfbMs,
+                  streamKind: streamKindForMime(contentType ?? null),
+                },
+              })),
             });
-            scriptTests.push(...result.tests);
-            scriptConsole.push(...result.console);
-            scriptErrors.push(...result.errors);
-            scriptDurationMs += result.durationMs;
-          } catch (caught) {
-            scriptErrors.push({
-              source: "engine",
-              message: normalizeIpcError(caught).message,
+          } else if (event.type === "stream") {
+            set({
+              tabs: updateTab(get().tabs, tab.id, (value) => {
+                const held = value.response.streamText;
+                const room = STREAM_LIVE_MAX_BYTES - held.length;
+                if (room <= 0) {
+                  return value;
+                }
+                const kept = event.text.slice(0, room);
+                return {
+                  ...value,
+                  response: {
+                    ...value.response,
+                    streamText: held + kept,
+                    streamTruncated:
+                      value.response.streamTruncated ||
+                      kept.length < event.text.length,
+                  },
+                };
+              }),
             });
           }
-        }
-      }
+        },
+        onScriptError: (phase, message) => {
+          if (phase === "preRequest") {
+            toast(`Pre-request script: ${message}`, "error");
+          }
+        },
+      },
+    });
 
-      const current = get().tabs.find((value) => value.id === tab.id);
-      if (!current || current.activeRequestId !== requestId) {
-        return null;
-      }
-      stopTimer(tab.id);
-      const result = structuredClone(envelope);
+    if (result.beforeSend && result.error) {
+      set({
+        tabs: updateTab(get().tabs, tab.id, (current) => ({
+          ...current,
+          response: { ...idleResponse(), phase: "error", error: result.error },
+        })),
+      });
+      toast(result.error.message, "error");
+      return null;
+    }
+
+    stopTimer(tab.id);
+    if (!stillOurs()) {
+      return null;
+    }
+
+    const envelope = result.envelope;
+    if (envelope) {
+      const returned = structuredClone(envelope);
       set({
         tabs: updateTab(get().tabs, tab.id, (value) => ({
           ...value,
@@ -1054,7 +801,7 @@ export const useRequestStore = create<RequestState>((set, get) => ({
             error: null,
             source: "live",
             bodyCached: true,
-            startedAt,
+            startedAt: result.startedAt,
             elapsedMs: envelope.timings.totalMs,
             downloadedBytes: envelope.body.sizeBytes,
             status: envelope.status,
@@ -1063,39 +810,38 @@ export const useRequestStore = create<RequestState>((set, get) => ({
             cancelling: false,
             fullBody: null,
             loadingFullBody: false,
-            scriptTests,
-            scriptConsole,
-            scriptErrors,
-            scriptDurationMs,
+            // The finished body replaces the live buffer, which may have been capped.
+            streamKind: streamKindForMime(envelope.body.mime),
+            streamText: "",
+            streamTruncated: false,
+            scriptTests: result.scriptTests,
+            scriptConsole: result.scriptConsole,
+            scriptErrors: result.scriptErrors,
+            scriptDurationMs: result.scriptDurationMs,
           },
         })),
       });
-      return result;
-    } catch (caught) {
-      const current = get().tabs.find((value) => value.id === tab.id);
-      if (!current || current.activeRequestId !== requestId) {
-        return null;
-      }
-      stopTimer(tab.id);
-      const error = normalizeIpcError(caught);
-      set({
-        tabs: updateTab(get().tabs, tab.id, (value) => ({
-          ...value,
-          activeRequestId: null,
-          response: {
-            ...value.response,
-            phase: "error",
-            error,
-            elapsedMs: Date.now() - startedAt,
-            cancelling: false,
-          },
-        })),
-      });
-      if (error.code !== "CANCELLED") {
-        toast(`${error.code}: ${error.message}`, "error");
-      }
-      return null;
+      return returned;
     }
+
+    const error = result.error;
+    set({
+      tabs: updateTab(get().tabs, tab.id, (value) => ({
+        ...value,
+        activeRequestId: null,
+        response: {
+          ...value.response,
+          phase: "error",
+          error,
+          elapsedMs: Date.now() - result.startedAt,
+          cancelling: false,
+        },
+      })),
+    });
+    if (error && error.code !== "CANCELLED") {
+      toast(`${error.code}: ${error.message}`, "error");
+    }
+    return null;
   },
 
   cancel: () => {

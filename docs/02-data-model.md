@@ -267,6 +267,7 @@ Quy tắc:
 ├─ settings.json
 ├─ ui-state.json
 ├─ history.jsonl
+├─ runs.jsonl                      # metadata kết quả chạy collection (append-only)
 ├─ cookies/default.json
 ├─ logs/nixman.log
 └─ temp/responses/                 # body spill, dọn khi exit
@@ -379,7 +380,52 @@ File `history.jsonl`, mỗi dòng một entry (append-only):
 - Entry lỗi mạng/cancel cũng được ghi (`status: 0`, `error` đã redact). Reopen tạo draft mới
   với URL/header/body đã redact; secret phải nhập lại.
 
-## 9. Cookies & response cache
+## 9. Saved runs
+
+`runs.jsonl`, mỗi dòng một `RunRecord` — tổng kết một lần chạy collection/folder. Khác History,
+file này **không** chứa bất kỳ dữ liệu payload nào, nên không cần redaction:
+
+```json
+{
+  "id": "019abf00-...",
+  "startedAt": "2026-12-13T09:00:00.000Z",
+  "endedAt": "2026-12-13T09:00:04.250Z",
+  "collectionId": "019abc12-...",
+  "folderId": null,
+  "label": "Runner QA",
+  "environmentId": "019abd00-...",
+  "outcome": "done",
+  "options": { "iterations": 2, "delayMs": 50, "retries": 1, "stopOnFailure": false },
+  "plan": { "planned": 4, "skipped": 1, "deselected": 0 },
+  "stats": {
+    "total": 4, "passed": 3, "failed": 1,
+    "testsPassed": 3, "testsFailed": 1,
+    "avgMs": 25, "medianMs": 20, "p95Ms": 40, "slowestMs": 40, "timedSteps": 3,
+    "totalBytes": 400, "durationMs": 4250
+  },
+  "steps": [
+    {
+      "requestId": "019abc14-...", "name": "Get users", "method": "GET",
+      "url": "https://staging.example.com/{{baseUrl}}/users",
+      "iteration": 1, "status": 200, "timeMs": 20, "sizeBytes": 100,
+      "passed": 1, "failed": 0, "attempts": 1, "error": null
+    }
+  ]
+}
+```
+
+- `url` là URL **nguyên văn trong collection** (`{{token}}` chưa resolve), không phải
+  `finalUrl`, nên giá trị secret đã resolve từ keychain/OAuth không bao giờ xuống đĩa.
+- `avgMs/medianMs/p95Ms/slowestMs/timedSteps` chỉ tính trên step pass; `totalBytes` và
+  `durationMs` tính trên toàn bộ run (traffic fail vẫn thật sự đã đi qua wire).
+- Số học stats nằm ở UI (`src/lib/runStats.ts`, có unit test); Rust chỉ lưu và áp giới hạn:
+  `label/name ≤120`, `url ≤500`, `error ≤300` ký tự, ≤5.000 step/record, ≤500 record/lần đọc.
+- Retention: giữ newest `runsMaxPerTarget` (mặc định 30) theo từng `collectionId:folderId`,
+  rewrite atomic khi vượt; trần cứng toàn file 5MB, vượt thì bỏ record cũ nhất. Dòng hỏng do
+  crash giữa đường bị bỏ qua + log warning.
+- `runs_delete` xoá theo id, `runs_clear` xoá theo collection; UI confirm cho clear.
+
+## 10. Cookies & response cache
 
 - Cookie jar: serialize bằng `cookie_store` JSON, bọc envelope:
 
@@ -393,7 +439,7 @@ File `history.jsonl`, mỗi dòng một entry (append-only):
 - Response cache (RAM): key `requestId`, value gồm meta + temp file path; LRU 20; temp files
   trong `{appData}/temp/responses/`; dọn khi evict, khi app exit, và khi start (dọn rác cũ).
 
-## 10. Secrets
+## 11. Secrets
 
 - Mặc định secret vẫn plaintext như Postman để giữ tính portable. Khi bật OS keychain,
   `value` được thay bằng `secretRef`; auth Basic/Bearer/API-key dùng `passwordRef`,
@@ -402,7 +448,7 @@ File `history.jsonl`, mỗi dòng một entry (append-only):
 - Không ghi secret vào logs/history; resolve chỉ diễn ra ở native execution boundary.
 - Keychain references là device-local: export giữ reference nhưng không hydrate value.
 
-## 11. Migration & tính bền vững
+## 12. Migration & tính bền vững
 
 - Loader đọc `schemaVersion`; collection v1/thiếu version được migrate sang v2 và
   backup byte gốc tại `{id}.json.v1.bak` trước khi ghi atomic.
@@ -413,7 +459,7 @@ File `history.jsonl`, mỗi dòng một entry (append-only):
 - External edit conflict: v1 last-write-wins + backup `.bak`; v1.x thêm so sánh hash và
   prompt Reload/Overwrite khi phát hiện file đổi ngoài app.
 
-## 12. Giới hạn validation (áp ở IPC/import, không chỉ UI)
+## 13. Giới hạn validation (áp ở IPC/import, không chỉ UI)
 
 | Trường | Giới hạn |
 |---|---|

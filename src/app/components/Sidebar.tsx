@@ -15,6 +15,7 @@ import {
   MoreHorizontal,
   PanelLeft,
   Pencil,
+  Play,
   Plus,
   RefreshCw,
   Search,
@@ -65,6 +66,7 @@ import { useAuthEditorStore } from "@/stores/authEditor";
 import { useDialogStore } from "@/stores/dialog";
 import { useLibraryStore } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
+import { useRunnerStore } from "@/stores/runner";
 import { useScopeVariablesStore } from "@/stores/scopeVariables";
 import { useScriptEditorStore } from "@/stores/scriptEditor";
 import { useToastStore } from "@/stores/toast";
@@ -1450,6 +1452,18 @@ function CollectionMenu({ collection }: { collection: Collection }) {
               .open(collection.id, null, `Scripts · ${collection.name}`),
         },
         {
+          label: "Run collection…",
+          icon: <Play size={12} />,
+          onSelect: () =>
+            useRunnerStore
+              .getState()
+              .openFor({
+                collectionId: collection.id,
+                folderId: null,
+                label: collection.name,
+              }),
+        },
+        {
           label: "Export collection…",
           icon: <Download size={12} />,
           children: [
@@ -1535,6 +1549,18 @@ function FolderMenu({
             useScriptEditorStore
               .getState()
               .open(collection.id, folderId, `Scripts · ${name}`),
+        },
+        {
+          label: "Run folder…",
+          icon: <Play size={12} />,
+          onSelect: () =>
+            useRunnerStore
+              .getState()
+              .openFor({
+                collectionId: collection.id,
+                folderId,
+                label: name,
+              }),
         },
         {
           label: "Duplicate",

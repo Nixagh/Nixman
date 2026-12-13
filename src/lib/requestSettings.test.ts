@@ -17,6 +17,8 @@ function appSettings(patch: Partial<AppSettings_Serialize> = {}): AppSettings_Se
     activeEnvironmentId: null,
     recordHistory: true,
     historyMaxEntries: 10_000,
+    recordRuns: true,
+    runsMaxPerTarget: 30,
     maxResponseBytes: 52_428_800,
     defaultTimeoutMs: 15_000,
     followRedirects: false,

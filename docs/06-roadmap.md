@@ -303,6 +303,37 @@ OpenAPI callbacks/webhooks/per-operation security, and virtualization >500 tree 
 - [x] Sửa bug sẵn có: tab **Raw** không bật được với body JSON (preview clamp quá rộng).
 - [x] Spec UI QA `response-tree` chạy trên app build thật, request tới loopback server.
 
+### M5e — Batch 3: streaming & collection runner (đang làm, nhánh `feature/batch3-streaming-runner`)
+
+- [x] SSE / NDJSON streaming: frame render dần trong lúc response còn mở, tab **Events**
+      trong response pane, `Cancel` giữ lại các frame đã nhận.
+- [x] Spec UI QA `sse-stream`: loopback server SSE/NDJSON, kiểm tra frame lên trước khi
+      response kết thúc, đủ số frame, raw body còn nguyên, NDJSON từng dòng.
+- [x] Collection runner UI: chạy tuần tự collection/folder, kế thừa auth + biến theo
+      scope, chạy pre-request/tests mỗi request, delay/retries/stop-on-failure,
+      report ở app (bảng request × status/time/size/tests, filter fail, mở lại response).
+- [x] Runner thành màn hình riêng (`RunnerScreen`): plan picker chiếm slot sidebar (collapse
+      cùng Ctrl+B), tick từng request/folder và lưu selection theo target trong `ui-state`,
+      rời màn hình thì run vẫn chạy và có pill ở status bar; toast nâng trên footer để không
+      che nút Run/Stop. Spec UI QA `collection-runner` tăng lên 55 check (tổng 116/116).
+- [x] Tách executor `src/lib/runRequest.ts` khỏi nút **Send** để runner dùng lại đúng
+      đường đi đó (không nhân bản logic trong Rust), thêm spec UI QA `collection-runner`.
+- [x] Không xuất JUnit/JSON và không CLI runner ở batch này (tách backlog riêng).
+- [x] Lịch sử run metadata-only để so sánh: mỗi run kết thúc/stopped được lưu vào
+      `runs.jsonl` (tên, method, URL nguyên văn `{{token}}`, status, timing, size, assertion —
+      không body, không header, không secret đã resolve), tab **Runs** trong `RunnerScreen` có
+      avg/p50/p95 chỉ tính trên step pass, diff 2 run theo request kèm note điều kiện khác nhau,
+      xoá từng run và clear cả collection sau confirm; Settings → Runs tắt ghi hoặc đổi số run
+      giữ lại mỗi target (mặc định 30). Spec UI QA `collection-runner` lên 76 check (tổng
+      suite 137/137), `src/lib/runStats.ts` thêm 7 unit test, `statRows` thêm 1.
+- [ ] Chạy đồng thời (opt-in + cảnh báo) — quyết định 2026-12-13 để lại batch sau của M5e:
+      cần đổi `activeSendId` đơn lẻ thành map per-row; groundwork `startedAt/endedAt` cho từng
+      step đã có từ batch lưu run.
+- [ ] Flag regression "baseline + chậm hơn X% thì đỏ" và xuất CSV/JSON cho report/run — chưa làm
+      ở batch này, vẫn thuộc backlog M5e (không phải CLI runner).
+- [ ] gRPC (M7) tách sang nhánh `feature/m7-grpc` cho v2.0 — xem quyết định 2026-12-13 ở
+      [README.md](README.md); lý do: docs ước tính 10–15 ngày và cần crate transport mới.
+
 ## 5. Critical path & song song hóa
 
 ```
@@ -340,18 +371,18 @@ M0 ─► M1 ─► M2 ─► M3 ─┐
 | `v0.1.0` | Sau M3 | Internal alpha: gửi request, collection, env, history, auth/body |
 | `v0.2.0` | Sau M5 | Beta: Postman import/export + scripting/tests đầy đủ |
 | `v1.0.0` | Sau M6 + dogfood | Public release, unsigned installers, docs, GraphQL body mode |
-| `v1.x` | Sau đó | WebSocket client (M5b), keychain, curl snippet, auto-update, redirect chain, timings chi tiết, i18n VI, file watch, merge import |
-| `v2.x` (dự kiến) | – | gRPC/proto (M7), CLI runner, runner UI, OAuth2, mTLS |
+| `v1.x` | Sau đó | WebSocket client (M5b), keychain, curl snippet, auto-update, redirect chain, timings chi tiết, i18n VI, file watch, merge import, SSE streaming, collection runner UI |
+| `v2.x` (dự kiến) | – | gRPC/proto (M7), CLI runner, mTLS |
 
 Quy ước: semver; CHANGELOG theo Keep a Changelog; tag + release notes trên GitHub.
 
 ## 8. Backlog sau v1.0 (đã ưu tiên)
 
 1. CLI runner dùng `nixman-core` (CI/CD).
-2. Collection runner UI (chạy folder/collection tuần tự, báo cáo).
+2. ~~Collection runner UI~~ → làm ở batch 3 (M5e), chỉ trong app; export JUnit/JSON vẫn để sau.
 3. OS keychain cho secret + auto-persist env từ script (opt-in).
 4. OAuth2 authorization code + PKCE.
-5. WebSocket (M5b), gRPC/proto (M7), SSE — xem [08-protocols.md](08-protocols.md).
+5. ~~SSE~~ → làm ở batch 3 (M5e); WebSocket (M5b) đã xong ở v1.1; gRPC/proto (M7) tách nhánh riêng cho v2.0 — xem [08-protocols.md](08-protocols.md).
 6. DNS/TCP/TLS timing + redirect chain.
 7. Auto-update có ký; code signing Windows/macOS.
 8. Command palette đầy đủ, saved searches, duplicate request, curl snippet.

@@ -975,3 +975,77 @@ async fn rejects_header_injection() {
 
     assert!(matches!(error, CoreError::Validation(_)));
 }
+
+fn stream_recorder() -> (EventSink, Arc<Mutex<Vec<String>>>) {
+    let texts = Arc::new(Mutex::new(Vec::<String>::new()));
+    let sink = {
+        let texts = texts.clone();
+        Arc::new(move |event: HttpEvent| {
+            if let HttpEvent::Stream { text } = event {
+                texts.lock().expect("stream lock").push(text);
+            }
+        })
+    };
+    (sink, texts)
+}
+
+#[tokio::test]
+async fn forwards_live_text_for_event_streams() {
+    let server = MockServer::start();
+    let body = "event: tick\ndata: {\"seq\":1}\n\n: keep-alive\n\ndata: done\n\n";
+    let _mock = server.mock(|when, then| {
+        when.method(GET).path("/sse");
+        then.status(200)
+            .header("content-type", "text/event-stream")
+            .body(body);
+    });
+
+    let engine = engine(1024 * 1024);
+    let (sink, texts) = stream_recorder();
+    let (_dir, path) = temp_path("sse.bin");
+
+    let envelope = send_request(
+        &engine,
+        "req-sse",
+        &request(&server.url("/sse")),
+        CancellationToken::new(),
+        &path,
+        sink,
+    )
+    .await
+    .expect("streaming request should succeed");
+
+    // The live view must carry the raw framing, comments included, so the UI can parse it.
+    assert_eq!(texts.lock().expect("stream lock").concat(), body);
+    assert_eq!(envelope.body.kind, BodyKind::Text);
+    assert_eq!(envelope.body.preview_text.as_deref(), Some(body));
+    assert_eq!(std::fs::read(&path).expect("spill file"), body.as_bytes());
+}
+
+#[tokio::test]
+async fn skips_live_text_for_non_stream_content_types() {
+    let server = MockServer::start();
+    let _mock = server.mock(|when, then| {
+        when.method(GET).path("/plain");
+        then.status(200)
+            .header("content-type", "application/json")
+            .body(r#"{"ok":true}"#);
+    });
+
+    let engine = engine(1024 * 1024);
+    let (sink, texts) = stream_recorder();
+    let (_dir, path) = temp_path("plain.bin");
+
+    send_request(
+        &engine,
+        "req-plain",
+        &request(&server.url("/plain")),
+        CancellationToken::new(),
+        &path,
+        sink,
+    )
+    .await
+    .expect("request should succeed");
+
+    assert!(texts.lock().expect("stream lock").is_empty());
+}

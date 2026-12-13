@@ -23,7 +23,7 @@ Ba yêu cầu không cùng bản chất, nếu gộp sẽ dẫn đến thiết k
 | GraphQL body mode | M3 (v1.0) | +2 ngày | Query + variables editor; gửi JSON chuẩn; import Postman native |
 | WebSocket client | M5b (v1.1) | 7–10 ngày | Connect, frames, composer, wss, headers/auth, close code |
 | gRPC unary + server streaming | M7 (v2.0) | 10–15 ngày | `.proto` import, dynamic message, metadata, deadline, TLS |
-| SSE viewer | v1.x | 2–3 ngày | Stream `text/event-stream` vào response pane |
+| SSE / NDJSON viewer | v1.x (đã làm, batch 3) | 2–3 ngày | Stream `text/event-stream`, `application/x-ndjson`, `application/stream+json`, `application/jsonl` vào tab **Events** của response pane |
 | gRPC client/bidi streaming | v2.x | +5–7 ngày | Sau khi descriptor + transport ổn định |
 
 - Nếu dồn **WebSocket + gRPC** vào v1.0: cộng thêm ~4–6 tuần (tổng ~15–16 tuần).
@@ -188,10 +188,13 @@ crates/nixman-core/src/
 | WebSocket | v1.1, M5b, 7–10 ngày |
 | gRPC | v2.0, M7, 10–15 ngày; unary + server streaming trước |
 | Service definition | Local `.proto` embed trong collection; reflection để v2.x |
-| SSE/MQTT/raw protobuf | Backlog, chưa chốt mốc |
+| SSE / NDJSON | v1.x, batch 3 (nhánh `feature/batch3-streaming-runner`); tab **Events**, không cần protocol riêng |
+| MQTT/raw protobuf | Backlog, chưa chốt mốc |
 
 Các câu hỏi còn mở (giải quyết khi tới milestone tương ứng):
 
 1. WebSocket có cần `pm.*` scripts (`onOpen/onMessage`) không? (đề xuất: thêm ở v1.x sau M5b)
 2. gRPC client/bidi streaming có nằm trong v2.0 hay v2.x? (đề xuất: v2.x)
-3. SSE/MQTT có cần trước gRPC không?
+3. ~~SSE/MQTT có cần trước gRPC không?~~ Đã chốt 2026-12-13: SSE/NDJSON làm trước
+   (batch 3, chỉ là viewer trên HTTP sẵn có, không thêm transport); gRPC tách sang
+   nhánh `feature/m7-grpc`. MQTT/raw protobuf vẫn để sau.

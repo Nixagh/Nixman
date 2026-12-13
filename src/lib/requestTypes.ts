@@ -58,4 +58,8 @@ export type PersistedUiState = {
   sidebar: {
     expandedIds: string[];
   };
+  runner: {
+    /** Request ids kept per `collectionId:folderId` target; an absent key runs everything. */
+    selections: Record<string, string[]>;
+  };
 };

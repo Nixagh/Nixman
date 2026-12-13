@@ -9,7 +9,7 @@ use nixman_core::{
     http::HttpEngine,
     model::{BodyKind, ResponseEnvelope},
     secrets::{OsSecretStore, SecretStore},
-    storage::{Library, history::HistoryStore},
+    storage::{Library, history::HistoryStore, runs::RunStore},
     ws::WsHandle,
 };
 use tauri::Manager;
@@ -43,6 +43,7 @@ pub struct AppState {
     pub config_dir: PathBuf,
     pub library: Mutex<Library>,
     pub history: HistoryStore,
+    pub runs: RunStore,
     pub secret_store: Arc<dyn SecretStore>,
     pub oauth2: Arc<OAuth2Service>,
     pub data_operation: Arc<tokio::sync::RwLock<()>>,
@@ -66,6 +67,10 @@ impl AppState {
         if let Err(error) = history.compact(library.settings().history_max_entries) {
             tracing::warn!(%error, "failed to compact history");
         }
+        let runs = RunStore::new(app_data_dir.join("runs.jsonl"));
+        if let Err(error) = runs.compact(library.settings().runs_max_per_target) {
+            tracing::warn!(%error, "failed to compact run records");
+        }
 
         let secret_store: Arc<dyn SecretStore> = Arc::new(OsSecretStore::new());
         let oauth2 = Arc::new(OAuth2Service::new(
@@ -84,6 +89,7 @@ impl AppState {
             config_dir: app.path().app_config_dir()?,
             library: Mutex::new(library),
             history,
+            runs,
             secret_store,
             oauth2,
             data_operation: Arc::new(tokio::sync::RwLock::new(())),

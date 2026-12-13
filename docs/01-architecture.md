@@ -60,14 +60,14 @@ nixman/
 │     │  ├─ ws/                # WebSocket client (M5b — xem 08-protocols.md)
 │     │  ├─ grpc/              # .proto compile + dynamic gRPC client (M7 — xem 08-protocols.md)
 │     │  ├─ script/            # Boa sandbox, pm.* host bindings, test recorder
-│     │  ├─ storage/           # repository, atomic JSON IO, migrations, history, cookies
+│     │  ├─ storage/           # repository, atomic JSON IO, migrations, history, runs, cookies
 │     │  ├─ postman/           # import/export v2.1 + compat warnings
 │     │  ├─ error.rs           # CoreError + codes
 │     │  └─ lib.rs
 │     └─ tests/                # integration tests + fixtures
 ├─ src-tauri/
 │  ├─ src/
-│  │  ├─ commands/             # collections, environments, requests, history, settings…
+│  │  ├─ commands/             # collections, environments, requests, history, runs, settings…
 │  │  ├─ ipc.rs                # error envelope, channel event mapping
 │  │  ├─ state.rs              # AppState: repos, client pool, response cache
 │  │  ├─ lib.rs / main.rs
@@ -204,6 +204,8 @@ Mã lỗi: `VALIDATION`, `NOT_FOUND`, `IO`, `PARSE`, `HTTP_BUILD`, `NETWORK`, `T
 | | `response_body_save` | `{requestId, path}` → `{bytesWritten}` |
 | History | `history_list` | `{query?, method?, statusRange?, cursor?, limit}` → `{items[], nextCursor?}` |
 | | `history_get` / `history_clear` | `{id}` / `{before?}` → `()` |
+| Runs | `runs_list` | `{collectionId?, limit?}` → `RunRecord[]` (mới nhất trước) |
+| | `runs_append` / `runs_delete` / `runs_clear` | `RunRecord` → `()` / `{ids}` → `u32` / `{collectionId?}` → `u32` |
 | Cookies | `cookies_list` / `cookies_delete` / `cookies_clear` | – |
 | Postman | `postman_import` | `{path, targetCollectionName?}` → `ImportReport` |
 | | `postman_export_collection` | `{collectionId, path}` → `{path}` |
@@ -265,6 +267,8 @@ cache LRU 20 entry; temp file dọn khi bị evict hoặc khi app thoát.
   "theme": "system",
   "recordHistory": true,
   "historyMaxEntries": 10000,
+  "recordRuns": true,
+  "runsMaxPerTarget": 30,
   "maxResponseBytes": 52428800,
   "uiAutoLoadLimitBytes": 8388608,
   "defaultTimeoutMs": 30000,

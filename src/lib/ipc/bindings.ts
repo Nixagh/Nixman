@@ -28,6 +28,10 @@ export const commands = {
 	oauth2Status: (config: OAuth2Config_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OAuth2Status_Serialize>("oauth2_status", { config }, options),
 	historyList: (limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<HistoryEntry_Serialize[]>("history_list", { limit }, options),
 	historyClear: (options?: InvokeOptions) => __TAURI_INVOKE<null>("history_clear", undefined, options),
+	runsList: (collectionId: string | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<RunRecord_Serialize[]>("runs_list", { collectionId, limit }, options),
+	runsAppend: (record: RunRecord_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("runs_append", { record }, options),
+	runsDelete: (ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<number>("runs_delete", { ids }, options),
+	runsClear: (collectionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("runs_clear", { collectionId }, options),
 	postmanImport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("postman_import", { path }, options),
 	postmanExportCollection: (collectionId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PostmanExportReport>("postman_export_collection", { collectionId, path }, options),
 	postmanExportEnvironment: (environmentId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PostmanExportReport>("postman_export_environment", { environmentId, path }, options),
@@ -69,6 +73,8 @@ export type AppSettings_Deserialize = {
 	activeEnvironmentId?: string | null,
 	recordHistory?: boolean,
 	historyMaxEntries?: number,
+	recordRuns?: boolean,
+	runsMaxPerTarget?: number,
 	maxResponseBytes?: number,
 	defaultTimeoutMs?: number,
 	followRedirects?: boolean,
@@ -92,6 +98,8 @@ export type AppSettings_Serialize = {
 	activeEnvironmentId: string | null,
 	recordHistory: boolean,
 	historyMaxEntries: number,
+	recordRuns: boolean,
+	runsMaxPerTarget: number,
 	maxResponseBytes: number,
 	defaultTimeoutMs: number,
 	followRedirects: boolean,
@@ -381,7 +389,12 @@ export type HistoryResponseSnapshot_Serialize = {
 };
 
 /**  Progress emitted while a request is in flight. */
-export type HttpEvent = { type: "started" } | { type: "progress"; downloadedBytes: number; elapsedMs: number } | { type: "responseHeaders"; status: number; statusText: string; headers: ResponseHeader[]; ttfbMs: number };
+export type HttpEvent = { type: "started" } | { type: "progress"; downloadedBytes: number; elapsedMs: number } | { type: "responseHeaders"; status: number; statusText: string; headers: ResponseHeader[]; ttfbMs: number } | 
+/**
+ *  Decoded body text for streaming content types, flushed while the response
+ *  is still in flight.
+ */
+{ type: "stream"; text: string };
 
 export type ImportCounts = {
 	folders: number,
@@ -727,6 +740,155 @@ export type ResponseEnvelope_Serialize = {
 export type ResponseHeader = {
 	key: string,
 	value: string,
+};
+
+export type RunOptionsSnapshot = RunOptionsSnapshot_Serialize | RunOptionsSnapshot_Deserialize;
+
+export type RunOptionsSnapshot_Deserialize = {
+	iterations?: number,
+	delayMs?: number,
+	retries?: number,
+	stopOnFailure?: boolean,
+};
+
+export type RunOptionsSnapshot_Serialize = {
+	iterations: number,
+	delayMs: number,
+	retries: number,
+	stopOnFailure: boolean,
+};
+
+export type RunPlanInfo = RunPlanInfo_Serialize | RunPlanInfo_Deserialize;
+
+export type RunPlanInfo_Deserialize = {
+	/**  Steps the run intended to execute (selected requests x iterations). */
+	planned?: number,
+	/**  Requests left out because they need another protocol. */
+	skipped?: number,
+	/**  Runnable requests the user unticked. */
+	deselected?: number,
+};
+
+export type RunPlanInfo_Serialize = {
+	/**  Steps the run intended to execute (selected requests x iterations). */
+	planned: number,
+	/**  Requests left out because they need another protocol. */
+	skipped: number,
+	/**  Runnable requests the user unticked. */
+	deselected: number,
+};
+
+/**  One finished collection run, kept as metadata only: no bodies, no headers, no secrets. */
+export type RunRecord = RunRecord_Serialize | RunRecord_Deserialize;
+
+/**  One finished collection run, kept as metadata only: no bodies, no headers, no secrets. */
+export type RunRecord_Deserialize = {
+	id?: string,
+	startedAt?: string,
+	endedAt?: string,
+	collectionId?: string,
+	folderId?: string | null,
+	/**  Scope name at run time, so a renamed collection does not erase the label. */
+	label?: string,
+	environmentId?: string | null,
+	/**  `done` or `stopped`. */
+	outcome?: string,
+	options?: RunOptionsSnapshot_Deserialize,
+	plan?: RunPlanInfo_Deserialize,
+	stats?: RunStats_Deserialize,
+	steps?: RunStepRecord_Deserialize[],
+};
+
+/**  One finished collection run, kept as metadata only: no bodies, no headers, no secrets. */
+export type RunRecord_Serialize = {
+	id: string,
+	startedAt: string,
+	endedAt: string,
+	collectionId: string,
+	folderId: string | null,
+	/**  Scope name at run time, so a renamed collection does not erase the label. */
+	label: string,
+	environmentId: string | null,
+	/**  `done` or `stopped`. */
+	outcome: string,
+	options: RunOptionsSnapshot_Serialize,
+	plan: RunPlanInfo_Serialize,
+	stats: RunStats_Serialize,
+	steps: RunStepRecord_Serialize[],
+};
+
+export type RunStats = RunStats_Serialize | RunStats_Deserialize;
+
+export type RunStats_Deserialize = {
+	total?: number,
+	passed?: number,
+	failed?: number,
+	testsPassed?: number,
+	testsFailed?: number,
+	/**  Timing below covers passed steps only, so one timeout cannot bend the average. */
+	avgMs?: number,
+	medianMs?: number,
+	p95Ms?: number,
+	slowestMs?: number,
+	/**  Passed steps the timings came from. */
+	timedSteps?: number,
+	totalBytes?: number,
+	durationMs?: number,
+};
+
+export type RunStats_Serialize = {
+	total: number,
+	passed: number,
+	failed: number,
+	testsPassed: number,
+	testsFailed: number,
+	/**  Timing below covers passed steps only, so one timeout cannot bend the average. */
+	avgMs: number,
+	medianMs: number,
+	p95Ms: number,
+	slowestMs: number,
+	/**  Passed steps the timings came from. */
+	timedSteps: number,
+	totalBytes: number,
+	durationMs: number,
+};
+
+export type RunStepRecord = RunStepRecord_Serialize | RunStepRecord_Deserialize;
+
+export type RunStepRecord_Deserialize = {
+	requestId?: string,
+	name?: string,
+	method?: string,
+	/**  URL with secret values already redacted by the caller. */
+	url?: string,
+	iteration?: number,
+	/**  HTTP status, or null when the transport failed. */
+	status?: number | null,
+	timeMs?: number,
+	sizeBytes?: number,
+	passed?: number,
+	failed?: number,
+	attempts?: number,
+	/**  Error class and message, capped by the store. */
+	error?: string | null,
+};
+
+export type RunStepRecord_Serialize = {
+	requestId: string,
+	name: string,
+	method: string,
+	/**  URL with secret values already redacted by the caller. */
+	url: string,
+	iteration: number,
+	/**  HTTP status, or null when the transport failed. */
+	status: number | null,
+	timeMs: number,
+	sizeBytes: number,
+	passed: number,
+	failed: number,
+	attempts: number,
+	/**  Error class and message, capped by the store. */
+	error: string | null,
 };
 
 export type ScriptConsoleEntry = {

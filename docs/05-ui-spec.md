@@ -102,6 +102,7 @@
 | `EnvironmentSwitcher` | Dropdown chọn env + edit; dot màu theo env | |
 | `EnvironmentModal` | CRUD environment + values + token color | |
 | `CollectionScriptsModal` | Sửa scripts cấp collection/folder | |
+| `RunnerScreen` | Màn hình chạy collection/folder: plan picker, options, tiến trình, bảng report, tab Runs (so sánh + xoá) | Xem §10.2 |
 | `ImportDialog` | Chọn file, preview report, confirm | |
 | `ExportDialog` | Chọn đích, cảnh báo secret | |
 | `SettingsModal` | General/Network/Scripts/Data/About | |
@@ -112,6 +113,10 @@ Libraries: Radix primitives (Dialog, Dropdown, ContextMenu, Tooltip, Popover, Ta
 `commands`; language packages JSON/JS thêm khi cần), `lucide-react` icons.
 
 ## 4. Sidebar
+
+Slot sidebar dùng chung cho hai chế độ: `Sidebar` (collections/history) mặc định, và
+`RunnerPlanPanel` của runner (§10.2) khi `runner.open && runner.target`. Cùng width, cùng
+state `layout.sidebarCollapsed`, cùng đường thu/phóng (Ctrl+B, rail "Show sidebar").
 
 ### Collections
 
@@ -250,7 +255,7 @@ body lưu exact bytes kể cả binary).
 
 | Tab | Nội dung |
 |---|---|
-| Body | Pretty/Tree/Raw; line numbers; search; JSON fold/collapse + Fold all/Unfold all; JSON filter path (`data.items[0].name`, wildcard `[*]`); copy/save; truncated banner; ảnh/HTML preview có kiểm soát. Tree: mỗi key một dòng, màu theo type, container đóng hiện `N items`/`N keys`, action "Set as variable" |
+| Body | Pretty/Tree/Raw/Events; line numbers; search; JSON fold/collapse + Fold all/Unfold all; JSON filter path (`data.items[0].name`, wildcard `[*]`); copy/save; truncated banner; ảnh/HTML preview có kiểm soát. Tree: mỗi key một dòng, màu theo type, container đóng hiện `N items`/`N keys`, action "Set as variable". Events (chỉ body SSE/NDJSON): mỗi frame một dòng — index, event name, `id`/`retry`, payload JSON pretty-print, frame chưa kết thúc đánh dấu *in flight*; tự cuộn theo tail, **Jump to latest** khi user cuộn lên; live buffer giới hạn 256KB |
 | Headers | Bảng key/value read-only + copy all; header nhạy cảm hiển thị mask? (response header không phải secret của user — hiển thị bình thường, trừ Set-Cookie mask value) |
 | Cookies | Danh sách cookie response này set (name/value/domain/path/flags); hover mỗi row có "Set as variable"; quản lý toàn bộ jar ở Settings → Data → Manage cookies |
 | Tests | Summary `2 passed / 1 failed`; nhóm theo source; lỗi mở rộng được |
@@ -260,7 +265,9 @@ body lưu exact bytes kể cả binary).
 Trạng thái:
 
 - Chưa gửi: empty state "Send a request to see the response" + hint `Ctrl+Enter`.
-- Đang gửi: header row shimmer + timer + Cancel; body skeleton.
+- Đang gửi: header row shimmer + timer + Cancel; body skeleton. Body SSE/NDJSON thì thay
+  skeleton bằng danh sách Events tăng dần (badge `streaming`), frame mới append mà không
+  làm nhảy layout.
 - Lỗi: card với code (NETWORK/TIMEOUT/TLS…), message, hint (kiểm tra DNS/proxy/TLS),
   "Copy details", "Retry".
 - Body truncated: banner cam "Response exceeded 50MB and was truncated" + link Settings/Save.
@@ -296,6 +303,78 @@ Trạng thái:
 - **cURL:** sinh lệnh từ request hiện tại (variables đã resolve, auth hiệu lực, body mode,
   redirect/TLS/timeout); chỉ hiện icon copy ở header. Không persist lệnh.
 
+## 10.2 Collection runner
+
+- Context menu collection/folder có **Run collection…** / **Run folder…** → mở
+  `RunnerScreen` chiếm vùng chính (thay `RequestWorkspace`), aria-label
+  `Run <tên scope>`. Đây là view thật, không phải overlay: mọi thứ đưa một request lên màn
+  hình (palette, click tab, nút **View**) gọi `leave()` để trả workspace, còn run vẫn chạy.
+- **Plan picker chiếm luôn slot sidebar** (`[data-runner-plan-panel]`, thay `Sidebar` khi
+  `runner.open && runner.target`): cùng width `260px`/`280px`, cùng state
+  `layout.sidebarCollapsed` nên **Ctrl+B**, nút **Hide sidebar** trong header panel và rail
+  **Show sidebar** thu/phóng đúng như sidebar thư viện. Library tree không hiển thị song song.
+- Trong panel: folder row với checkbox tri-state (`đã chọn/số request dưới folder`) và request
+  row dạng leaf, đúng thứ tự cây, độ thụt lề theo depth; folder ở trên scope chạy không liệt kê
+  vì chỉ là inheritance context. Header panel có **All** / **None**, footnote `x/y selected` và
+  `N non-HTTP skipped`. Request khác protocol vẫn hiện nhưng checkbox disabled + tooltip,
+  không bao giờ vào plan.
+- Selection lưu theo target trong `ui-state.json` (`runner.selections`, key
+  `<collectionId>:<folderId|root>`); `null` = chạy hết scope (kể cả request thêm sau) nên chỉ
+  lưu khi chọn bớt. Mở lại màn hình sau restart giữ nguyên lựa chọn; id của request đã xóa
+  bị loại khi hydrate.
+- Đầu vùng chính là options gọn một dòng: **Iterations**, **Delay (ms)**, **Retries**, checkbox
+  **Stop on failure** — disabled khi run đang chạy để không đổi kế hoạch giữa chừng. Selection
+  rỗng → toast `Select at least one request to run`, run không bắt đầu.
+- Header có segment control gọn (`[data-runner-views]`) **Report | Runs (n)**; `n` là số run đã
+  lưu của collection hiện tại. Đổi sang Runs chỉ gọi IPC `runs_list` một lần (`runsLoaded`),
+  đổi lại Report giữ nguyên bảng step đang xem.
+- Thanh progress 4px: xanh `--success` khi chưa có fail, đỏ `--danger` khi có; footnote
+  footer hiển thị `N request · M iteration` theo đúng số đang chọn lúc idle và
+  `done/planSize steps` khi chạy.
+- Chips summary: `total steps`, `passed`, `failed`, `x assertions passed · y failed` và chip
+  timing (`[data-runner-timing]`) `avg … · p50 … · p95 …` — chỉ tính trên step pass, vì một
+  step timeout hay connection refused chiếm hết retry budget nên trung bình sẽ phản ánh thời
+  gian chờ thay vì dịch vụ. Có step fail thì chip nối thêm `· N failed excluded`; chưa có step
+  pass nào → `no timing yet`. `durationMs` lấy từ wall-clock
+  `runStartedAt → runEndedAt`, không phải tổng thời gian step.
+- Bảng report chiếm phần thân màn hình, header dính trên, mỗi dòng là một step:
+  `# | Request | Status | Time | Size | Tests | View`. Dòng fail nền
+  `bg-[var(--danger)]/10`; `×N` cạnh tên khi có retry; `no tests` khi request không có
+  assertion. Status là code lỗi khi transport fail, không phải HTTP status.
+- Danh sách render 300 dòng cuối (bản đầy vẫn tính đủ trong summary) và tự bám đáy;
+  scroll lên thì dừng bám đáy. Chỉ 200 response mới nhất được giữ trong bộ nhớ — row cũ
+  hơn vẫn hiện số liệu nhưng nút **View** disabled kèm giải thích ở footnote.
+- **View** mở response của step sang tab request riêng (`<name> · iteration N`) qua đúng
+  đường mở tab thủ công, không chạy lại request, đồng thời trả màn hình về workspace.
+- Footer: **Run** / **Run again** khi idle, **Pause** + **Stop** khi đang chạy
+  (**Resume** thay Pause khi đang tạm), và **Close runner** để ẩn màn hình. Pause không hủy
+  request đang bay; Stop thì có.
+- Khi runner bị ẩn mà run chưa xong, status bar hiện pill `Runner · <scope> · done/total`
+  (hoặc `x/y passed` khi đã dừng); bấm pill để mở lại report đúng lúc, bấm **×** để
+  `dismiss()` — dừng run và bỏ báo cáo.
+- Kết thúc run (done/stopped) bắn một toast summary không chặn; không có modal bắt OK. Toast
+  được nâng cao hơn footer runner (§15) nên không chiếm mất nút Run/Stop.
+- Tab **Runs** (`[data-runner-runs]`): bảng `Compare | Started | Scope | Steps | Assertions |
+  Avg | Δ avg | Took | Delete`, mới nhất lên trước, mỗi dòng `data-saved-run=<id>`. Scope là
+  `label` lúc chạy (đổi tên collection sau này không mất nhãn), kèm marker `stopped` và
+  `this run` cho đúng run đang xem ở Report. Steps = `passed/total` (nền đỏ khi có fail),
+  Assertions = `passed/total` hoặc `—`. Avg `—` khi run không có step pass nào (Took vẫn là
+  wall-clock của cả run).
+  Header dòng trên ghi `N saved run · keeps the newest M per collection or folder`, và nếu
+  Settings đang tắt ghi run thì có cảnh báo vàng `Saving is switched off in Settings…`.
+- **Δ avg** so với run baseline (run cũ hơn trong 2 run đang tick); chưa tick đủ 2 → `—`.
+  Tick 1 run → hint `Tick one more run to see a step-by-step comparison`; tick đủ 2 → bảng
+  diff (`[data-run-diff]`) `<baseline label · time> → <candidate label · time>` với chip
+  `avg … → … (+…)`, `p95 … → …`, và bảng theo request `Request | Status | Time | Δ time |
+  Tests`; step chỉ có ở một run hiện `only in baseline` / `only in this run`. Dòng đổi status
+  nền đỏ; chậm hơn mà cùng outcome thì Δ time đỏ/vàng. Vì so sánh chỉ công bằng khi điều kiện
+  giống nhau, diff in một dòng note những gì đã đổi: environment, `iterations/delay/retries/
+  stop on failure`, số step trong plan, nhãn scope.
+- Nút **Delete** trên từng dòng xoá một run không cần hỏi (dễ tạo lại); nút **Clear runs**
+  trong header xoá toàn bộ run của collection thì bắt buộc confirm qua dialog
+  `Clear saved runs?`. Cả hai đường đều toast khi IPC lỗi, không modal.
+- Không xuất JUnit/JSON, không CLI runner, chưa có chạy đồng thời — xem roadmap M5e.
+
 ## 11. Import / Export
 
 **Import:**
@@ -323,6 +402,7 @@ Trạng thái:
 | General | Theme (System/Dark/Light), startup (restore tabs — luôn bật v1), max response size |
 | Network | Proxy mode + URL + noProxy, default timeout, follow redirects, verify TLS (warning), HTTP/2 |
 | History | Record request history, max entries; redaction notice |
+| Runs | Record collection runs, runs kept per collection/folder (1–500); metadata-only notice |
 | Scripts | Timeout ms, allow `pm.sendRequest`, scripts enabled toàn cục |
 | Data | Library path + Change… (copy/switch), Open library folder, Open data folder, Manage cookies, Clear history, Export diagnostics |
 | About | Version, build, license, link repo, "No telemetry" statement |
@@ -384,8 +464,9 @@ JSON filter/fold không áp dụng cho response binary.
 
 ## 15. Feedback & trạng thái
 
-- **Toast:** góc dưới phải, 4s, có action khi phù hợp (Undo cho reorder? v1: không undo,
-  có "Retry" cho save lỗi).
+- **Toast:** góc dưới phải (`[data-toaster]`), TTL 3.5s, có action khi phù hợp (Undo cho
+  reorder? v1: không undo, có "Retry" cho save lỗi). Khi runner screen đang mở, stack nâng lên
+  `bottom-[74px]` để không che nút Run/Stop ở footer màn hình runner.
 - **Autosave indicator:** icon nhỏ trên tab bar: chấm vàng (dirty) → spinner (saving) →
   biến mất; tooltip "All changes saved".
 - **Confirm:** xóa collection/folder/request, clear history, đổi library, export secret.

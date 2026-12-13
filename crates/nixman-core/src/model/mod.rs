@@ -6,6 +6,7 @@ pub mod environment;
 pub mod history;
 pub mod request;
 pub mod response;
+pub mod runs;
 pub mod settings;
 
 pub use collection::{
@@ -22,6 +23,7 @@ pub use response::{
     BodyBytesResponse, BodyKind, BodyTextResponse, ResponseBody, ResponseEnvelope, ResponseHeader,
     Timings,
 };
+pub use runs::{RunOptionsSnapshot, RunPlanInfo, RunRecord, RunStats, RunStepRecord};
 pub use settings::AppSettings;
 
 pub fn new_id() -> String {

@@ -13,13 +13,14 @@ import {
   Variable,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { formatBytes, formatMs, prettyBody } from "@/lib/format";
 import { saveResponseBody } from "@/lib/ipc/http";
 import { filterJson } from "@/lib/jsonFilter";
 import { suggestVariableName } from "@/lib/jsonTree";
 import { responsePreviewKind } from "@/lib/responsePreview";
+import { streamKindForMime } from "@/lib/stream";
 import { responseFileName } from "@/lib/responseFileName";
 import { resolveSavePath } from "@/lib/savePaths";
 import { useLayoutStore } from "@/stores/layout";
@@ -30,10 +31,11 @@ import { useToastStore } from "@/stores/toast";
 import { CodeViewer, type CodeViewerHandle } from "./CodeViewer";
 import { JsonFilterInput } from "./JsonFilterInput";
 import { JsonTree } from "./JsonTree";
+import { StreamView } from "./StreamView";
 import { VisualPreview } from "./VisualPreview";
 
 type Panel = "body" | "headers" | "cookies" | "tests" | "console";
-type View = "pretty" | "raw" | "preview" | "tree";
+type View = "pretty" | "raw" | "preview" | "tree" | "events";
 
 export function ResponsePane({
   onSetVariable,
@@ -56,6 +58,19 @@ export function ResponsePane({
   const [selectedPanel, setSelectedPanel] = useState<Panel>("body");
   const [view, setView] = useState<View>("pretty");
   const viewerRef = useRef<CodeViewerHandle>(null);
+  const streamKind =
+    response?.streamKind ?? streamKindForMime(response?.envelope?.body.mime ?? null);
+  const streamKey = `${response?.envelope?.requestId ?? ""}:${response?.startedAt ?? ""}`;
+  const autoStreamed = useRef<string | null>(null);
+
+  // A stream should land on the frame list instead of dropping back to the text
+  // view once it finishes, but only the first time per response.
+  useEffect(() => {
+    if (streamKind && autoStreamed.current !== streamKey) {
+      autoStreamed.current = streamKey;
+      setView("events");
+    }
+  }, [streamKind, streamKey]);
 
   if (!tab || !response) {
     return null;
@@ -84,12 +99,19 @@ export function ResponsePane({
   const canPreview = Boolean(previewKind) && (!isHistory || previewKind === "html");
   const jsonBody =
     envelope?.body.kind === "text" && isJsonBody(rawText, envelope?.body.mime ?? null);
+  // Once the body is complete it is authoritative; the live buffer may have been capped.
+  const streamText = response.phase === "success" ? rawText : response.streamText;
   // Only a view the current body cannot show falls back, so pretty, raw and the
   // preview-only choices keep working independently.
   const activeView: View =
-    (view === "preview" && !canPreview) || (view === "tree" && !jsonBody) ? "pretty" : view;
-  const textViews: View[] =
+    (view === "preview" && !canPreview) ||
+    (view === "tree" && !jsonBody) ||
+    (view === "events" && !streamKind)
+      ? "pretty"
+      : view;
+  const baseViews: View[] =
     jsonBody && onSetVariable ? ["pretty", "tree", "raw"] : ["pretty", "raw"];
+  const textViews: View[] = streamKind ? [...baseViews, "events"] : baseViews;
   const availableViews: View[] =
     envelope?.body.kind === "text"
       ? canPreview
@@ -227,50 +249,69 @@ export function ResponsePane({
           ) : null}
 
           {response.phase === "loading" ? (
-            <div className="flex flex-1 flex-col gap-2 p-4">
-              <div className="h-3 w-2/3 animate-pulse rounded bg-[var(--surface-2)]" />
-              <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--surface-2)]" />
-              <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--surface-2)]" />
-              <div className="h-3 w-1/3 animate-pulse rounded bg-[var(--surface-2)]" />
-              <p className="mt-2 text-[10px] text-[var(--text-faint)]">
-                {response.status
-                  ? "Headers received, downloading body…"
-                  : "Waiting for the server…"}
-              </p>
-            </div>
+            streamKind ? (
+              <StreamView
+                kind={streamKind}
+                text={response.streamText}
+                live
+                truncated={response.streamTruncated}
+              />
+            ) : (
+              <div className="flex flex-1 flex-col gap-2 p-4">
+                <div className="h-3 w-2/3 animate-pulse rounded bg-[var(--surface-2)]" />
+                <div className="h-3 w-1/2 animate-pulse rounded bg-[var(--surface-2)]" />
+                <div className="h-3 w-3/4 animate-pulse rounded bg-[var(--surface-2)]" />
+                <div className="h-3 w-1/3 animate-pulse rounded bg-[var(--surface-2)]" />
+                <p className="mt-2 text-[10px] text-[var(--text-faint)]">
+                  {response.status
+                    ? "Headers received, downloading body…"
+                    : "Waiting for the server…"}
+                </p>
+              </div>
+            )
           ) : null}
 
           {response.phase === "error" && response.error ? (
-            <div className="flex-1 overflow-auto p-3">
-              <div
-                className={`rounded-md border p-3 ${
-                  response.error.code === "CANCELLED"
-                    ? "border-[var(--warning)]/40 bg-[var(--warning)]/10"
-                    : "border-[var(--danger)]/40 bg-[var(--danger)]/10"
-                }`}
-              >
-                <div className="font-mono text-[10px] font-semibold tracking-wide text-[var(--text-muted)]">
-                  {response.error.code}
-                </div>
-                <p className="mt-1 text-[12px] leading-5 text-[var(--text)]">
-                  {response.error.message}
-                </p>
-                <div className="mt-3 flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => void send()}
-                    className="flex h-[26px] items-center gap-1.5 rounded-md border border-[var(--border-strong)] px-2 text-[11px] text-[var(--text)] hover:bg-[var(--surface-2)]"
-                  >
-                    <RefreshCw size={11} />
-                    Retry
-                  </button>
-                  {response.error.retryable ? (
-                    <span className="text-[10px] text-[var(--text-faint)]">
-                      Safe to retry
-                    </span>
-                  ) : null}
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="shrink-0 p-3">
+                <div
+                  className={`rounded-md border p-3 ${
+                    response.error.code === "CANCELLED"
+                      ? "border-[var(--warning)]/40 bg-[var(--warning)]/10"
+                      : "border-[var(--danger)]/40 bg-[var(--danger)]/10"
+                  }`}
+                >
+                  <div className="font-mono text-[10px] font-semibold tracking-wide text-[var(--text-muted)]">
+                    {response.error.code}
+                  </div>
+                  <p className="mt-1 text-[12px] leading-5 text-[var(--text)]">
+                    {response.error.message}
+                  </p>
+                  <div className="mt-3 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void send()}
+                      className="flex h-[26px] items-center gap-1.5 rounded-md border border-[var(--border-strong)] px-2 text-[11px] text-[var(--text)] hover:bg-[var(--surface-2)]"
+                    >
+                      <RefreshCw size={11} />
+                      Retry
+                    </button>
+                    {response.error.retryable ? (
+                      <span className="text-[10px] text-[var(--text-faint)]">
+                        Safe to retry
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
               </div>
+              {streamKind && response.streamText ? (
+                <StreamView
+                  kind={streamKind}
+                  text={response.streamText}
+                  live={false}
+                  truncated={response.streamTruncated}
+                />
+              ) : null}
             </div>
           ) : null}
 
@@ -338,7 +379,9 @@ export function ResponsePane({
                         {value}
                       </button>
                     ))}
-                    {envelope.body.kind === "text" && activeView !== "preview" ? (
+                    {envelope.body.kind === "text" &&
+                    activeView !== "preview" &&
+                    activeView !== "events" ? (
                       <>
                         {activeView !== "tree" ? (
                           <>
@@ -504,7 +547,14 @@ export function ResponsePane({
                     </div>
                   ) : null}
 
-                  {activeView === "preview" && canPreview ? (
+                  {activeView === "events" && streamKind ? (
+                    <StreamView
+                      kind={streamKind}
+                      text={streamText}
+                      live={false}
+                      truncated={response.streamTruncated}
+                    />
+                  ) : activeView === "preview" && canPreview ? (
                     <VisualPreview
                       key={`${envelope.requestId}:${previewKind ?? "none"}`}
                       requestId={envelope.requestId}

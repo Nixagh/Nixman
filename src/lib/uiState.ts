@@ -30,6 +30,7 @@ export function buildUiState(
   activeTabId: string | null,
   expandedIds: string[],
   scrubSecrets = false,
+  runnerSelections: Record<string, string[]> = {},
 ): PersistedUiState {
   return {
     schemaVersion: 1,
@@ -77,6 +78,7 @@ export function buildUiState(
       },
     })),
     sidebar: { expandedIds },
+    runner: { selections: runnerSelections },
   };
 }
 
@@ -104,11 +106,22 @@ export function parseUiState(raw: string | null): PersistedUiState | null {
     const activeTabId =
       typeof parsed.activeTabId === "string" ? parsed.activeTabId : null;
 
+    const runner = isRecord(parsed.runner) ? parsed.runner : {};
+    const selections: Record<string, string[]> = {};
+    if (isRecord(runner.selections)) {
+      for (const [key, ids] of Object.entries(runner.selections)) {
+        if (Array.isArray(ids)) {
+          selections[key] = ids.filter((id): id is string => typeof id === "string");
+        }
+      }
+    }
+
     return {
       schemaVersion: 1,
       activeTabId,
       tabs,
       sidebar: { expandedIds },
+      runner: { selections },
     };
   } catch {
     return null;

@@ -427,8 +427,34 @@ function countRequestsIn(items: Item[]): number {
   return count;
 }
 
-export type FolderOption = { id: string; label: string };
+export type OrderedRequest = { request: Request; folders: Folder[] };
 
+/**
+ * Requests in tree order with the folders that contain them (outer → inner), which is
+ * the same inheritance chain the variable and script resolvers use. Restricting to a
+ * `folderId` keeps ancestor folders so a folder run resolves like opening it by hand.
+ */
+export function requestsInOrder(
+  collection: Collection,
+  folderId?: string | null,
+): OrderedRequest[] {
+  const out: OrderedRequest[] = [];
+  const walk = (items: Item[], chain: Folder[]) => {
+    for (const item of items) {
+      if (item.type === "request") {
+        if (!folderId || chain.some((folder) => folder.id === folderId)) {
+          out.push({ request: item, folders: chain });
+        }
+      } else {
+        walk(item.items, [...chain, item]);
+      }
+    }
+  };
+  walk(collection.items, []);
+  return out;
+}
+
+export type FolderOption = { id: string; label: string };
 export function listFolders(collection: Collection): FolderOption[] {
   const options: FolderOption[] = [];
   const walk = (items: Item[], prefix: string) => {

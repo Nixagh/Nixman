@@ -7,6 +7,7 @@ import {
   useLibraryStore,
 } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
+import { useRunnerStore } from "@/stores/runner";
 
 /** Debounced persistence of tabs, drafts and sidebar expansion into ui-state.json. */
 export function useUiStateSync(): void {
@@ -18,13 +19,20 @@ export function useUiStateSync(): void {
   const tabs = useRequestStore((state) => state.tabs);
   const keychainEnabled = useLibraryStore((state) => state.settings?.keychainEnabled === true);
   const activeTabId = useRequestStore((state) => state.activeTabId);
+  const runnerSelections = useRunnerStore((state) => state.selections);
 
   useEffect(() => {
     if (!ready || changingApplicationData) {
       return;
     }
 
-    const payload = buildUiState(tabs, activeTabId, expandedIds, keychainEnabled);
+    const payload = buildUiState(
+      tabs,
+      activeTabId,
+      expandedIds,
+      keychainEnabled,
+      runnerSelections,
+    );
     const stateJson = JSON.stringify(payload, null, 2);
     rememberUiState(stateJson);
     const timer = window.setTimeout(() => {
@@ -36,5 +44,13 @@ export function useUiStateSync(): void {
     }, 500);
 
     return () => window.clearTimeout(timer);
-  }, [ready, changingApplicationData, tabs, activeTabId, expandedIds, keychainEnabled]);
+  }, [
+    ready,
+    changingApplicationData,
+    tabs,
+    activeTabId,
+    expandedIds,
+    keychainEnabled,
+    runnerSelections,
+  ]);
 }

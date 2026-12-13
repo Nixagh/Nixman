@@ -61,6 +61,8 @@
 | 2026-11-21 | CLI runner ngoài scope v1 | Chưa cần CI/CD ở bản đầu; core vẫn tách crate để tái sử dụng | CLI ngay từ đầu |
 | 2026-11-21 | Giữ native titlebar, không lặp branding trong webview | Tránh trùng icon/tên, giữ Snap Layouts và system menu của Windows | Custom titlebar (để M6) |
 | 2026-11-21 | GraphQL v1.0 (M3), WebSocket v1.1 (M5b), gRPC v2.0 (M7); gRPC dùng local `.proto` trước | Giữ HTTP cốt lõi ổn định, tránh rủi ro transport mới trong v1; xem 08-protocols.md | Dồn cả 3 vào v1.0 (+4–6 tuần) |
+| 2026-12-13 | Batch 3 chỉ làm SSE/NDJSON streaming + collection runner trong app; gRPC tách sang nhánh `feature/m7-grpc` cho v2.0 | 08-protocols.md ước tính gRPC 10–15 ngày và cần crate transport mới; streaming và runner dùng hằng ngày nên tới trước | Gộp gRPC vào batch 3 (delay streaming/runner) |
+| 2026-12-13 | Runner vòng lặp đặt ở TS store, Rust vẫn gửi từng request; không xuất JUnit/JSON, không CLI runner ở batch này | Tái dùng đúng đường `send()` (auth kế thừa, biến theo scope, pre-request/tests) thay vì nhân bản trong Rust; CI runner tách backlog riêng | Nhân bản engine runner trong Rust (logic phân kỳ) hoặc runner CLI ngay |
 
 ## Nguyên tắc thiết kế
 
