@@ -201,6 +201,7 @@ export type Collection_Deserialize = {
 	auth?: Auth_Deserialize,
 	scripts?: Scripts_Deserialize,
 	items?: Item_Deserialize[],
+	protoFiles?: ProtoFile[],
 };
 
 export type Collection_Serialize = {
@@ -213,6 +214,7 @@ export type Collection_Serialize = {
 	auth: Auth_Serialize,
 	scripts: Scripts_Serialize,
 	items: Item_Serialize[],
+	protoFiles?: ProtoFile[],
 };
 
 export type CookieInfo = CookieInfo_Serialize | CookieInfo_Deserialize;
@@ -298,6 +300,30 @@ export type FormEntry_Serialize = {
 	enabled: boolean,
 	type: string,
 };
+
+export type GrpcConfig = GrpcConfig_Serialize | GrpcConfig_Deserialize;
+
+export type GrpcConfig_Deserialize = {
+	service?: string,
+	method?: string,
+	protoFileIds?: string[],
+	message?: string,
+	metadata?: HeaderEntry_Deserialize[],
+	deadlineMs?: number,
+	streaming?: GrpcMethodKind,
+};
+
+export type GrpcConfig_Serialize = {
+	service: string,
+	method: string,
+	protoFileIds: string[],
+	message: string,
+	metadata: HeaderEntry_Serialize[],
+	deadlineMs: number,
+	streaming: GrpcMethodKind,
+};
+
+export type GrpcMethodKind = "unary" | "serverStreaming" | "clientStreaming" | "bidiStreaming";
 
 export type HeaderEntry = HeaderEntry_Serialize | HeaderEntry_Deserialize;
 
@@ -581,6 +607,13 @@ export type PostmanExportWarning = {
 	message: string,
 };
 
+export type ProtoFile = {
+	id: string,
+	name: string,
+	content: string,
+	sizeBytes: number,
+};
+
 export type Request = Request_Serialize | Request_Deserialize;
 
 export type RequestBody = RequestBody_Serialize | RequestBody_Deserialize;
@@ -652,6 +685,7 @@ export type Request_Deserialize = {
 	auth?: Auth_Deserialize,
 	scripts?: Scripts_Deserialize,
 	settings?: RequestSettings_Deserialize,
+	grpc?: GrpcConfig_Deserialize | null,
 };
 
 export type Request_Serialize = {
@@ -666,6 +700,7 @@ export type Request_Serialize = {
 	auth: Auth_Serialize,
 	scripts: Scripts_Serialize,
 	settings: RequestSettings_Serialize,
+	grpc?: GrpcConfig_Serialize,
 };
 
 export type ResponseBody = ResponseBody_Serialize | ResponseBody_Deserialize;

@@ -6,6 +6,7 @@
 //! plain temp directories.
 
 pub mod error;
+pub mod grpc;
 pub mod http;
 pub mod model;
 pub mod oauth2;

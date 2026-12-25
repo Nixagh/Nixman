@@ -10,8 +10,9 @@ pub mod runs;
 pub mod settings;
 
 pub use collection::{
-    Auth, Collection, CollectionExportReport, Folder, Item, OAuth2Config, PathVariable, Request,
-    RequestProtocol, RequestSettings, Scripts, UrlSpec, Variable,
+    Auth, Collection, CollectionExportReport, Folder, GrpcConfig, GrpcMethodKind, Item,
+    OAuth2Config, PathVariable, ProtoFile, Request, RequestProtocol, RequestSettings, Scripts,
+    UrlSpec, Variable,
 };
 pub use cookie::{CookieInfo, ResponseCookie};
 pub use environment::{Environment, LibrarySnapshot};
