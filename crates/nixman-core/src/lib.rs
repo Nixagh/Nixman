@@ -15,6 +15,7 @@ pub mod postman;
 pub mod script;
 pub mod secrets;
 pub mod storage;
+pub mod tls;
 pub mod vars;
 pub mod ws;
 

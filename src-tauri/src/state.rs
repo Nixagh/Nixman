@@ -6,6 +6,7 @@ use std::{
 
 use crate::oauth2::{OAuth2Service, ReqwestTransport};
 use nixman_core::{
+    grpc::CompiledProtos,
     http::HttpEngine,
     model::{BodyKind, ResponseEnvelope},
     secrets::{OsSecretStore, SecretStore},
@@ -38,6 +39,7 @@ pub struct AppState {
     pub cancellations: Arc<Mutex<HashMap<String, CancellationToken>>>,
     pub ws_connections: Arc<Mutex<HashMap<String, Arc<WsHandle>>>>,
     pub ws_connect_lock: Arc<tokio::sync::Mutex<()>>,
+    pub grpc_protos: Arc<Mutex<HashMap<String, Arc<CompiledProtos>>>>,
     cache: Arc<Mutex<ResponseCache>>,
     pub responses_dir: PathBuf,
     pub config_dir: PathBuf,
@@ -84,6 +86,7 @@ impl AppState {
             cancellations: Arc::new(Mutex::new(HashMap::new())),
             ws_connections: Arc::new(Mutex::new(HashMap::new())),
             ws_connect_lock: Arc::new(tokio::sync::Mutex::new(())),
+            grpc_protos: Arc::new(Mutex::new(HashMap::new())),
             cache: Arc::new(Mutex::new(ResponseCache::default())),
             responses_dir,
             config_dir: app.path().app_config_dir()?,

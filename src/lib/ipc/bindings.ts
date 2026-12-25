@@ -21,6 +21,13 @@ export const commands = {
 	wsConnect: (connectionId: string, spec: WsConnectSpec_Deserialize, variables: HeaderEntry_Deserialize[], onEvent: Channel<WsEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("ws_connect", { connectionId, spec, variables, onEvent }, options),
 	wsSend: (connectionId: string, message: WsMessage, options?: InvokeOptions) => __TAURI_INVOKE<null>("ws_send", { connectionId, message }, options),
 	wsClose: (connectionId: string, code: number | null, reason: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("ws_close", { connectionId, code, reason }, options),
+	/**  Compiles the `.proto` text of one scope and returns the service tree for the picker. */
+	grpcLoadProtos: (scopeId: string, files: ProtoFile[], options?: InvokeOptions) => __TAURI_INVOKE<ProtoCatalog>("grpc_load_protos", { scopeId, files }, options),
+	/**
+	 *  Runs one unary or server-streaming call. The gRPC status stays a result, so a
+	 *  PERMISSION_DENIED answer reaches the UI as a response, not as a failed command.
+	 */
+	grpcInvoke: (requestId: string, scopeId: string, spec: GrpcCallSpec_Deserialize, variables: HeaderEntry_Deserialize[], onEvent: Channel<GrpcEvent>, options?: InvokeOptions) => __TAURI_INVOKE<GrpcCallResult>("grpc_invoke", { requestId, scopeId, spec, variables, onEvent }, options),
 	oauth2Authorize: (config: OAuth2Config_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OAuth2Result_Serialize>("oauth2_authorize", { config }, options),
 	oauth2Cancel: (flowId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("oauth2_cancel", { flowId }, options),
 	oauth2Refresh: (config: OAuth2Config_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OAuth2Result_Serialize>("oauth2_refresh", { config }, options),
@@ -301,6 +308,50 @@ export type FormEntry_Serialize = {
 	type: string,
 };
 
+/**
+ *  Terminal state of a call. A non-OK gRPC status is data, not an IPC failure,
+ *  so the response pane can show status and trailers the way `grpcurl` does.
+ */
+export type GrpcCallResult = {
+	code: number,
+	status: string,
+	statusMessage: string,
+	messageCount: number,
+	totalBytes: number,
+	durationMs: number,
+	streaming: GrpcMethodKind,
+	headers: ResponseHeader[],
+	trailers: ResponseHeader[],
+	truncated: boolean,
+};
+
+/**  One gRPC call. The descriptors stay in the shell, so the payload travels as JSON text. */
+export type GrpcCallSpec = GrpcCallSpec_Serialize | GrpcCallSpec_Deserialize;
+
+/**  One gRPC call. The descriptors stay in the shell, so the payload travels as JSON text. */
+export type GrpcCallSpec_Deserialize = {
+	url: string,
+	service: string,
+	method: string,
+	message?: string,
+	metadata?: HeaderEntry_Deserialize[],
+	deadlineMs?: number,
+	streaming?: GrpcMethodKind,
+	verifyTls?: boolean,
+};
+
+/**  One gRPC call. The descriptors stay in the shell, so the payload travels as JSON text. */
+export type GrpcCallSpec_Serialize = {
+	url: string,
+	service: string,
+	method: string,
+	message: string,
+	metadata: HeaderEntry_Serialize[],
+	deadlineMs: number,
+	streaming: GrpcMethodKind,
+	verifyTls: boolean,
+};
+
 export type GrpcConfig = GrpcConfig_Serialize | GrpcConfig_Deserialize;
 
 export type GrpcConfig_Deserialize = {
@@ -323,7 +374,27 @@ export type GrpcConfig_Serialize = {
 	streaming: GrpcMethodKind,
 };
 
+export type GrpcEvent = { type: "responseHeaders"; headers: ResponseHeader[] } | { type: "message"; seq: number; json: string; sizeBytes: number; truncated: boolean } | { type: "trailers"; code: number; status: string; message: string; trailers: ResponseHeader[] } | { type: "error"; code: string; message: string; retryable: boolean };
+
+export type GrpcMethodInfo = {
+	name: string,
+	fullName: string,
+	path: string,
+	inputType: string,
+	outputType: string,
+	kind: GrpcMethodKind,
+	supported: boolean,
+	sampleRequestJson: string,
+};
+
 export type GrpcMethodKind = "unary" | "serverStreaming" | "clientStreaming" | "bidiStreaming";
+
+export type GrpcServiceInfo = {
+	fullName: string,
+	name: string,
+	package: string,
+	methods: GrpcMethodInfo[],
+};
 
 export type HeaderEntry = HeaderEntry_Serialize | HeaderEntry_Deserialize;
 
@@ -607,11 +678,23 @@ export type PostmanExportWarning = {
 	message: string,
 };
 
+export type ProtoCatalog = {
+	files: ProtoFileSummary[],
+	services: GrpcServiceInfo[],
+};
+
 export type ProtoFile = {
 	id: string,
 	name: string,
 	content: string,
 	sizeBytes: number,
+};
+
+export type ProtoFileSummary = {
+	name: string,
+	package: string,
+	servicesCount: number,
+	messagesCount: number,
 };
 
 export type Request = Request_Serialize | Request_Deserialize;

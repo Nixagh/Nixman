@@ -133,15 +133,26 @@ crates/nixman-core/src/
   - 1 connection/tab; đóng tab → close; reconnect thủ công ở v1.1.
 - gRPC: `tonic` + `prost` + `prost-reflect` + `protox` (compile `.proto` thuần Rust,
   không cần `protoc`).
-  - Commands: `grpc_load_protos`, `grpc_invoke`, `grpc_cancel`.
+  - Commands: `grpc_load_protos` (compile + trả `ProtoCatalog`, cache descriptor theo scope
+    trong RAM, tối đa 16 scope), `grpc_invoke`. Không có `grpc_cancel` — request id đi qua
+    registry cancellations dùng chung nên **Cancel** gọi `cancel_request` như HTTP/WS.
   - Events: `responseHeaders`, `message`, `trailers`, `error`.
   - Dynamic message từ descriptor; validate JSON theo schema trước khi gửi.
-- Giới hạn: 1 gRPC call đồng thời/tab (v2), response/stream cap tương tự HTTP.
+  - Chỉ unary + server streaming; client/bidi streaming trả `VALIDATION` ngay (v2.x).
+  - Status gRPC là dữ liệu: `PERMISSION_DENIED`, `UNIMPLEMENTED`, `INTERNAL`… vẫn là
+    `grpc_invoke` thành công để UI hiển thị status + trailers; chỉ connect/deadline/cancel
+    (và `UNAVAILABLE` trước khi có header) mới thành lỗi IPC.
+- Giới hạn: 6 call đồng thời toàn app (dùng `Semaphore` chung với HTTP); 10 MB/message,
+  1000 message và 32 MB cho một stream, message quá 1 MB chỉ đưa preview trong event.
 
 ### 4.2 Bảo mật
 
 - WebSocket: mặc định khuyến nghị `wss://`; `ws://` hiện cảnh báo; verify TLS mặc định bật.
-- gRPC: TLS mặc định; deadline bắt buộc > 0; metadata không log value nhạy cảm.
+- gRPC: TLS mặc định, tắt verify là chọn riêng cho từng request; deadline bắt buộc
+  100 ms–10 phút; metadata chỉ nhận ASCII in được (`-bin` chưa hỗ trợ) và key chồng với
+  header do transport đặt (`te`, `content-type`, `grpc-timeout`, `grpc-status`,
+  `grpc-message`, `host`) bị từ chối; value nhạy cảm đi qua biến keychain nên không bao giờ
+  nằm trong log hay event.
 - Proto compiler: giới hạn kích thước/số file/import depth; không đọc include ngoài bộ file
   user cung cấp (chống đọc filesystem tùy ý).
 - Frame/message lớn bị cắt kèm cảnh báo, không treo UI.

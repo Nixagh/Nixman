@@ -350,8 +350,26 @@ OpenAPI callbacks/webhooks/per-operation security, and virtualization >500 tree 
       write trong cùng một interaction.
 - [x] Bỏ CLI runner hẳn (quyết định 2026-12-13): runner chỉ trong app, export đã có đường
       ra file riêng nên không còn lý do giữ backlog CLI.
-- [ ] gRPC (M7) tách sang nhánh `feature/m7-grpc` cho v2.0 — xem quyết định 2026-12-13 ở
-      [README.md](README.md); lý do: docs ước tính 10–15 ngày và cần crate transport mới.
+### M7 — gRPC (nhánh `feature/m7-grpc`, v2.0)
+
+- [x] Đợt 1 — model + compiler: `protocol: "grpc"` vẫn ở schema v2 nên thư viện cũ mở lên
+      không cần migration; `protoFiles[]` nhúng nội dung `.proto` vào collection;
+      `nixman-core::grpc::compile_protos` compile từ chuỗi trong RAM bằng `protox` +
+      `prost-reflect` (không cần `protoc`, không đọc file ngoài danh sách user đưa),
+      kèm trần kích thước/số file/độ sâu import và `ProtoCatalog` cho service picker.
+- [x] Đợt 2 — transport + IPC: `nixman-core::grpc::invoke` chạy unary + server streaming
+      trên `tonic`, message động qua `BytesCodec` nên không sinh code; status gRPC là
+      **kết quả** chứ không phải lỗi lệnh, chỉ connect/deadline/cancel mới thành
+      `CoreError`; TLS mặc định bật, bỏ verify là lựa chọn từng request; deadline bắt buộc
+      trong 100 ms–10 phút; metadata chỉ nhận ASCII in được, `-bin` chưa hỗ trợ; stream
+      chặn ở 1000 message / 32 MB và phát event báo cắt. Lệnh mới `grpc_load_protos` +
+      `grpc_invoke` (event qua `Channel<GrpcEvent>`), huỷ dùng lại `cancel_request` vì
+      registry cancellations dùng chung; descriptor cache theo scope trong RAM (tối đa 16).
+      16 test integration với peer HTTP/2 viết tay (`tests/grpc_transport.rs`) bắt được
+      đúng đường dẫn gRPC và lỗi `poll_ready` mà test codec không thấy.
+- [ ] Đợt 3 — UI: `GrpcPane`, proto manager, service/method picker, message editor,
+      metadata + deadline, Invoke/Cancel, danh sách stream + status/trailers, spec UI QA
+      `grpc`.
 
 ## 5. Critical path & song song hóa
 
