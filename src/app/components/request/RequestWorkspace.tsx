@@ -5,6 +5,7 @@ import {
   ChevronsUpDown,
   Download,
   FileUp,
+  Play,
   Plug,
   Redo2,
   Save,
@@ -41,6 +42,12 @@ import {
   type CompositeKind,
 } from "@/lib/compositeValue";
 import { generateCurl } from "@/lib/curlGenerate";
+import {
+  buildGrpcCallSpec,
+  defaultGrpcDraft,
+  findCatalogMethod,
+  grpcInvokeBlocker,
+} from "@/lib/grpc";
 import { methodColor, HTTP_METHODS } from "@/lib/method";
 import { saveResponseBody } from "@/lib/ipc/http";
 import { responseFileName } from "@/lib/responseFileName";
@@ -61,6 +68,7 @@ import {
   type ScopeVariable,
 } from "@/lib/variables";
 import { useAuthEditorStore } from "@/stores/authEditor";
+import { useGrpcStore } from "@/stores/grpc";
 import { useLibraryStore } from "@/stores/library";
 import {
   useActiveTab,
@@ -71,7 +79,7 @@ import {
 import { useToastStore } from "@/stores/toast";
 import { useWebSocketStore } from "@/stores/websocket";
 import { buildWsConnectSpec } from "@/lib/websocket";
-import type { Item_Serialize } from "@/lib/ipc/bindings";
+import type { HeaderEntry_Deserialize, Item_Serialize } from "@/lib/ipc/bindings";
 
 import { ResponsePane } from "../response/ResponsePane";
 import { ScriptPairEditor } from "../scripts/ScriptPairEditor";
@@ -80,6 +88,10 @@ import { CompositeFieldsModal } from "../variables/CompositeFieldsModal";
 import { VariableDialog, type VariableScopeOption } from "../variables/VariableDialog";
 import { AuthEditor } from "./AuthEditor";
 import { BodyEntriesEditor } from "./BodyEntriesEditor";
+import { GrpcMessagePanel } from "./GrpcMessagePanel";
+import { GrpcMethodBar } from "./GrpcMethodBar";
+import { GrpcPane } from "./GrpcPane";
+import { GrpcProtosPanel } from "./GrpcProtosPanel";
 import { RequestInspector } from "./RequestInspector";
 import { ResponseSplitter } from "./ResponseSplitter";
 import { KeyValueEditor } from "./KeyValueEditor";
@@ -98,6 +110,13 @@ const TABS: Array<{ id: RequestTab; label: string }> = [
   { id: "body", label: "Body" },
   { id: "auth", label: "Auth" },
   { id: "scripts", label: "Scripts" },
+  { id: "settings", label: "Settings" },
+];
+
+const GRPC_TABS: Array<{ id: RequestTab; label: string }> = [
+  { id: "protos", label: "Protos" },
+  { id: "message", label: "Message" },
+  { id: "metadata", label: "Metadata" },
   { id: "settings", label: "Settings" },
 ];
 
@@ -125,6 +144,11 @@ export function RequestWorkspace() {
   const setGraphqlOperationName = useRequestStore(
     (state) => state.setGraphqlOperationName,
   );
+  const setGrpcService = useRequestStore((state) => state.setGrpcService);
+  const setGrpcMethod = useRequestStore((state) => state.setGrpcMethod);
+  const setGrpcMessage = useRequestStore((state) => state.setGrpcMessage);
+  const setGrpcMetadata = useRequestStore((state) => state.setGrpcMetadata);
+  const setGrpcDeadlineMs = useRequestStore((state) => state.setGrpcDeadlineMs);
   const setAuth = useRequestStore((state) => state.setAuth);
   const setRequestSettings = useRequestStore(
     (state) => state.setRequestSettings,
@@ -144,6 +168,12 @@ export function RequestWorkspace() {
   const wsConnect = useWebSocketStore((state) => state.connect);
   const wsReconnect = useWebSocketStore((state) => state.reconnect);
   const wsDisconnect = useWebSocketStore((state) => state.disconnect);
+  const grpcScope = useGrpcStore((state) =>
+    tab && tab.draft.protocol === "grpc" && tab.collectionId
+      ? state.scopes[tab.collectionId]
+      : undefined,
+  );
+  const grpcCall = useGrpcStore((state) => (tab ? state.calls[tab.id] : undefined));
 
   const collections = useLibraryStore((state) => state.collections);
   const environments = useLibraryStore((state) => state.environments);
@@ -200,7 +230,15 @@ export function RequestWorkspace() {
       }
       if (event.key === "Enter") {
         event.preventDefault();
-        void send();
+        const requestState = useRequestStore.getState();
+        const current = requestState.tabs.find(
+          (value) => value.id === requestState.activeTabId,
+        );
+        if (current?.draft.protocol === "grpc") {
+          void invokeActiveGrpc();
+        } else {
+          void send();
+        }
       } else if (event.key.toLowerCase() === "s") {
         event.preventDefault();
         void handleSave();
@@ -248,17 +286,39 @@ export function RequestWorkspace() {
     };
   }, [tabMenu]);
 
+  // The compile scope is the collection, not the tab, so switching between gRPC tabs of the same
+  // collection reuses the descriptors that are already loaded.
+  const grpcCollectionId = tab?.draft.protocol === "grpc" ? tab.collectionId : null;
+
+  useEffect(() => {
+    if (!grpcCollectionId) {
+      return;
+    }
+    const protoCollection = findCollection(collections, grpcCollectionId);
+    const files = protoCollection?.protoFiles ?? [];
+    if (!protoCollection || files.length === 0) {
+      return;
+    }
+    void useGrpcStore.getState().ensureProtos(protoCollection.id, files);
+  }, [grpcCollectionId, collections]);
+
   if (!tab) {
     return null;
   }
 
   const isWebSocket = tab.draft.protocol === "websocket";
-  const editorTabs = isWebSocket
-    ? TABS.filter((editorTab) => !["body", "scripts"].includes(editorTab.id))
-    : TABS;
+  const isGrpc = tab.draft.protocol === "grpc";
+  const grpcDraft = tab.draft.grpc ?? defaultGrpcDraft();
+  const editorTabs = isGrpc
+    ? GRPC_TABS
+    : isWebSocket
+      ? TABS.filter((editorTab) => !["body", "scripts"].includes(editorTab.id))
+      : TABS;
   const currentEditorTab = editorTabs.some((editorTab) => editorTab.id === tab.activeEditorTab)
     ? tab.activeEditorTab
-    : "headers";
+    : isGrpc
+      ? "message"
+      : "headers";
   const collection = findCollection(collections, tab.collectionId);
   const environment =
     environments.find((value) => value.id === activeEnvironmentId) ?? null;
@@ -335,17 +395,26 @@ export function RequestWorkspace() {
     folders: folderChain,
     collection,
   }).auth;
-  const curlPreview = isWebSocket
-    ? ""
-    : generateCurl({
-        ...tab.draft,
-        auth: effectiveAuth,
-        variables,
-      });
+  const curlPreview =
+    isWebSocket || isGrpc
+      ? ""
+      : generateCurl({
+          ...tab.draft,
+          auth: effectiveAuth,
+          variables,
+        });
   const wsSpec = isWebSocket
     ? buildWsConnectSpec(tab.draft, effectiveAuth)
     : null;
   const wsVariables = toHeaderEntries(variables);
+  const grpcCatalog = grpcScope?.catalog ?? null;
+  const grpcBlocker = isGrpc ? grpcInvokeBlocker(tab.draft, grpcCatalog) : null;
+  const grpcMethod = isGrpc
+    ? findCatalogMethod(grpcCatalog, grpcDraft.service, grpcDraft.method)
+    : null;
+  const enabledMetadata = isGrpc
+    ? grpcDraft.metadata.filter((row) => row.enabled && row.key.trim() !== "").length
+    : 0;
   const usedVariableKeys = new Set(
     collectUsedVariableKeys(tab.draft, [
       collection?.scripts.preRequest ?? "",
@@ -597,7 +666,11 @@ export function RequestWorkspace() {
       </div>
 
       <div className="flex h-[var(--toolbar-height)] shrink-0 items-center gap-2 border-b border-[var(--border)] bg-[var(--surface)] px-3">
-        {isWebSocket ? (
+        {isGrpc ? (
+          <span className="flex h-[26px] w-[88px] items-center justify-center rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 font-mono text-[11px] font-bold text-[var(--accent)]">
+            gRPC
+          </span>
+        ) : isWebSocket ? (
           <span className="flex h-[26px] w-[88px] items-center justify-center rounded-md border border-[var(--accent)]/40 bg-[var(--accent)]/10 font-mono text-[11px] font-bold text-[var(--accent)]">
             WS
           </span>
@@ -625,8 +698,14 @@ export function RequestWorkspace() {
           onChange={setUrl}
           variables={variables}
           onVariableClick={openVariable}
-          onPaste={isWebSocket ? undefined : importCurl}
-          placeholder={isWebSocket ? "wss://api.example.com/ws" : "https://api.example.com/users  —  or paste a cURL command"}
+          onPaste={isWebSocket || isGrpc ? undefined : importCurl}
+          placeholder={
+            isGrpc
+              ? "http://127.0.0.1:50051  —  host and port of the gRPC server"
+              : isWebSocket
+                ? "wss://api.example.com/ws"
+                : "https://api.example.com/users  —  or paste a cURL command"
+          }
           ariaLabel="Request URL"
           className="no-scrollbar h-[26px] min-w-0 flex-1 overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface-2)] focus-within:border-[var(--accent)]"
         />
@@ -667,7 +746,29 @@ export function RequestWorkspace() {
           <Save size={13} />
         </button>
 
-        {isWebSocket && wsSpec ? (
+        {isGrpc ? (
+          grpcCall && (grpcCall.phase === "invoking" || grpcCall.phase === "streaming") ? (
+            <button
+              type="button"
+              onClick={() => void useGrpcStore.getState().cancel(tab.id)}
+              className="h-[26px] min-w-[80px] rounded-md border border-[var(--danger)]/50 px-3 text-[11px] font-medium text-[var(--danger)] hover:bg-[var(--danger)]/10"
+            >
+              Cancel
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void invokeActiveGrpc()}
+              disabled={grpcBlocker !== null}
+              title={grpcBlocker ?? "Invoke (Ctrl+Enter)"}
+              aria-label="Invoke gRPC request"
+              className="flex h-[26px] min-w-[80px] items-center justify-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-[11px] font-semibold text-white hover:bg-[var(--accent-hover)] disabled:cursor-default disabled:opacity-40"
+            >
+              <Play size={12} />
+              Invoke
+            </button>
+          )
+        ) : isWebSocket && wsSpec ? (
           wsSession && ["connecting", "open", "closing"].includes(wsSession.phase) ? (
             <button
               type="button"
@@ -746,6 +847,19 @@ export function RequestWorkspace() {
       <div className="flex min-h-0 min-w-0 flex-1">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-[var(--surface)]">
+          {isGrpc ? (
+            <GrpcMethodBar
+              catalog={grpcCatalog}
+              grpc={grpcDraft}
+              loading={Boolean(grpcScope?.loading)}
+              compileError={
+                grpcScope?.error ? `${grpcScope.error.code}: ${grpcScope.error.message}` : null
+              }
+              onService={setGrpcService}
+              onMethod={setGrpcMethod}
+              onDeadline={setGrpcDeadlineMs}
+            />
+          ) : null}
           <div className="flex h-[var(--toolbar-height)] shrink-0 items-stretch gap-0.5 border-b border-[var(--border)] px-2">
             {editorTabs.map((editorTab) => {
               const active = editorTab.id === currentEditorTab;
@@ -754,7 +868,11 @@ export function RequestWorkspace() {
                   ? enabledParams
                   : editorTab.id === "headers"
                     ? enabledHeaders
-                    : 0;
+                    : editorTab.id === "metadata"
+                      ? enabledMetadata
+                      : editorTab.id === "protos"
+                        ? (collection?.protoFiles?.length ?? 0)
+                        : 0;
               return (
                 <button
                   key={editorTab.id}
@@ -794,11 +912,57 @@ export function RequestWorkspace() {
 
           <div
             className={`min-h-0 flex-1 ${
-              tab.activeEditorTab === "body" || tab.activeEditorTab === "scripts"
+              currentEditorTab === "body" ||
+              currentEditorTab === "scripts" ||
+              currentEditorTab === "protos" ||
+              currentEditorTab === "message"
                 ? "flex flex-col overflow-clip"
                 : "overflow-auto p-3"
             }`}
           >
+            {currentEditorTab === "protos" ? (
+              <GrpcProtosPanel
+                collectionId={collection?.id ?? null}
+                files={collection?.protoFiles ?? []}
+                catalog={grpcCatalog}
+                compileError={
+                  grpcScope?.error
+                    ? `${grpcScope.error.code}: ${grpcScope.error.message}`
+                    : null
+                }
+                variables={variables}
+                onVariableClick={openVariable}
+              />
+            ) : null}
+
+            {currentEditorTab === "message" ? (
+              <GrpcMessagePanel
+                message={grpcDraft.message}
+                sample={grpcMethod?.supported ? grpcMethod.sampleRequestJson : null}
+                variables={variables}
+                onChange={setGrpcMessage}
+                onVariableClick={openVariable}
+              />
+            ) : null}
+
+            {currentEditorTab === "metadata" ? (
+              <div className="flex flex-col gap-2">
+                <p className="text-[10px] text-[var(--text-faint)]">
+                  Metadata travels as HTTP/2 trailers-safe headers. Reserved names such as
+                  <code className="font-mono"> grpc-timeout</code> are set by the transport.
+                </p>
+                <KeyValueEditor
+                  rows={grpcDraft.metadata}
+                  onChange={setGrpcMetadata}
+                  variables={variables}
+                  onVariableClick={openVariable}
+                  rowLabel="Metadata"
+                  keyPlaceholder="authorization"
+                  valuePlaceholder="Bearer {{token}}"
+                />
+              </div>
+            ) : null}
+
             {currentEditorTab === "params" ? (
               <div className="flex flex-col gap-2">
                 <p className="text-[10px] text-[var(--text-faint)]">
@@ -910,7 +1074,16 @@ export function RequestWorkspace() {
         </div>
 
         {tab.responseCollapsed ? null : <ResponseSplitter />}
-        {isWebSocket && wsSpec ? (
+        {isGrpc ? (
+          <GrpcPane
+            tabId={tab.id}
+            blocker={grpcBlocker}
+            collapsed={tab.responseCollapsed}
+            onToggleCollapsed={useRequestStore.getState().toggleResponseCollapsed}
+            onInvoke={() => void invokeActiveGrpc()}
+            onCancel={() => void useGrpcStore.getState().cancel(tab.id)}
+          />
+        ) : isWebSocket && wsSpec ? (
           <WebSocketPane
             tabId={tab.id}
             spec={wsSpec}
@@ -925,7 +1098,7 @@ export function RequestWorkspace() {
         <RequestInspector
           variables={inspectorVariables}
           curl={curlPreview}
-          showCurl={!isWebSocket || import.meta.env.DEV}
+          showCurl={(!isWebSocket && !isGrpc) || import.meta.env.DEV}
           onSaveVariable={saveInspectorVariable}
           onEditVariable={openVariable}
         />
@@ -1325,5 +1498,70 @@ function BodyEditor({
       </p>
       </div>
     </div>
+  );
+}
+
+/** Variables for a tab's own scopes, so a keyboard Invoke resolves secrets like the panel does. */
+function grpcVariables(
+  collectionId: string | null,
+  requestId: string | null,
+): HeaderEntry_Deserialize[] {
+  const library = useLibraryStore.getState();
+  const home = collectionId
+    ? findCollection(library.collections, collectionId)
+    : null;
+  const environment =
+    library.environments.find((item) => item.id === library.activeEnvironmentId) ?? null;
+  const chain = home && requestId ? folderChainForRequest(home, requestId) : [];
+  return toHeaderEntries(
+    mergeVariables({
+      globals: library.globals,
+      collection: home?.variables ?? [],
+      folders: chain.map((folder) => ({
+        id: folder.id,
+        name: folder.name,
+        variables: folder.variables,
+      })),
+      environment: environment?.values ?? [],
+      environmentColor: environment?.color ?? null,
+    }),
+  );
+}
+
+async function invokeActiveGrpc(): Promise<void> {
+  const requestState = useRequestStore.getState();
+  const tab = requestState.tabs.find((value) => value.id === requestState.activeTabId);
+  if (!tab || tab.draft.protocol !== "grpc") {
+    return;
+  }
+  const grpc = useGrpcStore.getState();
+  const collectionId = tab.collectionId;
+  if (!collectionId) {
+    useToastStore
+      .getState()
+      .push("Save this request into a collection — its .proto files live there", "error");
+    return;
+  }
+  const home = findCollection(useLibraryStore.getState().collections, collectionId);
+  const files = home?.protoFiles ?? [];
+  if (files.length === 0) {
+    useToastStore.getState().push("Add the .proto files in the Protos tab first", "error");
+    return;
+  }
+  const catalog = await grpc.ensureProtos(collectionId, files);
+  if (!catalog) {
+    useToastStore.getState().push("The protos did not compile — see the Protos tab", "error");
+    return;
+  }
+  const blocker = grpcInvokeBlocker(tab.draft, catalog);
+  if (blocker) {
+    useToastStore.getState().push(blocker, "error");
+    return;
+  }
+  await grpc.invoke(
+    tab.id,
+    collectionId,
+    buildGrpcCallSpec(tab.draft),
+    grpcVariables(collectionId, tab.requestId),
   );
 }

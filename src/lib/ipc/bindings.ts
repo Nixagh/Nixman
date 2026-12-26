@@ -21,6 +21,18 @@ export const commands = {
 	wsConnect: (connectionId: string, spec: WsConnectSpec_Deserialize, variables: HeaderEntry_Deserialize[], onEvent: Channel<WsEvent_Deserialize>, options?: InvokeOptions) => __TAURI_INVOKE<null>("ws_connect", { connectionId, spec, variables, onEvent }, options),
 	wsSend: (connectionId: string, message: WsMessage, options?: InvokeOptions) => __TAURI_INVOKE<null>("ws_send", { connectionId, message }, options),
 	wsClose: (connectionId: string, code: number | null, reason: string | null, options?: InvokeOptions) => __TAURI_INVOKE<null>("ws_close", { connectionId, code, reason }, options),
+	/**  Compiles the `.proto` text of one scope and returns the service tree for the picker. */
+	grpcLoadProtos: (scopeId: string, files: ProtoFile[], options?: InvokeOptions) => __TAURI_INVOKE<ProtoCatalog>("grpc_load_protos", { scopeId, files }, options),
+	/**
+	 *  Reads one `.proto` the user picked in the open dialog. The path never comes from the webview,
+	 *  so the guard is the extension plus the same size cap the compiler enforces.
+	 */
+	grpcReadProto: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("grpc_read_proto", { path }, options),
+	/**
+	 *  Runs one unary or server-streaming call. The gRPC status stays a result, so a
+	 *  PERMISSION_DENIED answer reaches the UI as a response, not as a failed command.
+	 */
+	grpcInvoke: (requestId: string, scopeId: string, spec: GrpcCallSpec_Deserialize, variables: HeaderEntry_Deserialize[], onEvent: Channel<GrpcEvent>, options?: InvokeOptions) => __TAURI_INVOKE<GrpcCallResult>("grpc_invoke", { requestId, scopeId, spec, variables, onEvent }, options),
 	oauth2Authorize: (config: OAuth2Config_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OAuth2Result_Serialize>("oauth2_authorize", { config }, options),
 	oauth2Cancel: (flowId: string, options?: InvokeOptions) => __TAURI_INVOKE<null>("oauth2_cancel", { flowId }, options),
 	oauth2Refresh: (config: OAuth2Config_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OAuth2Result_Serialize>("oauth2_refresh", { config }, options),
@@ -28,6 +40,15 @@ export const commands = {
 	oauth2Status: (config: OAuth2Config_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<OAuth2Status_Serialize>("oauth2_status", { config }, options),
 	historyList: (limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<HistoryEntry_Serialize[]>("history_list", { limit }, options),
 	historyClear: (options?: InvokeOptions) => __TAURI_INVOKE<null>("history_clear", undefined, options),
+	runsList: (collectionId: string | null, limit: number | null, options?: InvokeOptions) => __TAURI_INVOKE<RunRecord_Serialize[]>("runs_list", { collectionId, limit }, options),
+	runsAppend: (record: RunRecord_Deserialize, options?: InvokeOptions) => __TAURI_INVOKE<null>("runs_append", { record }, options),
+	runsDelete: (ids: string[], options?: InvokeOptions) => __TAURI_INVOKE<number>("runs_delete", { ids }, options),
+	runsClear: (collectionId: string | null, options?: InvokeOptions) => __TAURI_INVOKE<number>("runs_clear", { collectionId }, options),
+	/**
+	 *  Writes a run export the frontend has already shaped. The extension allowlist keeps a
+	 *  mistyped path from landing a CSV somewhere the shell would later treat as executable.
+	 */
+	runsExport: (path: string, contents: string, options?: InvokeOptions) => __TAURI_INVOKE<number>("runs_export", { path, contents }, options),
 	postmanImport: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<ImportReport>("postman_import", { path }, options),
 	postmanExportCollection: (collectionId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PostmanExportReport>("postman_export_collection", { collectionId, path }, options),
 	postmanExportEnvironment: (environmentId: string, path: string, options?: InvokeOptions) => __TAURI_INVOKE<PostmanExportReport>("postman_export_environment", { environmentId, path }, options),
@@ -69,6 +90,8 @@ export type AppSettings_Deserialize = {
 	activeEnvironmentId?: string | null,
 	recordHistory?: boolean,
 	historyMaxEntries?: number,
+	recordRuns?: boolean,
+	runsMaxPerTarget?: number,
 	maxResponseBytes?: number,
 	defaultTimeoutMs?: number,
 	followRedirects?: boolean,
@@ -92,6 +115,8 @@ export type AppSettings_Serialize = {
 	activeEnvironmentId: string | null,
 	recordHistory: boolean,
 	historyMaxEntries: number,
+	recordRuns: boolean,
+	runsMaxPerTarget: number,
 	maxResponseBytes: number,
 	defaultTimeoutMs: number,
 	followRedirects: boolean,
@@ -188,6 +213,7 @@ export type Collection_Deserialize = {
 	auth?: Auth_Deserialize,
 	scripts?: Scripts_Deserialize,
 	items?: Item_Deserialize[],
+	protoFiles?: ProtoFile[],
 };
 
 export type Collection_Serialize = {
@@ -200,6 +226,7 @@ export type Collection_Serialize = {
 	auth: Auth_Serialize,
 	scripts: Scripts_Serialize,
 	items: Item_Serialize[],
+	protoFiles?: ProtoFile[],
 };
 
 export type CookieInfo = CookieInfo_Serialize | CookieInfo_Deserialize;
@@ -284,6 +311,100 @@ export type FormEntry_Serialize = {
 	value: string,
 	enabled: boolean,
 	type: string,
+};
+
+/**
+ *  Terminal state of a call. A non-OK gRPC status is data, not an IPC failure,
+ *  so the response pane can show status and trailers the way `grpcurl` does.
+ */
+export type GrpcCallResult = {
+	code: number,
+	status: string,
+	statusMessage: string,
+	messageCount: number,
+	totalBytes: number,
+	durationMs: number,
+	streaming: GrpcMethodKind,
+	headers: ResponseHeader[],
+	trailers: ResponseHeader[],
+	truncated: boolean,
+};
+
+/**  One gRPC call. The descriptors stay in the shell, so the payload travels as JSON text. */
+export type GrpcCallSpec = GrpcCallSpec_Serialize | GrpcCallSpec_Deserialize;
+
+/**  One gRPC call. The descriptors stay in the shell, so the payload travels as JSON text. */
+export type GrpcCallSpec_Deserialize = {
+	url: string,
+	service: string,
+	method: string,
+	message?: string,
+	metadata?: HeaderEntry_Deserialize[],
+	deadlineMs?: number,
+	verifyTls?: boolean,
+};
+
+/**  One gRPC call. The descriptors stay in the shell, so the payload travels as JSON text. */
+export type GrpcCallSpec_Serialize = {
+	url: string,
+	service: string,
+	method: string,
+	message: string,
+	metadata: HeaderEntry_Serialize[],
+	deadlineMs: number,
+	verifyTls: boolean,
+};
+
+/**
+ *  What a saved gRPC request needs to send. The method kind is never stored because the
+ *  compiled descriptors, not the request, decide whether a call streams.
+ */
+export type GrpcConfig = GrpcConfig_Serialize | GrpcConfig_Deserialize;
+
+/**
+ *  What a saved gRPC request needs to send. The method kind is never stored because the
+ *  compiled descriptors, not the request, decide whether a call streams.
+ */
+export type GrpcConfig_Deserialize = {
+	service?: string,
+	method?: string,
+	message?: string,
+	metadata?: HeaderEntry_Deserialize[],
+	deadlineMs?: number,
+};
+
+/**
+ *  What a saved gRPC request needs to send. The method kind is never stored because the
+ *  compiled descriptors, not the request, decide whether a call streams.
+ */
+export type GrpcConfig_Serialize = {
+	service: string,
+	method: string,
+	message: string,
+	metadata: HeaderEntry_Serialize[],
+	deadlineMs: number,
+};
+
+export type GrpcEvent = { type: "responseHeaders"; headers: ResponseHeader[] } | { type: "message"; seq: number; json: string; sizeBytes: number; truncated: boolean } | { type: "trailers"; code: number; status: string; message: string; trailers: ResponseHeader[] } | { type: "error"; code: string; message: string; retryable: boolean };
+
+export type GrpcMethodInfo = {
+	name: string,
+	fullName: string,
+	path: string,
+	inputType: string,
+	outputType: string,
+	kind: GrpcMethodKind,
+	supported: boolean,
+	sampleRequestJson: string,
+};
+
+export type GrpcMethodKind = "unary" | "serverStreaming" | "clientStreaming" | "bidiStreaming";
+
+export type GrpcServiceInfo = {
+	fullName: string,
+	name: string,
+	package: string,
+	methods: GrpcMethodInfo[],
 };
 
 export type HeaderEntry = HeaderEntry_Serialize | HeaderEntry_Deserialize;
@@ -381,7 +502,12 @@ export type HistoryResponseSnapshot_Serialize = {
 };
 
 /**  Progress emitted while a request is in flight. */
-export type HttpEvent = { type: "started" } | { type: "progress"; downloadedBytes: number; elapsedMs: number } | { type: "responseHeaders"; status: number; statusText: string; headers: ResponseHeader[]; ttfbMs: number };
+export type HttpEvent = { type: "started" } | { type: "progress"; downloadedBytes: number; elapsedMs: number } | { type: "responseHeaders"; status: number; statusText: string; headers: ResponseHeader[]; ttfbMs: number } | 
+/**
+ *  Decoded body text for streaming content types, flushed while the response
+ *  is still in flight.
+ */
+{ type: "stream"; text: string };
 
 export type ImportCounts = {
 	folders: number,
@@ -563,6 +689,25 @@ export type PostmanExportWarning = {
 	message: string,
 };
 
+export type ProtoCatalog = {
+	files: ProtoFileSummary[],
+	services: GrpcServiceInfo[],
+};
+
+export type ProtoFile = {
+	id: string,
+	name: string,
+	content: string,
+	sizeBytes: number,
+};
+
+export type ProtoFileSummary = {
+	name: string,
+	package: string,
+	servicesCount: number,
+	messagesCount: number,
+};
+
 export type Request = Request_Serialize | Request_Deserialize;
 
 export type RequestBody = RequestBody_Serialize | RequestBody_Deserialize;
@@ -634,6 +779,7 @@ export type Request_Deserialize = {
 	auth?: Auth_Deserialize,
 	scripts?: Scripts_Deserialize,
 	settings?: RequestSettings_Deserialize,
+	grpc?: GrpcConfig_Deserialize | null,
 };
 
 export type Request_Serialize = {
@@ -648,6 +794,7 @@ export type Request_Serialize = {
 	auth: Auth_Serialize,
 	scripts: Scripts_Serialize,
 	settings: RequestSettings_Serialize,
+	grpc?: GrpcConfig_Serialize,
 };
 
 export type ResponseBody = ResponseBody_Serialize | ResponseBody_Deserialize;
@@ -727,6 +874,159 @@ export type ResponseEnvelope_Serialize = {
 export type ResponseHeader = {
 	key: string,
 	value: string,
+};
+
+export type RunOptionsSnapshot = RunOptionsSnapshot_Serialize | RunOptionsSnapshot_Deserialize;
+
+export type RunOptionsSnapshot_Deserialize = {
+	iterations?: number,
+	delayMs?: number,
+	retries?: number,
+	stopOnFailure?: boolean,
+	/**  Parallel iterations; 0 only appears in records written before the field existed. */
+	concurrency?: number,
+};
+
+export type RunOptionsSnapshot_Serialize = {
+	iterations: number,
+	delayMs: number,
+	retries: number,
+	stopOnFailure: boolean,
+	/**  Parallel iterations; 0 only appears in records written before the field existed. */
+	concurrency: number,
+};
+
+export type RunPlanInfo = RunPlanInfo_Serialize | RunPlanInfo_Deserialize;
+
+export type RunPlanInfo_Deserialize = {
+	/**  Steps the run intended to execute (selected requests x iterations). */
+	planned?: number,
+	/**  Requests left out because they need another protocol. */
+	skipped?: number,
+	/**  Runnable requests the user unticked. */
+	deselected?: number,
+};
+
+export type RunPlanInfo_Serialize = {
+	/**  Steps the run intended to execute (selected requests x iterations). */
+	planned: number,
+	/**  Requests left out because they need another protocol. */
+	skipped: number,
+	/**  Runnable requests the user unticked. */
+	deselected: number,
+};
+
+/**  One finished collection run, kept as metadata only: no bodies, no headers, no secrets. */
+export type RunRecord = RunRecord_Serialize | RunRecord_Deserialize;
+
+/**  One finished collection run, kept as metadata only: no bodies, no headers, no secrets. */
+export type RunRecord_Deserialize = {
+	id?: string,
+	startedAt?: string,
+	endedAt?: string,
+	collectionId?: string,
+	folderId?: string | null,
+	/**  Scope name at run time, so a renamed collection does not erase the label. */
+	label?: string,
+	environmentId?: string | null,
+	/**  `done` or `stopped`. */
+	outcome?: string,
+	options?: RunOptionsSnapshot_Deserialize,
+	plan?: RunPlanInfo_Deserialize,
+	stats?: RunStats_Deserialize,
+	steps?: RunStepRecord_Deserialize[],
+};
+
+/**  One finished collection run, kept as metadata only: no bodies, no headers, no secrets. */
+export type RunRecord_Serialize = {
+	id: string,
+	startedAt: string,
+	endedAt: string,
+	collectionId: string,
+	folderId: string | null,
+	/**  Scope name at run time, so a renamed collection does not erase the label. */
+	label: string,
+	environmentId: string | null,
+	/**  `done` or `stopped`. */
+	outcome: string,
+	options: RunOptionsSnapshot_Serialize,
+	plan: RunPlanInfo_Serialize,
+	stats: RunStats_Serialize,
+	steps: RunStepRecord_Serialize[],
+};
+
+export type RunStats = RunStats_Serialize | RunStats_Deserialize;
+
+export type RunStats_Deserialize = {
+	total?: number,
+	passed?: number,
+	failed?: number,
+	testsPassed?: number,
+	testsFailed?: number,
+	/**  Timing below covers passed steps only, so one timeout cannot bend the average. */
+	avgMs?: number,
+	medianMs?: number,
+	p95Ms?: number,
+	slowestMs?: number,
+	/**  Passed steps the timings came from. */
+	timedSteps?: number,
+	totalBytes?: number,
+	durationMs?: number,
+};
+
+export type RunStats_Serialize = {
+	total: number,
+	passed: number,
+	failed: number,
+	testsPassed: number,
+	testsFailed: number,
+	/**  Timing below covers passed steps only, so one timeout cannot bend the average. */
+	avgMs: number,
+	medianMs: number,
+	p95Ms: number,
+	slowestMs: number,
+	/**  Passed steps the timings came from. */
+	timedSteps: number,
+	totalBytes: number,
+	durationMs: number,
+};
+
+export type RunStepRecord = RunStepRecord_Serialize | RunStepRecord_Deserialize;
+
+export type RunStepRecord_Deserialize = {
+	requestId?: string,
+	name?: string,
+	method?: string,
+	/**  URL with secret values already redacted by the caller. */
+	url?: string,
+	iteration?: number,
+	/**  HTTP status, or null when the transport failed. */
+	status?: number | null,
+	timeMs?: number,
+	sizeBytes?: number,
+	passed?: number,
+	failed?: number,
+	attempts?: number,
+	/**  Error class and message, capped by the store. */
+	error?: string | null,
+};
+
+export type RunStepRecord_Serialize = {
+	requestId: string,
+	name: string,
+	method: string,
+	/**  URL with secret values already redacted by the caller. */
+	url: string,
+	iteration: number,
+	/**  HTTP status, or null when the transport failed. */
+	status: number | null,
+	timeMs: number,
+	sizeBytes: number,
+	passed: number,
+	failed: number,
+	attempts: number,
+	/**  Error class and message, capped by the store. */
+	error: string | null,
 };
 
 export type ScriptConsoleEntry = {

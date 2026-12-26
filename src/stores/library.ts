@@ -62,7 +62,7 @@ type LibraryState = {
   deleteEnvironment: (id: string) => Promise<boolean>;
   activateEnvironment: (id: string | null) => Promise<boolean>;
   saveGlobals: (values: Variable_Serialize[]) => Promise<boolean>;
-  saveSettings: (settings: AppSettings_Serialize) => Promise<boolean>;
+  saveSettings: (patch: Partial<AppSettings_Serialize>) => Promise<boolean>;
   changeLibraryLocation: (path: string) => Promise<boolean>;
   changeApplicationDataLocation: (path: string) => Promise<ApplicationDataMigration | null>;
   setChangingApplicationData: (changing: boolean) => void;
@@ -463,13 +463,22 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
     }
   },
 
-  saveSettings: async (settings) => {
+  saveSettings: async (patch) => {
+    const current = get().settings;
+    if (!current) {
+      return false;
+    }
+    // The patch lands on the settings the store holds now, so two writes in one interaction
+    // (blur a field, then click the box under it) compose instead of the second one restoring
+    // the snapshot both were built from.
+    const payload = { ...current, ...patch };
+    set({ settings: payload });
     try {
-      const updated = await saveSettingsApi(settings);
+      const updated = await saveSettingsApi(payload);
       set({ settings: updated, error: null });
       return true;
     } catch (error) {
-      set({ error: errorMessage(error) });
+      set({ settings: current, error: errorMessage(error) });
       useToastStore.getState().push(errorMessage(error), "error");
       return false;
     }

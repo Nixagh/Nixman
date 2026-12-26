@@ -6,11 +6,13 @@ pub mod environment;
 pub mod history;
 pub mod request;
 pub mod response;
+pub mod runs;
 pub mod settings;
 
 pub use collection::{
-    Auth, Collection, CollectionExportReport, Folder, Item, OAuth2Config, PathVariable, Request,
-    RequestProtocol, RequestSettings, Scripts, UrlSpec, Variable,
+    Auth, Collection, CollectionExportReport, Folder, GrpcConfig, GrpcMethodKind, Item,
+    OAuth2Config, PathVariable, ProtoFile, Request, RequestProtocol, RequestSettings, Scripts,
+    UrlSpec, Variable,
 };
 pub use cookie::{CookieInfo, ResponseCookie};
 pub use environment::{Environment, LibrarySnapshot};
@@ -22,6 +24,7 @@ pub use response::{
     BodyBytesResponse, BodyKind, BodyTextResponse, ResponseBody, ResponseEnvelope, ResponseHeader,
     Timings,
 };
+pub use runs::{RunOptionsSnapshot, RunPlanInfo, RunRecord, RunStats, RunStepRecord};
 pub use settings::AppSettings;
 
 pub fn new_id() -> String {

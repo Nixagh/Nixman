@@ -41,6 +41,11 @@ pub type EventSink = Arc<dyn Fn(HttpEvent) + Send + Sync>;
 
 const DEFAULT_MAX_RESPONSE_BYTES: u64 = 50 * 1024 * 1024;
 const DEFAULT_PREVIEW_BYTES: usize = 256 * 1024;
+/// Live forwarding is a convenience view, not a second copy of the body, so it stays
+/// bounded even when the response itself keeps going.
+const LIVE_STREAM_MAX_BYTES: usize = 256 * 1024;
+const LIVE_STREAM_FLUSH_BYTES: usize = 4 * 1024;
+const LIVE_STREAM_FLUSH_INTERVAL: Duration = Duration::from_millis(100);
 
 pub struct HttpEngine {
     clients: Mutex<HashMap<NetworkOptions, reqwest::Client>>,
@@ -402,6 +407,7 @@ pub async fn send_request(
     let mut preview: Vec<u8> = Vec::with_capacity(engine.preview_bytes.min(64 * 1024));
     let mut truncated = false;
     let mut last_progress = Instant::now();
+    let mut live = LiveStream::new(mime_type.as_deref());
 
     loop {
         let next = tokio::select! {
@@ -436,6 +442,7 @@ pub async fn send_request(
                     return Err(CoreError::Io(format!("cannot write response body: {err}")));
                 }
                 append_preview(&mut preview, engine.preview_bytes, slice);
+                live.push(slice, false, &on_event);
                 total += remaining;
             }
             truncated = true;
@@ -450,6 +457,8 @@ pub async fn send_request(
 
         total += chunk.len() as u64;
         append_preview(&mut preview, engine.preview_bytes, &chunk);
+
+        live.push(&chunk, false, &on_event);
 
         if last_progress.elapsed() >= Duration::from_millis(100) {
             on_event(HttpEvent::Progress {
@@ -466,6 +475,8 @@ pub async fn send_request(
         return Err(CoreError::Io(format!("cannot flush response body: {err}")));
     }
     drop(file);
+
+    live.push(&[], true, &on_event);
 
     on_event(HttpEvent::Progress {
         downloaded_bytes: u32_from_u64(total),
@@ -843,6 +854,95 @@ fn looks_like_json(content: &str) -> bool {
         && serde_json::from_str::<serde_json::Value>(content).is_ok()
 }
 
+/// Content types whose body is worth rendering while still in flight.
+fn is_stream_mime(mime_type: Option<&str>) -> bool {
+    let Some(mime_type) = mime_type else {
+        return false;
+    };
+    let mime_type = mime_type.to_ascii_lowercase();
+    mime_type.contains("text/event-stream")
+        || mime_type.contains("application/x-ndjson")
+        || mime_type.contains("application/stream+json")
+        || mime_type.contains("application/jsonl")
+}
+
+/// Buffers chunk text for the live view and flushes it by size or time so a chatty
+/// stream cannot flood the IPC channel.
+struct LiveStream {
+    enabled: bool,
+    pending: Vec<u8>,
+    forwarded: usize,
+    last_flush: Instant,
+}
+
+impl LiveStream {
+    fn new(mime_type: Option<&str>) -> Self {
+        Self {
+            enabled: is_stream_mime(mime_type),
+            pending: Vec::new(),
+            forwarded: 0,
+            last_flush: Instant::now(),
+        }
+    }
+
+    fn push(&mut self, chunk: &[u8], force: bool, on_event: &EventSink) {
+        if !self.enabled || self.forwarded >= LIVE_STREAM_MAX_BYTES {
+            return;
+        }
+
+        self.pending.extend_from_slice(chunk);
+        if !force
+            && self.pending.len() < LIVE_STREAM_FLUSH_BYTES
+            && self.last_flush.elapsed() < LIVE_STREAM_FLUSH_INTERVAL
+        {
+            return;
+        }
+
+        // A chunk boundary can split a multi-byte code point, so hold the tail back
+        // until it arrives instead of decoding it as a replacement character.
+        let (text, rest) = split_complete_utf8(&self.pending);
+        self.pending = rest;
+        if text.is_empty() {
+            return;
+        }
+
+        let text = truncate_utf8(&text, LIVE_STREAM_MAX_BYTES - self.forwarded);
+        self.forwarded += text.len();
+        self.last_flush = Instant::now();
+        on_event(HttpEvent::Stream { text });
+    }
+}
+
+/// Longest valid UTF-8 prefix of `bytes`, plus the trailing partial code point if any.
+fn split_complete_utf8(bytes: &[u8]) -> (String, Vec<u8>) {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => (text.to_owned(), Vec::new()),
+        Err(error) => match error.error_len() {
+            // Unexpected end of input: only the tail is incomplete.
+            None => {
+                let valid = error.valid_up_to();
+                (
+                    String::from_utf8_lossy(&bytes[..valid]).into_owned(),
+                    bytes[valid..].to_vec(),
+                )
+            }
+            // Genuinely invalid bytes mid-stream: decode lossily, nothing to hold back.
+            Some(_) => (String::from_utf8_lossy(bytes).into_owned(), Vec::new()),
+        },
+    }
+}
+
+fn truncate_utf8(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_owned();
+    }
+    let mut end = max_bytes;
+    while end > 0 && !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_owned()
+}
+
 fn classify_body(mime_type: Option<&str>, preview: &[u8], total: u64) -> BodyKind {
     if total == 0 {
         return BodyKind::Empty;
@@ -974,5 +1074,106 @@ async fn remove_quietly(path: &Path) {
         && err.kind() != std::io::ErrorKind::NotFound
     {
         tracing::debug!(path = %path.display(), error = %err, "failed to remove temp response");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn recorder() -> (EventSink, Arc<Mutex<Vec<String>>>) {
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let sink = {
+            let seen = Arc::clone(&seen);
+            Arc::new(move |event: HttpEvent| {
+                if let HttpEvent::Stream { text } = event {
+                    seen.lock().unwrap().push(text);
+                }
+            })
+        };
+        (sink, seen)
+    }
+
+    #[test]
+    fn only_stream_content_types_are_forwarded() {
+        assert!(is_stream_mime(Some("text/event-stream")));
+        assert!(is_stream_mime(Some("Text/Event-Stream; charset=UTF-8")));
+        assert!(is_stream_mime(Some("application/x-ndjson")));
+        assert!(is_stream_mime(Some("application/stream+json")));
+        assert!(is_stream_mime(Some("application/jsonl")));
+        assert!(!is_stream_mime(Some("application/json")));
+        assert!(!is_stream_mime(Some("text/plain")));
+        assert!(!is_stream_mime(None));
+    }
+
+    #[test]
+    fn split_waits_for_a_partial_code_point() {
+        let bytes = "é".as_bytes();
+        let (text, rest) = split_complete_utf8(&bytes[..1]);
+        assert_eq!(text, "");
+        assert_eq!(rest, bytes[..1]);
+
+        let (text, rest) = split_complete_utf8(bytes);
+        assert_eq!(text, "é");
+        assert!(rest.is_empty());
+    }
+
+    #[test]
+    fn split_replaces_genuinely_invalid_bytes() {
+        let bytes = b"ok\xff".to_vec();
+        let (text, rest) = split_complete_utf8(&bytes);
+        assert_eq!(text, "ok\u{FFFD}");
+        assert!(rest.is_empty());
+    }
+
+    #[test]
+    fn truncate_never_splits_a_code_point() {
+        assert_eq!(truncate_utf8("aéb", 2), "a");
+        assert_eq!(truncate_utf8("aéb", 3), "aé");
+        assert_eq!(truncate_utf8("aéb", 1), "a");
+        assert_eq!(truncate_utf8("abc", 99), "abc");
+    }
+
+    #[test]
+    fn live_flush_holds_small_payloads_until_forced() {
+        let (sink, seen) = recorder();
+        let mut live = LiveStream::new(Some("text/event-stream"));
+
+        live.push(b"data: 1\n\n", false, &sink);
+        assert!(seen.lock().unwrap().is_empty());
+        assert_eq!(live.pending, b"data: 1\n\n");
+
+        live.push(&[], true, &sink);
+        assert_eq!(*seen.lock().unwrap(), vec!["data: 1\n\n".to_owned()]);
+        assert!(live.pending.is_empty());
+        assert_eq!(live.forwarded, 9);
+    }
+
+    #[test]
+    fn live_flush_stops_at_the_forward_cap() {
+        let (sink, seen) = recorder();
+        let mut live = LiveStream::new(Some("application/x-ndjson"));
+        live.pending = vec![b'x'; LIVE_STREAM_MAX_BYTES + 1024];
+
+        live.push(&[], true, &sink);
+        let texts = seen.lock().unwrap();
+        assert_eq!(texts.len(), 1);
+        assert_eq!(texts[0].len(), LIVE_STREAM_MAX_BYTES);
+        assert_eq!(live.forwarded, LIVE_STREAM_MAX_BYTES);
+
+        let before = texts.len();
+        drop(texts);
+        live.push(b"data: more\n\n", true, &sink);
+        assert_eq!(seen.lock().unwrap().len(), before);
+    }
+
+    #[test]
+    fn live_flush_skips_non_stream_content_types() {
+        let (sink, seen) = recorder();
+        let mut live = LiveStream::new(Some("application/json"));
+
+        live.push(b"{\"a\":1}", false, &sink);
+        live.push(&[], true, &sink);
+        assert!(seen.lock().unwrap().is_empty());
     }
 }

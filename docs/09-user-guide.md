@@ -63,6 +63,14 @@ from the upload button or the empty workspace.
    with scripts and network access blocked; images include zoom controls. Preview
    is limited to 10MB and can be saved to open externally. History only previews
    retained HTML text, not image/PDF bytes.
+   For streaming bodies (`text/event-stream`, `application/x-ndjson`,
+   `application/stream+json`, `application/jsonl`) the pane switches to **Events** on its
+   own: frames appear while the server is still writing, each row showing the event name,
+   `id`/`retry` and a pretty-printed JSON payload, with the unfinished frame marked
+   *in flight*. The list follows the newest frame until you scroll up, then **Jump to
+   latest** brings you back. **Cancel** ends the stream and keeps the
+   frames received so far. The live view forwards at most 256KB, and says so when capped;
+   the full body still arrives through the normal download path once the response ends.
 6. Request/folder context menus include **Duplicate** for quick copies (new IDs,
    name suffixed with “copy”).
 7. Right-click a request tab for **Close**, **Close other tabs**, **Close all tabs**
@@ -118,6 +126,63 @@ Scripts can be defined at collection, folder and request level.
   ready-to-use status/JSON/token/timestamp/request-id/health-check scripts. See
   [12-script-snippets.md](12-script-snippets.md). Format JSON and fold/unfold controls
   are available in the body editor.
+
+### Running a whole collection
+
+The collection and folder menus have **Run collection…** / **Run folder…**, which opens the
+runner as its own screen in the main area for exactly the requests visible in that scope, in
+tree order. Its plan column takes the place of the library sidebar, so nothing is hidden behind
+a dialog.
+
+- The plan column lists the scope's tree with a checkbox on every folder and request: tick
+  individual requests, or use a folder's checkbox to take a whole subtree; **All** / **None**
+  reset it and the line below counts what is selected. **Ctrl+B** (or the panel's sidebar
+  button) collapses and restores it like the normal sidebar. Your choice is remembered per
+  collection or folder, so the same plan is there next time. Requests on another protocol
+  (WebSocket) are listed but greyed out and skipped, and the count of skipped ones shows
+  under the plan.
+- The runner is a view, not a dialog: click an open tab, pick a request in the palette, or
+  press **Close runner** and the workspace (with the library sidebar) comes back while the
+  run keeps going. While a run is going, the status bar shows a `Runner` pill with live
+  progress — click it to return to the report, click its **×** to stop the run and discard
+  the report.
+- Each step is sent through the same path as the **Send** button, so inherited auth,
+  scope variables and pre-request/tests scripts behave identically.
+- **Iterations** repeats the whole plan, **Delay (ms)** waits between steps, **Retries**
+  repeats a step that failed, and **Stop on failure** ends the run on the first bad step.
+- **Pause** stops starting new steps without cancelling the request in flight; **Stop**
+  cancels it. A finished or stopped run keeps its report.
+- The report lists one row per step with status, time, size and `passed/total`
+  assertions. **Failures only** filters the table, and **View** reopens that step's
+  response in its own tab (which returns you to the workspace).
+- Next to the step counts, one chip gives **avg / p50 / p95** response time. Those figures
+  cover the steps that passed only — a timeout or a connection refused burns the whole retry
+  budget, and averaging it in would report how long you waited, not how fast the service is.
+  When a run has failed steps the chip says how many were excluded.
+- Every run that ends (finished **or** stopped) is saved. Switch the header segment to
+  **Runs (n)** to see them: start time, the scope it ran, `passed/total` steps, assertions,
+  average response time, how long the run took, and **Δ avg** against the run you compare it
+  with. The newest run is marked `this run`, and a run you stopped early is marked `stopped`.
+- Tick two runs to get a step-by-step comparison under the table: average and p95 side by side,
+  then one row per request with `status → status`, `time → time` and its assertion counts. A
+  row that only exists in one of the two runs is labelled instead of guessed. Because a
+  comparison is only honest when the conditions match, Nixman adds a line saying what differed
+  — environment, iterations, delay, retries, stop-on-failure, plan size, or a different scope.
+- **Delete** on a row removes just that saved run. **Clear runs** removes every saved run of the
+  collection and asks first.
+- Saved runs hold metadata only: names, methods, the URL as your collection stores it (so
+  `{{token}}` stays a token), status, timing, size, assertion counts. No response bodies, no
+  headers, no secret values. Storage is capped at the newest *N* runs per collection or folder
+  (**Settings → Runs**, default 30, 1–500) and at 5 MB overall; recording can be switched off
+  there too.
+- Variables written by scripts persist for the rest of the run (`pm.environment.set`,
+  `pm.collectionVariables.set`), while `pm.variables.set` stays local to its step —
+  the same as a manual send.
+- Only the newest 200 responses stay held in memory for **View**; older rows keep their
+  numbers and the whole run stays in the table. There is no file export yet — the saved
+  records in **Runs** are what persists, and they are metadata only.
+- Every step is a real send, so it also lands in **History** like a manual **Send** would
+  (unless history recording is turned off in Settings).
 
 ## 6. History and cookies
 

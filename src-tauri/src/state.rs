@@ -6,10 +6,11 @@ use std::{
 
 use crate::oauth2::{OAuth2Service, ReqwestTransport};
 use nixman_core::{
+    grpc::CompiledProtos,
     http::HttpEngine,
     model::{BodyKind, ResponseEnvelope},
     secrets::{OsSecretStore, SecretStore},
-    storage::{Library, history::HistoryStore},
+    storage::{Library, history::HistoryStore, runs::RunStore},
     ws::WsHandle,
 };
 use tauri::Manager;
@@ -38,11 +39,13 @@ pub struct AppState {
     pub cancellations: Arc<Mutex<HashMap<String, CancellationToken>>>,
     pub ws_connections: Arc<Mutex<HashMap<String, Arc<WsHandle>>>>,
     pub ws_connect_lock: Arc<tokio::sync::Mutex<()>>,
+    pub grpc_protos: Arc<Mutex<HashMap<String, Arc<CompiledProtos>>>>,
     cache: Arc<Mutex<ResponseCache>>,
     pub responses_dir: PathBuf,
     pub config_dir: PathBuf,
     pub library: Mutex<Library>,
     pub history: HistoryStore,
+    pub runs: RunStore,
     pub secret_store: Arc<dyn SecretStore>,
     pub oauth2: Arc<OAuth2Service>,
     pub data_operation: Arc<tokio::sync::RwLock<()>>,
@@ -66,6 +69,10 @@ impl AppState {
         if let Err(error) = history.compact(library.settings().history_max_entries) {
             tracing::warn!(%error, "failed to compact history");
         }
+        let runs = RunStore::new(app_data_dir.join("runs.jsonl"));
+        if let Err(error) = runs.compact(library.settings().runs_max_per_target) {
+            tracing::warn!(%error, "failed to compact run records");
+        }
 
         let secret_store: Arc<dyn SecretStore> = Arc::new(OsSecretStore::new());
         let oauth2 = Arc::new(OAuth2Service::new(
@@ -79,11 +86,13 @@ impl AppState {
             cancellations: Arc::new(Mutex::new(HashMap::new())),
             ws_connections: Arc::new(Mutex::new(HashMap::new())),
             ws_connect_lock: Arc::new(tokio::sync::Mutex::new(())),
+            grpc_protos: Arc::new(Mutex::new(HashMap::new())),
             cache: Arc::new(Mutex::new(ResponseCache::default())),
             responses_dir,
             config_dir: app.path().app_config_dir()?,
             library: Mutex::new(library),
             history,
+            runs,
             secret_store,
             oauth2,
             data_operation: Arc::new(tokio::sync::RwLock::new(())),

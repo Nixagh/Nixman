@@ -4,6 +4,133 @@ All notable changes to Nixman are documented here. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versioning follows
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Streaming responses: a `text/event-stream` or NDJSON (`application/x-ndjson`,
+  `application/stream+json`, `application/jsonl`) body now renders frame by frame while
+  the request is still in flight, in a new **Events** view that the response pane selects
+  automatically. Each frame shows its event name, `id`/`retry` metadata and a pretty-printed
+  JSON payload; the frame that has not terminated yet is marked *in flight*.
+- The events list follows the tail of the stream and stops following when you scroll up,
+  with a **Jump to latest** control; SSE comments and keep-alives are listed as nothing
+  (matching the spec, which never dispatches a frame without `data`).
+- Live streaming is capped at 256KB of forwarded text per response; the pane says so, and
+  the complete body still arrives from the normal (spill-to-disk) read path.
+- **Cancel** on a stream keeps the frames already received visible under the cancellation
+  note instead of discarding them.
+- **Collection runner**: *Run collection…* and *Run folder…* in the collection tree menus
+  open a dedicated runner screen in the main area instead of a dialog. The plan takes the
+  sidebar slot — tick individual requests or a whole folder, or use *All*/*None*, and collapse
+  or restore the column with the usual sidebar toggle (Ctrl+B) — and the selection is
+  remembered per collection or folder across restarts. The screen executes the HTTP
+  requests in that scope in tree order and reports them in the app: one row per step with
+  status, time, size and `passed/total` assertions, a *Failures only* filter, and **View** to
+  reopen any step's response in its own tab. Options cover iterations, delay between steps,
+  retries per step and stop-on-failure; a run can be paused (without cancelling the request in
+  flight) and stopped. Leaving the screen — or opening any request — keeps the run going in the
+  background, with a status-bar pill for live progress and a way back to the report. Variables
+  written by scripts persist for the remaining steps, exactly as a manual send does. Toasts lift
+  above the runner footer while the screen is open so a notification never sits on the
+  Run/Stop controls.
+- The request executor behind the **Send** button (`src/lib/runRequest.ts`) is now shared
+  with the runner, so a run inherits auth, per-scope variables, pre-request and test
+  scripts through the same code path instead of a second implementation.
+- The runner screen now splits **Report** and **Runs** into a header segment. **Report** adds a
+  timing chip with **avg / p50 / p95** response time, computed over the steps that passed so a
+  timeout cannot bend the average (failed steps are counted separately and reported as
+  excluded). **Runs** lists the runs saved for that collection: start time, scope, steps,
+  assertions, average, wall-clock duration and **Δ avg**. Tick two runs for a step-by-step
+  comparison — average and p95 side by side, per-request status/time/test deltas, plus a note
+  naming whatever differed between the two runs (environment, iterations, delay, retries,
+  stop-on-failure, plan size, scope) — and delete one run from its row or clear them all behind
+  a confirmation.
+- Every finished or stopped run is now saved automatically as metadata only — names, methods,
+  the URL exactly as the collection holds it, statuses, timings, sizes and assertion counts, with
+  no response bodies, headers or resolved secret values — into `runs.jsonl` next to the history
+  file. Retention keeps the newest *N* runs per collection or folder (default 30, capped by a
+  5MB budget) and is configurable in **Settings → Runs**, where recording can also be switched
+  off.
+- The runner can now repeat the plan in parallel: **Parallel** sets how many iterations run at
+  once, each lane walking the requests in plan order, so a slow step no longer blocks the other
+  iterations. Lanes stop at 6 because that is how many in-flight HTTP sends the shell allows.
+  The screen warns that variables are shared between lanes (a script in one iteration can change
+  what another sends, so a chained flow should stay at 1), that timings widen under parallelism,
+  and when there are fewer iterations than lanes. The footer counts the sends currently in flight,
+  **Stop** cancels every lane rather than only the first, and each saved record carries the lane
+  count the run actually used.
+- Runs can be compared against a baseline: mark any saved run as the baseline and the report
+  re-judges every step of the run on screen — a step turns red when it is both more than 20% and
+  more than 150 ms slower than it was in the baseline, with the two thresholds editable per
+  session, a chip summarising `N slower · M faster of K`, the baseline timing in the row's
+  tooltip, and the same verdicts inside the two-run diff. Failed steps are never judged, so a
+  timeout does not read as a regression.
+- Run results export to **CSV** and **JSON** from both the report (the run on screen) and the
+  **Runs** tab (the ticked runs, or the whole saved history when none is ticked). The CSV has one
+  row per step with a byte-order mark and RFC 4180 quoting for spreadsheets; the JSON is a
+  `nixman-run-export` document holding the same metadata-only record that is saved to disk — no
+  response body, no headers, no resolved secret, and the URL as the collection stores it rather
+  than the final redirected one. Files go through the same save rules as a response export,
+  including **Settings → Save** one-click saving into a default folder.
+- **gRPC requests**: *New request → gRPC* in the collection and folder menus opens a pane of
+  its own instead of the HTTP body editor. `.proto` files belong to the **collection**, not to
+  a request — the **Protos** tab lists them with the package, service and message counts each
+  file compiles to, and files can be added empty (with a starter schema), imported from disk,
+  renamed or deleted. Editing keeps the file *unsaved* until **Save & compile**, which compiles
+  the whole set together so `import` between files resolves; the text is stored inside the
+  collection file, so a collection stays portable without the original sources.
+- A gRPC request picks a **service** (grouped by proto package) and a **method** from the
+  compiled descriptors, and the method's kind — unary, server streaming, client streaming,
+  bidirectional — comes from the schema rather than from a setting, so it cannot disagree with
+  the server. The message editor starts from a sample built out of the method's input type and
+  accepts template variables in the URL, the message and the metadata values. Client and
+  bidirectional streaming methods are listed but disabled: this milestone sends unary and
+  server-streaming calls only.
+- **Invoke** shows a status pill (`0 OK`, `5 NOT_FOUND`, `DEADLINE_EXCEEDED`…), the reply count,
+  bytes and duration, and separate **Messages / Headers / Trailers** views. A server stream
+  renders each message while the call is still open and clicking a row shows the decoded
+  protobuf as pretty JSON. A non-OK gRPC status is the server's answer, not a failure: the
+  messages already received, the status message and the trailers all stay visible. **Cancel**
+  replaces Invoke while a call runs and keeps the messages received so far; cancelling uses the
+  same cancellation registry as HTTP and WebSocket.
+- What is saved with a gRPC request is only `service`, `method`, `message`, `metadata` and
+  `deadlineMs` (clamped to 100 ms–10 minutes, editable in the bar), so changing a `.proto` never
+  invalidates stored requests.
+- The new `grpc` UI-QA spec drives a real cleartext-HTTP/2 gRPC peer
+  (`scripts/ui-qa/grpc-peer.mjs`) and checks each call against what that peer actually received —
+  path, decoded payload, metadata, `grpc-timeout` — instead of trusting the rendered text.
+
+### Fixed
+
+- A unary call that was answered first and failed afterwards reported `0 OK` with no trailers.
+  The client stopped reading once the reply was decoded, and a gRPC status that only exists in
+  the trailer block was dropped, so a server that replied *and then* set `grpc-status: 5` looked
+  like a success. The stream is now walked to its end, so the real status, its message and the
+  server's trailers reach the response pane.
+- The gRPC deadline field rewrote the number on every keystroke, which made short values
+  impossible to type: entering `50` became `100`, then `1000`, because the clamp ran mid-edit.
+  The typed digits now stay while the field has focus and snap into the allowed range when it is
+  left; clearing the field abandons the edit and restores the stored deadline.
+- **Clear** and a second **Invoke** on a running stream only stopped the UI from listening, so the
+  call kept running on the server and held one of the six concurrency permits shared with HTTP —
+  with no way to stop it, because the send id was gone. Both now cancel the call they replace, and
+  Clear moves to a fresh generation, so late messages cannot refill the pane the user just emptied.
+- Invoking while the `.proto` files were still compiling reported *"The protos did not compile"*
+  even when the compile was about to succeed: a second caller got the empty catalog of the run in
+  flight instead of waiting for it. One compile per scope is now shared with everyone who asks.
+- A non-OK status showed its code but never its `grpc-message`, because the response pane only
+  rendered the status pill. The server's text now appears beside it, truncated with the full
+  message in a tooltip.
+- Once the shell had compiled enough scopes to drop an earlier one's descriptors, requests in that
+  scope failed forever with *"no protos are loaded"*: the interface still remembered the compile as
+  valid and never asked again. The two caches now expire together.
+- A settings write no longer reverts a change made moments earlier in the same interaction. Every
+  section rebuilt the whole settings object from the render it was drawn with, so blurring the
+  default save folder and then ticking *Save responses without asking* wrote the folder and
+  immediately overwrote it with the empty value the checkbox still held. Sections now send only
+  the fields they change, which the store applies to the settings it holds.
+
 ## [1.2.0] — 2026-12-12
 
 ### Added

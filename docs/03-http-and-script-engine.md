@@ -303,7 +303,7 @@ test đã chạy giữ kết quả.
 |---|---|
 | `require(...)` (lodash, cheerio…) | Không tồn tại; import hiện warning nếu phát hiện |
 | `pm.visualizer` | Không hỗ trợ; import warning |
-| `pm.execution.setNextRequest / skipRequest` | Chưa có runner; gọi → lỗi mô tả |
+| `pm.execution.setNextRequest / skipRequest` | Runner chưa jump giữa các step; gọi → lỗi mô tả |
 | `setTimeout` / async `pm.test` | Không hỗ trợ; lỗi mô tả |
 | `pm.cookies` (jar) | Chưa expose; dùng `pm.response.cookies` read-only |
 

@@ -2,6 +2,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   Braces,
   ArrowLeftRight,
+  Boxes,
   ChevronDown,
   ChevronRight,
   Code2,
@@ -15,6 +16,7 @@ import {
   MoreHorizontal,
   PanelLeft,
   Pencil,
+  Play,
   Plus,
   RefreshCw,
   Search,
@@ -52,9 +54,11 @@ import type {
   Collection_Serialize as Collection,
   HistoryEntry_Serialize,
   Item_Serialize as Item,
+  RequestProtocol,
 } from "@/lib/ipc/bindings";
 import { clearHistory, getHistory } from "@/lib/ipc/http";
 import { methodColor } from "@/lib/method";
+import { emptyGrpcConfig } from "@/lib/grpc";
 import { requestBadge } from "@/lib/protocol";
 import {
   exportCollectionToNixman,
@@ -65,6 +69,7 @@ import { useAuthEditorStore } from "@/stores/authEditor";
 import { useDialogStore } from "@/stores/dialog";
 import { useLibraryStore } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
+import { useRunnerStore } from "@/stores/runner";
 import { useScopeVariablesStore } from "@/stores/scopeVariables";
 import { useScriptEditorStore } from "@/stores/scriptEditor";
 import { useToastStore } from "@/stores/toast";
@@ -1418,6 +1423,11 @@ function CollectionMenu({ collection }: { collection: Collection }) {
               icon: <ArrowLeftRight size={12} />,
               onSelect: () => void createRequest(collection, null, "websocket"),
             },
+            {
+              label: "gRPC",
+              icon: <Boxes size={12} />,
+              onSelect: () => void createRequest(collection, null, "grpc"),
+            },
           ],
         },
         {
@@ -1448,6 +1458,18 @@ function CollectionMenu({ collection }: { collection: Collection }) {
             useScriptEditorStore
               .getState()
               .open(collection.id, null, `Scripts · ${collection.name}`),
+        },
+        {
+          label: "Run collection…",
+          icon: <Play size={12} />,
+          onSelect: () =>
+            useRunnerStore
+              .getState()
+              .openFor({
+                collectionId: collection.id,
+                folderId: null,
+                label: collection.name,
+              }),
         },
         {
           label: "Export collection…",
@@ -1505,6 +1527,11 @@ function FolderMenu({
               icon: <ArrowLeftRight size={12} />,
               onSelect: () => void createRequest(collection, folderId, "websocket"),
             },
+            {
+              label: "gRPC",
+              icon: <Boxes size={12} />,
+              onSelect: () => void createRequest(collection, folderId, "grpc"),
+            },
           ],
         },
         {
@@ -1535,6 +1562,18 @@ function FolderMenu({
             useScriptEditorStore
               .getState()
               .open(collection.id, folderId, `Scripts · ${name}`),
+        },
+        {
+          label: "Run folder…",
+          icon: <Play size={12} />,
+          onSelect: () =>
+            useRunnerStore
+              .getState()
+              .openFor({
+                collectionId: collection.id,
+                folderId,
+                label: name,
+              }),
         },
         {
           label: "Duplicate",
@@ -1707,16 +1746,21 @@ async function createFolder(
 async function createRequest(
   collection: Collection,
   parentId: string | null,
-  protocol: "http" | "websocket" = "http",
+  protocol: RequestProtocol = "http",
 ): Promise<void> {
   const request = {
     ...newRequestItem(
-      protocol === "websocket" ? "New WebSocket" : "New Request",
-      "GET",
+      protocol === "websocket"
+        ? "New WebSocket"
+        : protocol === "grpc"
+          ? "New gRPC"
+          : "New Request",
+      protocol === "grpc" ? "POST" : "GET",
       "",
       requestSettingsFromApp(useLibraryStore.getState().settings),
     ),
     protocol,
+    ...(protocol === "grpc" ? { grpc: emptyGrpcConfig() } : {}),
   };
   const ok = await useLibraryStore
     .getState()

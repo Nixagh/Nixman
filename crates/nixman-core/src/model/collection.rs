@@ -38,6 +38,8 @@ pub struct Collection {
     pub scripts: Scripts,
     #[serde(default)]
     pub items: Vec<Item>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proto_files: Vec<ProtoFile>,
     #[serde(flatten)]
     #[specta(skip)]
     pub extras: serde_json::Map<String, serde_json::Value>,
@@ -59,9 +61,19 @@ impl Collection {
             auth: Auth::default(),
             scripts: Scripts::default(),
             items: Vec::new(),
+            proto_files: Vec::new(),
             extras: serde_json::Map::new(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProtoFile {
+    pub id: String,
+    pub name: String,
+    pub content: String,
+    pub size_bytes: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
@@ -126,6 +138,8 @@ pub struct Request {
     pub scripts: Scripts,
     #[serde(default)]
     pub settings: RequestSettings,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grpc: Option<Box<GrpcConfig>>,
 }
 
 fn default_method() -> String {
@@ -153,6 +167,27 @@ impl Request {
             auth: Auth::default(),
             scripts: Scripts::default(),
             settings: RequestSettings::default(),
+            grpc: None,
+        }
+    }
+
+    pub fn new_grpc(name: impl Into<String>, raw_url: impl Into<String>) -> Self {
+        Self {
+            id: super::new_id(),
+            name: name.into(),
+            description: String::new(),
+            protocol: RequestProtocol::Grpc,
+            method: "POST".to_owned(),
+            url: UrlSpec {
+                raw: raw_url.into(),
+                ..UrlSpec::default()
+            },
+            headers: Vec::new(),
+            body: RequestBody::None,
+            auth: Auth::default(),
+            scripts: Scripts::default(),
+            settings: RequestSettings::default(),
+            grpc: Some(Box::default()),
         }
     }
 }
@@ -281,6 +316,49 @@ pub enum RequestProtocol {
     Http,
     Websocket,
     Grpc,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GrpcMethodKind {
+    #[default]
+    Unary,
+    ServerStreaming,
+    ClientStreaming,
+    BidiStreaming,
+}
+
+/// What a saved gRPC request needs to send. The method kind is never stored because the
+/// compiled descriptors, not the request, decide whether a call streams.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GrpcConfig {
+    #[serde(default)]
+    pub service: String,
+    #[serde(default)]
+    pub method: String,
+    #[serde(default = "default_grpc_message")]
+    pub message: String,
+    #[serde(default)]
+    pub metadata: Vec<HeaderEntry>,
+    #[serde(default = "default_timeout_ms")]
+    pub deadline_ms: u32,
+}
+
+fn default_grpc_message() -> String {
+    "{}".to_owned()
+}
+
+impl Default for GrpcConfig {
+    fn default() -> Self {
+        Self {
+            service: String::new(),
+            method: String::new(),
+            message: default_grpc_message(),
+            metadata: Vec::new(),
+            deadline_ms: default_timeout_ms(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]

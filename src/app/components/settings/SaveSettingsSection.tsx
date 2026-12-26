@@ -10,7 +10,7 @@ export function SaveSettingsSection({
   saveSettings,
 }: {
   settings: AppSettings_Serialize;
-  saveSettings: (settings: AppSettings_Serialize) => Promise<boolean>;
+  saveSettings: (patch: Partial<AppSettings_Serialize>) => Promise<boolean>;
 }) {
   const [path, setPath] = useState(settings.defaultSavePath);
 
@@ -19,7 +19,7 @@ export function SaveSettingsSection({
     if (next === settings.defaultSavePath) {
       return;
     }
-    void saveSettings({ ...settings, defaultSavePath: next });
+    void saveSettings({ defaultSavePath: next });
   };
 
   const chooseFolder = async () => {
@@ -31,7 +31,6 @@ export function SaveSettingsSection({
     if (typeof selected === "string") {
       setPath(selected);
       const saved = await saveSettings({
-        ...settings,
         defaultSavePath: selected,
       });
       if (saved) {
@@ -82,7 +81,6 @@ export function SaveSettingsSection({
           checked={settings.saveWithoutPrompt}
           onChange={(event) =>
             void saveSettings({
-              ...settings,
               saveWithoutPrompt: event.target.checked,
             })
           }

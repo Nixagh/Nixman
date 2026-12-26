@@ -1,5 +1,6 @@
 import { AlertCircle, CheckCircle2, Info, X } from "lucide-react";
 
+import { useRunnerStore } from "@/stores/runner";
 import { useToastStore, type ToastTone } from "@/stores/toast";
 
 function ToneIcon({ tone }: { tone: ToastTone }) {
@@ -15,13 +16,19 @@ function ToneIcon({ tone }: { tone: ToastTone }) {
 export function Toaster() {
   const toasts = useToastStore((state) => state.toasts);
   const dismiss = useToastStore((state) => state.dismiss);
+  const runnerOpen = useRunnerStore((state) => state.open);
 
   if (toasts.length === 0) {
     return null;
   }
 
   return (
-    <div className="pointer-events-none fixed bottom-8 right-3 z-50 flex w-[min(360px,calc(100vw-24px))] flex-col gap-2">
+    <div
+      data-toaster
+      className={`pointer-events-none fixed right-3 z-50 flex w-[min(360px,calc(100vw-24px))] flex-col gap-2 ${
+        runnerOpen ? "bottom-[74px]" : "bottom-8"
+      }`}
+    >
       {toasts.map((toast) => (
         <div
           key={toast.id}

@@ -23,7 +23,7 @@ Ba yêu cầu không cùng bản chất, nếu gộp sẽ dẫn đến thiết k
 | GraphQL body mode | M3 (v1.0) | +2 ngày | Query + variables editor; gửi JSON chuẩn; import Postman native |
 | WebSocket client | M5b (v1.1) | 7–10 ngày | Connect, frames, composer, wss, headers/auth, close code |
 | gRPC unary + server streaming | M7 (v2.0) | 10–15 ngày | `.proto` import, dynamic message, metadata, deadline, TLS |
-| SSE viewer | v1.x | 2–3 ngày | Stream `text/event-stream` vào response pane |
+| SSE / NDJSON viewer | v1.x (đã làm, batch 3) | 2–3 ngày | Stream `text/event-stream`, `application/x-ndjson`, `application/stream+json`, `application/jsonl` vào tab **Events** của response pane |
 | gRPC client/bidi streaming | v2.x | +5–7 ngày | Sau khi descriptor + transport ổn định |
 
 - Nếu dồn **WebSocket + gRPC** vào v1.0: cộng thêm ~4–6 tuần (tổng ~15–16 tuần).
@@ -82,24 +82,29 @@ Field thiếu hoặc `null` cũng là HTTP. Collection đã migrate lưu schema 
 
 ### 3.3 gRPC
 
+Phần request thêm khối `grpc`; origin nằm ở `url.raw` (GraphQL/WebSocket dùng cùng field này).
+
 ```json
 {
   "protocol": "grpc",
   "url": "https://grpc.example.com:443",
-  "service": "payments.v1.PaymentService",
-  "method": "GetPayment",
-  "protoFileIds": ["proto-uuid"],
-  "message": "{ \"paymentId\": \"pi_123\" }",
-  "metadata": [{ "key": "x-tenant", "value": "acme", "enabled": true }],
-  "settings": {
-    "deadlineMs": 30000,
-    "verifyTls": true,
-    "streaming": "unary"
+  "grpc": {
+    "service": "payments.v1.PaymentService",
+    "method": "GetPayment",
+    "message": "{ \"paymentId\": \"pi_123\" }",
+    "metadata": [{ "key": "x-tenant", "value": "acme", "enabled": true }],
+    "deadlineMs": 30000
   }
 }
 ```
 
-- `protoFileIds` trỏ tới `collection.protoFiles[]`:
+- Request **không** lưu kind của method và cũng không lưu danh sách file proto: unary hay
+  server streaming suy ra từ descriptor đã compile, còn proto là tài sản của collection.
+  Vì vậy đổi `.proto` không làm request cũ hỏng và một request không tự trỏ vào file nào.
+- `verifyTls` lấy từ tab Settings chung của request; `deadlineMs` được clamp vào
+  100–600.000 ms ngay trước khi gửi (`normalizeDeadlineMs`).
+- Proto lưu trong collection (`collection.protoFiles[]`), compile thành một khối cho cả
+  collection nên `import` giữa các file hoạt động:
 
 ```json
 {
@@ -110,8 +115,11 @@ Field thiếu hoặc `null` cũng là HTTP. Collection đã migrate lưu schema 
 ```
 
 - **Embed nội dung proto vào collection** để collection portable/git-friendly; giới hạn
-  1MB/file, 50 file/collection, tổng import depth 20. File gốc trên đĩa chỉ là nguồn import.
-- v2 hỗ trợ `unary` + `serverStream`; `clientStream`/`bidi` để v2.x.
+  1MB/file, 50 file/collection, 16MB tổng, import depth 20. File gốc trên đĩa chỉ là nguồn import.
+- v2.0 (M7) hỗ trợ `unary` + `server streaming`; method `client streaming`/`bidi` vẫn hiện
+  trong picker nhưng bị disable, Invoke từ chối kèm lý do. Hai kind này để v2.x.
+- **Cancel** dùng `cancel_request` chung với HTTP/WS (không có lệnh riêng), nên stream đang
+  chạy cũng dừng bằng cùng một đường.
 - gRPC reflection: v2.x (v2.0 dùng local `.proto`).
 
 ## 4. Core & IPC
@@ -133,15 +141,28 @@ crates/nixman-core/src/
   - 1 connection/tab; đóng tab → close; reconnect thủ công ở v1.1.
 - gRPC: `tonic` + `prost` + `prost-reflect` + `protox` (compile `.proto` thuần Rust,
   không cần `protoc`).
-  - Commands: `grpc_load_protos`, `grpc_invoke`, `grpc_cancel`.
+  - Commands: `grpc_load_protos` (compile + trả `ProtoCatalog`, cache descriptor theo scope
+    trong RAM, tối đa 16 scope), `grpc_read_proto` (đọc đúng file `.proto` mà native open dialog
+    trả về, chặn theo đuôi file và trần kích thước trước khi đọc), `grpc_invoke`. Không có
+    `grpc_cancel` — request id đi qua
+    registry cancellations dùng chung nên **Cancel** gọi `cancel_request` như HTTP/WS.
   - Events: `responseHeaders`, `message`, `trailers`, `error`.
   - Dynamic message từ descriptor; validate JSON theo schema trước khi gửi.
-- Giới hạn: 1 gRPC call đồng thời/tab (v2), response/stream cap tương tự HTTP.
+  - Chỉ unary + server streaming; client/bidi streaming trả `VALIDATION` ngay (v2.x).
+  - Status gRPC là dữ liệu: `PERMISSION_DENIED`, `UNIMPLEMENTED`, `INTERNAL`… vẫn là
+    `grpc_invoke` thành công để UI hiển thị status + trailers; chỉ connect/deadline/cancel
+    (và `UNAVAILABLE` trước khi có header) mới thành lỗi IPC.
+- Giới hạn: 6 call đồng thời toàn app (dùng `Semaphore` chung với HTTP); 10 MB/message,
+  1000 message và 32 MB cho một stream, message quá 1 MB chỉ đưa preview trong event.
 
 ### 4.2 Bảo mật
 
 - WebSocket: mặc định khuyến nghị `wss://`; `ws://` hiện cảnh báo; verify TLS mặc định bật.
-- gRPC: TLS mặc định; deadline bắt buộc > 0; metadata không log value nhạy cảm.
+- gRPC: TLS mặc định, tắt verify là chọn riêng cho từng request; deadline bắt buộc
+  100 ms–10 phút; metadata chỉ nhận ASCII in được (`-bin` chưa hỗ trợ) và key chồng với
+  header do transport đặt (`te`, `content-type`, `grpc-timeout`, `grpc-status`,
+  `grpc-message`, `host`) bị từ chối; value nhạy cảm đi qua biến keychain nên không bao giờ
+  nằm trong log hay event.
 - Proto compiler: giới hạn kích thước/số file/import depth; không đọc include ngoài bộ file
   user cung cấp (chống đọc filesystem tùy ý).
 - Frame/message lớn bị cắt kèm cảnh báo, không treo UI.
@@ -188,10 +209,13 @@ crates/nixman-core/src/
 | WebSocket | v1.1, M5b, 7–10 ngày |
 | gRPC | v2.0, M7, 10–15 ngày; unary + server streaming trước |
 | Service definition | Local `.proto` embed trong collection; reflection để v2.x |
-| SSE/MQTT/raw protobuf | Backlog, chưa chốt mốc |
+| SSE / NDJSON | v1.x, batch 3 (nhánh `feature/batch3-streaming-runner`); tab **Events**, không cần protocol riêng |
+| MQTT/raw protobuf | Backlog, chưa chốt mốc |
 
 Các câu hỏi còn mở (giải quyết khi tới milestone tương ứng):
 
 1. WebSocket có cần `pm.*` scripts (`onOpen/onMessage`) không? (đề xuất: thêm ở v1.x sau M5b)
 2. gRPC client/bidi streaming có nằm trong v2.0 hay v2.x? (đề xuất: v2.x)
-3. SSE/MQTT có cần trước gRPC không?
+3. ~~SSE/MQTT có cần trước gRPC không?~~ Đã chốt 2026-12-13: SSE/NDJSON làm trước
+   (batch 3, chỉ là viewer trên HTTP sẵn có, không thêm transport); gRPC tách sang
+   nhánh `feature/m7-grpc`. MQTT/raw protobuf vẫn để sau.

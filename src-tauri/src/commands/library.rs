@@ -17,7 +17,7 @@ use crate::state::AppState;
 
 use super::app::IpcError;
 
-fn lock_library<'a>(state: &'a State<'a, AppState>) -> MutexGuard<'a, Library> {
+pub(crate) fn lock_library<'a>(state: &'a State<'a, AppState>) -> MutexGuard<'a, Library> {
     state
         .library
         .lock()

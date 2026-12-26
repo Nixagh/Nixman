@@ -167,4 +167,28 @@ describe("UI state protocol persistence", () => {
     expect(JSON.stringify(parsed)).not.toContain("status");
     expect(JSON.stringify(parsed)).not.toContain("error");
   });
+
+  it("keeps runner plan selections across a restart", () => {
+    const state = buildUiState([], null, [], false, {
+      "collection:root": ["request-a", "request-b"],
+      "collection:folder": ["request-a"],
+    });
+
+    expect(parseUiState(JSON.stringify(state))?.runner.selections).toEqual({
+      "collection:root": ["request-a", "request-b"],
+      "collection:folder": ["request-a"],
+    });
+  });
+
+  it("accepts ui-state written before runner selections existed", () => {
+    const legacy = JSON.stringify({
+      schemaVersion: 1,
+      activeTabId: null,
+      tabs: [],
+      sidebar: { expandedIds: [] },
+    });
+
+    expect(parseUiState(legacy)?.runner.selections).toEqual({});
+    expect(parseUiState('{"runner":{"selections":"nope"}}')?.runner.selections).toEqual({});
+  });
 });

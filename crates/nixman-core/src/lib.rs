@@ -6,6 +6,7 @@
 //! plain temp directories.
 
 pub mod error;
+pub mod grpc;
 pub mod http;
 pub mod model;
 pub mod oauth2;
@@ -14,6 +15,7 @@ pub mod postman;
 pub mod script;
 pub mod secrets;
 pub mod storage;
+pub mod tls;
 pub mod vars;
 pub mod ws;
 

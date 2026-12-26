@@ -303,6 +303,79 @@ OpenAPI callbacks/webhooks/per-operation security, and virtualization >500 tree 
 - [x] Sửa bug sẵn có: tab **Raw** không bật được với body JSON (preview clamp quá rộng).
 - [x] Spec UI QA `response-tree` chạy trên app build thật, request tới loopback server.
 
+### M5e — Batch 3 streaming & collection runner (đã commit) + Batch 4 hoàn thiện runner (nhánh `feature/batch4-runner-complete`)
+
+- [x] SSE / NDJSON streaming: frame render dần trong lúc response còn mở, tab **Events**
+      trong response pane, `Cancel` giữ lại các frame đã nhận.
+- [x] Spec UI QA `sse-stream`: loopback server SSE/NDJSON, kiểm tra frame lên trước khi
+      response kết thúc, đủ số frame, raw body còn nguyên, NDJSON từng dòng.
+- [x] Collection runner UI: chạy tuần tự collection/folder, kế thừa auth + biến theo
+      scope, chạy pre-request/tests mỗi request, delay/retries/stop-on-failure,
+      report ở app (bảng request × status/time/size/tests, filter fail, mở lại response).
+- [x] Runner thành màn hình riêng (`RunnerScreen`): plan picker chiếm slot sidebar (collapse
+      cùng Ctrl+B), tick từng request/folder và lưu selection theo target trong `ui-state`,
+      rời màn hình thì run vẫn chạy và có pill ở status bar; toast nâng trên footer để không
+      che nút Run/Stop. Spec UI QA `collection-runner` tăng lên 55 check (tổng 116/116).
+- [x] Tách executor `src/lib/runRequest.ts` khỏi nút **Send** để runner dùng lại đúng
+      đường đi đó (không nhân bản logic trong Rust), thêm spec UI QA `collection-runner`.
+- [x] Không xuất JUnit/JSON và không CLI runner ở batch này (tách backlog riêng).
+- [x] Lịch sử run metadata-only để so sánh: mỗi run kết thúc/stopped được lưu vào
+      `runs.jsonl` (tên, method, URL nguyên văn `{{token}}`, status, timing, size, assertion —
+      không body, không header, không secret đã resolve), tab **Runs** trong `RunnerScreen` có
+      avg/p50/p95 chỉ tính trên step pass, diff 2 run theo request kèm note điều kiện khác nhau,
+      xoá từng run và clear cả collection sau confirm; Settings → Runs tắt ghi hoặc đổi số run
+      giữ lại mỗi target (mặc định 30). Spec UI QA `collection-runner` lên 76 check (tổng
+      suite 137/137), `src/lib/runStats.ts` thêm 7 unit test, `statRows` thêm 1.
+- [x] Chạy đồng thời (opt-in + cảnh báo) — batch 4, nhánh `feature/batch4-runner-complete`:
+      một lane = một iteration, trong lane vẫn theo thứ tự plan; `activeSendIds` là map per-row
+      nên Stop huỷ hết mọi lane đang gửi; `Parallel` chặn ở 6 vì `Semaphore::new(6)` ở
+      `src-tauri/src/state.rs:83`; biến vẫn dùng chung nên có cảnh báo "Variables are shared"
+      kèm nhắc số lane lớn hơn số iteration; footer hiện `N in flight`; record lưu
+      `options.concurrency` thật mà run đã chạy.
+- [x] Flag regression "baseline + chậm hơn X% thì đỏ": chọn baseline từ run đã lưu
+      (`src/lib/regression.ts`), gate là **chậm hơn >20% VÀ >150 ms** (mỗi ngưỡng sửa được ở
+      tab Runs, chỉ giữ trong store chứ không ghi xuống đĩa), step fail không bị xét,
+      so theo ô `iteration:requestId`; chip tổng hợp `N slower · M faster of K vs baseline` ở
+      report, đỏ từng row qua `data-runner-regression` và cả trong bảng diff.
+- [x] Xuất CSV/JSON cho report và cho run đã lưu: `src/lib/runExport.ts` + lệnh
+      `write_run_export` tạo thư mục cha; CSV một dòng mỗi step, BOM + quoting RFC 4180,
+      URL ghi nguyên văn chưa resolve; JSON là `nixman-run-export` v1 metadata-only (không body,
+      không header). Nút xuất nằm ở report (run trên màn hình) và tab Runs (run được tick,
+      nếu không tick thì hết lịch sử của collection), đường lưu theo Settings →
+      `defaultSavePath`/`saveWithoutPrompt`.
+- [x] Sửa lost-update mà spec export phơi ra: mỗi section Settings dựng lại nguyên object
+      settings từ render của nó, nên blur ô `defaultSavePath` rồi tick `saveWithoutPrompt` ở
+      ngay dưới ghi folder trở lại giá trị rỗng cũ. `saveSettings` giờ nhận patch
+      (`Partial<AppSettings_Serialize>`) và store ghép lên settings hiện hành, có test cho hai
+      write trong cùng một interaction.
+- [x] Bỏ CLI runner hẳn (quyết định 2026-12-13): runner chỉ trong app, export đã có đường
+      ra file riêng nên không còn lý do giữ backlog CLI.
+### M7 — gRPC (nhánh `feature/m7-grpc`, v2.0)
+
+- [x] Đợt 1 — model + compiler: `protocol: "grpc"` vẫn ở schema v2 nên thư viện cũ mở lên
+      không cần migration; `protoFiles[]` nhúng nội dung `.proto` vào collection;
+      `nixman-core::grpc::compile_protos` compile từ chuỗi trong RAM bằng `protox` +
+      `prost-reflect` (không cần `protoc`, không đọc file ngoài danh sách user đưa),
+      kèm trần kích thước/số file/độ sâu import và `ProtoCatalog` cho service picker.
+- [x] Đợt 2 — transport + IPC: `nixman-core::grpc::invoke` chạy unary + server streaming
+      trên `tonic`, message động qua `BytesCodec` nên không sinh code; status gRPC là
+      **kết quả** chứ không phải lỗi lệnh, chỉ connect/deadline/cancel mới thành
+      `CoreError`; TLS mặc định bật, bỏ verify là lựa chọn từng request; deadline bắt buộc
+      trong 100 ms–10 phút; metadata chỉ nhận ASCII in được, `-bin` chưa hỗ trợ; stream
+      chặn ở 1000 message / 32 MB và phát event báo cắt. Lệnh mới `grpc_load_protos` +
+      `grpc_invoke` (event qua `Channel<GrpcEvent>`), huỷ dùng lại `cancel_request` vì
+      registry cancellations dùng chung; descriptor cache theo scope trong RAM (tối đa 16).
+      17 test integration với peer HTTP/2 viết tay (`tests/grpc_transport.rs`) bắt được
+      đúng đường dẫn gRPC và lỗi `poll_ready` mà test codec không thấy.
+- [x] Đợt 3 — UI: `GrpcPane`, proto manager, service/method picker, message editor,
+      metadata + deadline, Invoke/Cancel, danh sách stream + status/trailers, spec UI QA
+      `grpc`. Proto manager nhúng `.proto` vào collection và compile ngay khi Save & compile;
+      picker nhóm service theo package và disable method client/bidi streaming thay vì ẩn đi;
+      ô deadline giữ nguyên chữ số đang gõ và chỉ clamp khi blur; pane hiển thị `grpc-message`
+      của status non-OK vì đó là dòng chẩn đoán duy nhất server gửi về. Spec `grpc` (62 check)
+      chạy với peer HTTP/2 viết tay ở `scripts/ui-qa/grpc-peer.mjs` nên framing, trailers và
+      timing đều nằm trong tầm kiểm soát; bằng chứng ở `docs/10-qa-checklist.md`.
+
 ## 5. Critical path & song song hóa
 
 ```
@@ -340,18 +413,19 @@ M0 ─► M1 ─► M2 ─► M3 ─┐
 | `v0.1.0` | Sau M3 | Internal alpha: gửi request, collection, env, history, auth/body |
 | `v0.2.0` | Sau M5 | Beta: Postman import/export + scripting/tests đầy đủ |
 | `v1.0.0` | Sau M6 + dogfood | Public release, unsigned installers, docs, GraphQL body mode |
-| `v1.x` | Sau đó | WebSocket client (M5b), keychain, curl snippet, auto-update, redirect chain, timings chi tiết, i18n VI, file watch, merge import |
-| `v2.x` (dự kiến) | – | gRPC/proto (M7), CLI runner, runner UI, OAuth2, mTLS |
+| `v1.x` | Sau đó | WebSocket client (M5b), keychain, curl snippet, auto-update, redirect chain, timings chi tiết, i18n VI, file watch, merge import, SSE streaming, collection runner UI |
+| `v2.0` | Sau M7 | gRPC unary + server streaming (nhánh `feature/m7-grpc`, chưa release) |
+| `v2.x` (dự kiến) | – | gRPC client/bidi streaming + reflection (M7 phần còn lại), mTLS |
 
 Quy ước: semver; CHANGELOG theo Keep a Changelog; tag + release notes trên GitHub.
 
 ## 8. Backlog sau v1.0 (đã ưu tiên)
 
-1. CLI runner dùng `nixman-core` (CI/CD).
-2. Collection runner UI (chạy folder/collection tuần tự, báo cáo).
+1. ~~CLI runner dùng `nixman-core` (CI/CD)~~ → bỏ hẳn (quyết định 2026-12-13, xem M5e ở trên).
+2. ~~Collection runner UI~~ → làm ở batch 3 (M5e), chỉ trong app; export JUnit/JSON vẫn để sau.
 3. OS keychain cho secret + auto-persist env từ script (opt-in).
 4. OAuth2 authorization code + PKCE.
-5. WebSocket (M5b), gRPC/proto (M7), SSE — xem [08-protocols.md](08-protocols.md).
+5. ~~SSE~~ → làm ở batch 3 (M5e); WebSocket (M5b) đã xong ở v1.1; gRPC/proto (M7) tách nhánh riêng cho v2.0 — xem [08-protocols.md](08-protocols.md).
 6. DNS/TCP/TLS timing + redirect chain.
 7. Auto-update có ký; code signing Windows/macOS.
 8. Command palette đầy đủ, saved searches, duplicate request, curl snippet.

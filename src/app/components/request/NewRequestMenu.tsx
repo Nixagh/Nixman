@@ -1,5 +1,5 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { ArrowLeftRight, FileJson, Plus } from "lucide-react";
+import { ArrowLeftRight, Boxes, FileJson, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
 import type { RequestProtocol } from "@/lib/ipc/bindings";
@@ -44,6 +44,14 @@ export function NewRequestMenu({
             <ArrowLeftRight size={13} className="text-[var(--accent)]" />
             <span className="flex-1">WebSocket</span>
             <span className="font-mono text-[9px] text-[var(--text-faint)]">WS</span>
+          </DropdownMenu.Item>
+          <DropdownMenu.Item
+            onSelect={() => onNew("grpc")}
+            className="flex cursor-default items-center gap-2 rounded px-2 py-2 text-[11px] text-[var(--text)] outline-none data-[highlighted]:bg-[var(--surface)]"
+          >
+            <Boxes size={13} className="text-[var(--accent)]" />
+            <span className="flex-1">gRPC</span>
+            <span className="font-mono text-[9px] text-[var(--text-faint)]">gRPC</span>
           </DropdownMenu.Item>
         </DropdownMenu.Content>
       </DropdownMenu.Portal>

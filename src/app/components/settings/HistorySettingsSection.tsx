@@ -7,7 +7,7 @@ export function HistorySettingsSection({
   saveSettings,
 }: {
   settings: AppSettings_Serialize;
-  saveSettings: (settings: AppSettings_Serialize) => Promise<boolean>;
+  saveSettings: (patch: Partial<AppSettings_Serialize>) => Promise<boolean>;
 }) {
   const [maxEntries, setMaxEntries] = useState(String(settings.historyMaxEntries));
   const value = Number(maxEntries);
@@ -17,7 +17,7 @@ export function HistorySettingsSection({
     if (invalid || value === settings.historyMaxEntries) {
       return;
     }
-    void saveSettings({ ...settings, historyMaxEntries: value });
+    void saveSettings({ historyMaxEntries: value });
   };
 
   return (
@@ -36,7 +36,6 @@ export function HistorySettingsSection({
             checked={settings.recordHistory}
             onChange={(event) =>
               void saveSettings({
-                ...settings,
                 recordHistory: event.target.checked,
               })
             }

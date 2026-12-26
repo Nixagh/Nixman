@@ -9,6 +9,7 @@ import {
   newFolderItem,
   newRequestItem,
   requestFromDraft,
+  requestsInOrder,
   treeItemDropPosition,
   validateTreeItemMove,
 } from "./collection";
@@ -82,6 +83,50 @@ describe("collection tree reveal", () => {
     expect(itemAncestorIds(base, root.id)).toEqual([]);
     expect(itemAncestorIds(base, deep.id)).toEqual([outer.id, nested.id]);
     expect(itemAncestorIds(base, "missing")).toEqual([]);
+  });
+});
+
+describe("collection run order", () => {
+  it("lists requests in tree order with their folder chain", () => {
+    const base = collection();
+    const deep = newRequestItem("Deep", "GET", "");
+    const nested = newFolderItem("Nested");
+    nested.items.push(deep);
+    const outer = newFolderItem("Outer");
+    outer.items.push(newRequestItem("Shallow", "GET", ""), nested);
+    const root = newRequestItem("Root", "GET", "");
+    base.items.push(root, outer);
+
+    const ordered = requestsInOrder(base);
+    expect(ordered.map((entry) => entry.request.name)).toEqual([
+      "Root",
+      "Shallow",
+      "Deep",
+    ]);
+    expect(ordered.map((entry) => entry.folders.map((folder) => folder.name))).toEqual([
+      [],
+      ["Outer"],
+      ["Outer", "Nested"],
+    ]);
+  });
+
+  it("keeps ancestor folders when restricted to one folder", () => {
+    const base = collection();
+    const deep = newRequestItem("Deep", "GET", "");
+    const nested = newFolderItem("Nested");
+    nested.items.push(deep);
+    const outer = newFolderItem("Outer");
+    outer.items.push(nested);
+    base.items.push(newRequestItem("Root", "GET", ""), outer);
+
+    expect(requestsInOrder(base, nested.id).map((entry) => entry.request.name)).toEqual([
+      "Deep",
+    ]);
+    expect(requestsInOrder(base, nested.id)[0]!.folders.map((folder) => folder.id)).toEqual(
+      [outer.id, nested.id],
+    );
+    expect(requestsInOrder(base, outer.id)).toHaveLength(1);
+    expect(requestsInOrder(base, "missing")).toHaveLength(0);
   });
 });
 

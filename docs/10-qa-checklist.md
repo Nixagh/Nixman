@@ -34,6 +34,285 @@ Verified with `npm run verify:ui` on a release build driven over WebView2 CDP
 - [x] Real `%APPDATA%\dev.nixman.app` unchanged (22 files, hash-equal before/after)
 - [ ] Tree behaviour on a large real response (10k+ keys) and wildcard `[*]` filters
 
+## Streaming responses addendum (2026-12-13)
+
+Verified with `node scripts/ui-qa/run.mjs --spec=sse-stream` on a release build driven
+over WebView2 CDP (15/15 checks) plus `npm run check` and `cargo test -p nixman-core`.
+
+- [x] SSE frames render while the response is still open (2 rows seen before the body
+      ended), and the live list stays shorter than the finished stream
+- [x] Exactly one row per dispatched frame: keep-alive comments never appear, a
+      multi-line `data:` stays one frame, `id`/`retry` show as metadata
+- [x] JSON payload pretty-printed; nothing left marked *in flight* after completion
+- [x] Header strip reports the kind and count (`Server-Sent Events 5 frames`,
+      `NDJSON 3 lines`)
+- [x] **Raw** still shows the untouched byte-exact stream; switching away and back to
+      **Events** rebuilds the same list
+- [x] NDJSON lists one row per line and keeps a non-JSON line verbatim
+- [x] **Cancel** mid-stream keeps the frames already received under the `CANCELLED` card
+- [x] Live forwarding capped at 256KB in the engine (`LiveStream`) and again in the store
+- [x] Rust integration tests: SSE chunks forwarded, plain JSON never forwarded, spill
+      file and preview still byte-exact
+- [x] Real `%APPDATA%\dev.nixman.app` unchanged (22 files, hash-equal before/after)
+- [ ] A real long-lived stream (>256KB) against a public SSE endpoint, plus macOS/Linux
+      smoke on a clean VM
+
+## Collection runner addendum (2026-12-13)
+
+Verified with `node scripts/ui-qa/run.mjs` on a release build driven over WebView2 CDP
+(96/96 checks: 35 `collection-runner`, 29 `composite-fields`, 18 `sse-stream`,
+14 `response-tree`) plus `npm run check`.
+
+- [x] The plan comes from the saved collection in tree order and counts its requests before
+      the run starts (`2 requests · 1 iteration`)
+- [x] A collection-level test script runs for every step, so the Tests column agrees with the
+      responses (`1/1` for the 200, `0/1` for the 404) and only the failed row is tinted
+- [x] The summary separates steps from assertions (`2 steps`, `1 passed`, `1 failed`,
+      `1 assertions passed · 1 failed`) and progress reaches `2/2 steps`
+- [x] Time and size are measured per step; **View** reopens that response in a
+      `<name> · iteration 1` tab without re-sending, and the body is readable there
+- [x] *Failures only* keeps exactly the 404 row and restores both when unchecked
+- [x] With iterations + delay, **Pause** swaps to **Resume** and no new step starts (row count
+      held for 2.5s); **Resume** continues the plan; **Stop** keeps finished steps and the
+      dialog offers **Run again**
+- [x] Retries badge (`×2`) appears on the retried step and *Stop on failure* halts the plan at
+      the first failed step (2 of 6 planned rows)
+- [x] The snippet inserted through the script editor reached the collection JSON on disk
+- [x] Runner teardown (dialog, tabs, QA collection removed) so the specs sharing one app
+      instance still see a clean workspace
+- [x] Real `%APPDATA%\dev.nixman.app` unchanged (22 files, hash-equal before/after)
+- [ ] A run where a pre-request `pm.environment.set` value is read by the following step —
+      the loopback QA server has no such flow yet, only unit-level scope tests
+- [ ] macOS/Linux smoke on a clean VM
+
+## Runner screen and sidebar-hosted plan addendum (2026-12-13)
+
+Verified with `node scripts/ui-qa/run.mjs` on a release build driven over WebView2 CDP
+(116/116 checks: 55 `collection-runner`, 29 `composite-fields`, 14 `response-tree`,
+18 `sse-stream`), `npm run check` (197 frontend tests over 31 files) and `npm run check:rust`
+(117 tests, clippy with warnings denied).
+The isolated QA identifier is `dev.nixman.qa`; the runner spec now owns the shared sidebar
+state, so its teardown restores it.
+
+- [x] *Run collection…* replaces the request workspace and the plan replaces the library tree in
+      the sidebar slot (`panel: true`, `tree: false`) — one column, not a dialog
+- [x] The panel collapses with the shared sidebar toggle (`280px → 0px`) and expanding it brings
+      back the identical plan (`2/2 selected`), so Ctrl+B behaves the same as in the library
+- [x] Unticking one of two requests gives `1/2 selected`, footer `1 request · 1 iteration`, and
+      the run reports exactly that step (`200`, `1/1` assertions, `1/1 steps passed`)
+- [x] *None* gives `0/2 selected` and disables the footer run control; *All* restores `2/2`
+- [x] A live summary toast no longer covers the footer: with the toast stack present, the run
+      button is still the topmost element at its own centre (`toastUp: true`, no cover hit)
+- [x] Pause lets the in-flight step land and starts no new one (`before: 0`, `after: 1`,
+      chip `paused`); *Resume* continues the plan; *Stop* keeps finished steps
+- [x] A hidden run keeps producing steps and its report survives the return (pill
+      `Runner Runner QA 0/6` → 3 steps while hidden → 6 rows after reopening the pill)
+- [x] Runner teardown leaves the sidebar expanded, closes the tabs it opened and deletes the QA
+      collection, so the three specs that share this app instance stay isolated
+- [x] Real `%APPDATA%\dev.nixman.app` unchanged (22 files, sha256 of the walked tree equal
+      before and after: `1a2e2486b71038616aa9f4df35e04df6fdf4484c1b97b3f6abba071aea195e83`)
+- [x] Stored run history for comparison — covered by the saved-runs addendum below
+- [ ] Concurrent runs — deferred in that build, shipped later the same day (batch 4 addendum)
+- [ ] A run where a pre-request `pm.environment.set` value is read by the following step —
+      the loopback QA server has no such flow yet, only unit-level scope tests
+- [ ] macOS/Linux smoke on a clean VM
+
+## Saved runs and run comparison addendum (2026-12-13)
+
+Verified with `node scripts/ui-qa/run.mjs` on the release build driven over WebView2 CDP
+(137/137 checks: 76 `collection-runner`, 29 `composite-fields`, 14 `response-tree`,
+18 `sse-stream`), `npm run check` (205 frontend tests over 32 files) and `npm run check:rust`
+(122 tests, `cargo fmt --all --check` and clippy with warnings denied).
+The QA identifier stays `dev.nixman.qa`; one suite run at a time, because the specs share that
+data directory and a second concurrent run makes unrelated checks fail.
+
+- [x] The report chip shows `avg … · p50 … · p95 …` and names the excluded failures
+      (`1 failed excluded`), so one timeout cannot bend the average
+- [x] Every finished or stopped run lands in `runs.jsonl` (5 stored after the run sequence) and a
+      record holds only `collectionId/endedAt/environmentId/folderId/id/label/options/outcome/
+      plan/startedAt/stats/steps` — no body, no headers, no resolved secret
+- [x] The **Runs (5)** segment count equals the number of rendered rows
+- [x] A row carries steps `1/2`, assertions `1/2`, avg `4 ms`, Δ avg `—` before any comparison,
+      wall-clock `491 ms` Took, and the `this run` marker; its title names the outcome the report
+      only hinted at (`Runner QA · stopped · 2 steps`)
+- [x] One tick shows no diff; two ticks produce a 6-row comparison whose header puts the earlier
+      run first (`09:11:40 AM → 09:11:47 AM`) with `avg … → … (±0 ms)` plus p95
+- [x] Every diff row either shows `status → status` with `time → time`, or says
+      `only in baseline` / `only in this run` (2 comparable + 4 one-sided here, because the two
+      runs had different plans); rows matching neither form: `odd: null`
+- [x] The notes line names what actually differed (`retries 0 → 1 · stop on failure false → true`)
+      and candidate rows show Δ avg (`±0 ms`, `—`, `−2 ms`, `−1 ms`, `+10 ms`)
+- [x] Un-ticking removes the table; **Delete** drops one row *and* one line in `runs.jsonl`
+      (5 → 4 on both sides)
+- [x] **Clear runs** confirms with `Clear saved runs?`, empties the table and the file (0 left),
+      then disables itself; switching back to Report restores the 2 step rows
+- [ ] Settings → Runs off-switch and the per-target retention cap have Rust storage tests but no
+      UI QA yet
+- [ ] Concurrent runs — verified in the batch 4 addendum below, not in this run
+- [ ] A run where a pre-request `pm.environment.set` value is read by the following step —
+      the loopback QA server has no such flow yet, only unit-level scope tests
+- [ ] macOS/Linux smoke on a clean VM
+
+## Batch 4 runner completion addendum (2026-12-13)
+
+Verified with `node scripts/ui-qa/run.mjs` on the release build driven over WebView2 CDP
+(180/180 checks: 119 `collection-runner`, 29 `composite-fields`, 14 `response-tree`,
+18 `sse-stream`), `npm run check` (247 frontend tests over 35 files), `npm run check:rust`
+(122 tests, `cargo fmt --all --check` and clippy with warnings denied) and `npm run check:bindings`.
+Logs: `logs/uiqa-20261213-201720.log`, `logs/check-20261213-201625.log`,
+`logs/checkrust-20261213-202431.log`. The QA identifier stays `dev.nixman.qa`; one suite run at a
+time, because the specs share that data directory.
+
+### Chạy đồng thời
+
+- [x] `Parallel` bị chặn ở 6 ngay trên ô nhập (`the lane count stops at the transport permit
+      limit`, `capped: "6"`) vì `Semaphore::new(6)` ở `src-tauri/src/state.rs:83` giữ permit suốt
+      một lượt gửi
+- [x] Một lane không bao giờ có hai request đồng thời: probe phía loopback server báo
+      `peak: 1` cho run `Parallel = 1`, và record lưu `options.concurrency: 1`
+- [x] Ba lane thực sự chạm server cùng lúc: `peak: 3`, mỗi step chậm vẫn chờ đúng latency của nó
+      (`[353, 364, 358]` ms cho `?ms=350`), wall time 497 ms < 1096 ms tổng step (`< 0.75×`)
+- [x] Cảnh báo xuất hiện đúng lúc và nói đủ điều người dùng phải biết: `3 iterations run at once,
+      in request order inside each one. Variables are shared, so a script in one iteration can
+      change what another sends — keep chained flows at 1. Timings widen under parallelism.`,
+      và khi số lane lớn hơn số iteration thì thêm `Only 3 iterations planned, so fewer lanes start.`
+- [x] `Stop` trả lời mọi lane chứ không chỉ lane đầu: `stopLatencyMs: 246` trong khi mỗi lane đang
+      giữ request 900 ms; run stopped lưu `concurrency: 2`, `iterations: 6` và đúng số step đã
+      thực sự rơi xuống (`steps: 2`, `phase: stopped at 2 steps`)
+
+### Regression so với baseline
+
+- [x] Chọn baseline từ danh sách run đã lưu, note nói rõ luật: `Baseline: Runner QA · 08:23:10 PM
+      — a step is red only when both gates are exceeded.`
+- [x] Step vượt **cả hai** ngưỡng (>20% và >150 ms) thì đỏ: ba step `/slow` bị kéo từ ~350 ms lên
+      ~910 ms đều `regressed` (`909 ms +556 ms`), sáu step nhanh vẫn `same`/trống
+- [x] Chip tổng hợp đếm đúng số step đã xét: `3 slower · 0 faster of 6 vs baseline`
+- [x] So khớp theo ô plan `iteration:requestId` chứ không theo URL, vì redirect biến
+      `/slow?ms=350` thành `/ok` trong tiêu đề row; record trên đĩa vẫn giữ URL nguyên văn
+- [x] Cùng verdict lặp lại trong bảng diff 2 run (`parallel 3 → 1`,
+      `flagged: [same, same, same, regressed, regressed, regressed]`)
+
+### Xuất kết quả run
+
+- [x] Report xuất CSV cho run đang hiển thị: file `Runner QA-run-20261213-202315162.csv` có
+      10 dòng (header + 9 step), mở đầu bằng BOM (`charCodeAt(0) === 65279`), toast
+      `Exported 1 run · 1149 bytes`
+- [x] Cột `url` là URL collection đang giữ (`http://127.0.0.1:…/slow?ms=350`) trong khi `status`
+      là `200` — vừa chứng minh xuất raw URL, vừa chứng minh app có theo redirect
+- [x] JSON là tài liệu `nixman-run-export` v1, metadata-only: keys của một step là
+      `attempts, error, failed, iteration, method, name, passed, requestId, sizeBytes, status,
+      timeMs, url` — không body, không header, không secret
+- [x] Tab Runs không tick run nào thì xuất cả lịch sử: `Runner QA-run-20261213-202323266.csv`
+      19 dòng (header + 2 run × 9 step)
+- [x] Đường lưu đi theo Settings → Save (`defaultSavePath` + `saveWithoutPrompt`), spec tự bật
+      rồi tắt lại và trả nguyên trạng cho các spec dùng chung instance
+
+### Sửa phát hiện từ chính spec này
+
+- [x] `saveSettings` từng nhận nguyên object settings do section dựng lại từ render của nó, nên
+      blur ô folder rồi tick checkbox ngay dưới đã ghi đè folder về rỗng. API giờ là patch
+      (`Partial<AppSettings_Serialize>`); `the folder survives the write that follows it` và
+      `src/stores/library.test.ts` giữ cho hai write trong cùng interaction không xoá nhau
+- [x] Tên file export từng mang dấu thời gian hai lần (`…-run-<stamp>-<stamp>.csv`) vì cả
+      `runExportFileName` lẫn `resolveSavePath` cùng đóng dấu; chỉ `resolveSavePath` stamp nữa
+- [x] Ba chuỗi `.replace(/\s+/g, " ")` trong spec nằm trong template literal nên sang trang thành
+      `/s+/g`, tức **ăn mất chữ "s"** của văn bản đo được — thủ phạm của 3 check "text mismatch"
+      ở lượt chạy 169/179 trước, không phải lỗi app (screenshot xác nhận UI hiển thị đủ chữ)
+- [x] Real `%APPDATA%\dev.nixman.app` unchanged (23 files) sau cả lượt chạy
+
+## M7 gRPC pane addendum (2026-12-26)
+
+Verified on the branch `feature/m7-grpc` with `node scripts/ui-qa/run.mjs --spec=grpc` — 62/62
+checks in `logs/uiqa-20261226-082845.log`, release build driven over WebView2 CDP (port 9344),
+identifier `dev.nixman.qa`, one suite at a time because the specs share that data directory.
+The peer is `scripts/ui-qa/grpc-peer.mjs`: a dependency-free cleartext HTTP/2 server that frames
+the messages, the trailing `grpc-status` and the stream timing itself, so nothing in these
+checks depends on a third-party gRPC implementation. Also green: `npm run check` (289 tests over
+37 files, then the vite build) in `logs/check-20261226-083510.log`, and `npm run check:rust`
+(144 tests over 11 suites, `cargo fmt --all --check` plus clippy with warnings denied) in
+`logs/checkrust-20261226-075036.log`.
+
+### Proto manager
+
+- [x] Một request gRPC chưa có proto thì tự nói rõ: tab Protos hiện `No protos yet`, và Invoke
+      bị disable kèm lý do đọc được (`title: "Compile at least one .proto file in the Protos tab"`)
+- [x] `Add empty proto` seed một schema mẫu (`service Greeter { rpc SayHello … }`), tự chọn file
+      mới và ô tên nhận `service-1.proto`; sau lượt lưu thì collection trên đĩa có `protoFiles[0]`
+      (`protoFiles: 1`)
+- [x] Đổi tên và gõ schema không tự động ghi: `an edited proto stays unsaved until it is compiled`
+      PASS, chỉ sau **Save & compile** dòng file mới hiện summary theo descriptor
+- [x] Proto là tài sản của collection chứ không của request: file request đã lưu không chứa
+      `protoFileIds` cũng không chứa `"streaming"` (`{"streaming":false,"protoFileIds":false}`)
+
+### Service / method picker
+
+- [x] Service nhóm theo package trong menu (`groups: "qa"`), mỗi dòng ghi tên service kèm số method
+      (`GrpcMethodBar.tsx:178`); chọn xong thì trigger hiển thị đúng service đã chọn (`Echo`)
+- [x] Danh sách method mang theo kind lấy từ descriptor:
+      `["Unary Unary","Stream Server streaming","Fail Unary","Push Client streaming"]`
+- [x] Kind chưa hỗ trợ thì hiển thị nhưng không chọn được: `Push Client streaming=true` (disabled)
+- [x] Chọn method xong thì wire path hiện ra (`title="Request path /qa.Echo/Unary"`), và Invoke
+      đổi title thành `Invoke (Ctrl+Enter)`
+- [x] Toolbar và response pane mỗi nơi đúng một nút Invoke (`controls: 2`), cùng state nhưng khác
+      title: `Invoke (Ctrl+Enter)` cho toolbar, `Invoke the selected method` cho pane
+
+### Deadline và metadata
+
+- [x] Gõ `50` giữ nguyên `50` trong lúc gõ (`kept: "50"`), Tab khỏi ô mới snap lên ngưỡng tối thiểu
+      (`snapped: "100"`) — ô không còn viết lại chữ số đang nhập
+- [x] Deadline và metadata đi qua socket thật chứ không chỉ nằm trong state: check assert trực tiếp
+      trên call unary (`grpc-timeout: "30000000u"`, `x-nixman-qa: hello-meta`), và bản ghi của peer
+      cho thấy cả **năm** call (`/qa.Echo/Unary`, `/qa.Echo/Stream` ×3, `/qa.Echo/Fail`) đều mang
+      đúng cặp header đó
+
+### Unary, stream, cancel
+
+- [x] Unary: pill `0 OK`, header `0 OK 1 msg · 19 B · 17 ms Invoke`, một row `#0 19 B { "text": "hello
+      qa-client", "seq": 1 }`; headers tách trailers (`x-qa-header unary-hello` vs
+      `grpc-status 0 ~ x-qa-trailer unary-end`); click row mở pretty JSON
+- [x] Server streaming: message render khi stream còn mở (`rowsWhileOpen: 2`), nhận đủ 6 message
+      đúng thứ tự `tick 1…6` rồi pill mới settle
+- [x] Cancel giữa stream: pane báo `CANCELLED: request cancelled`, giữ 2 row đã nhận, Trailers 0,
+      và peer xác nhận call 40 message đang thực sự chạy rồi dừng hẳn
+      (`count: 40, sent: 2, aborted: true`)
+- [x] Clear giữa stream: pane về `idle` và **không** tự nạp lại sau 2,5 s (`rows: 0`), server cũng
+      dừng (`sent: 2, aborted: true`) — Clear không chỉ ẩn đi mà hủy thật
+
+### Status là kết quả, không phải lỗi transport
+
+- [x] `/qa.Echo/Fail` trả lời trước rồi fail sau: pill `5 NOT_FOUND`, `widget missing` hiển thị
+      cạnh pill, message gửi trước lỗi vẫn còn (`rows: 1`), Trailers 1
+- [x] Host không nghe máy thì mới thành lỗi: pill `error` kèm
+      `NETWORK: network error: transport error: tcp connect error … (os error 10061)`
+- [x] Sau clear + cancel + error, pane vẫn chạy được call mới (`calls: 6`, pill `0 OK`)
+
+### Sửa phát hiện từ chính spec này
+
+- [x] `crates/nixman-core/src/grpc/client.rs` dừng đọc ngay sau khi decode xong reply unary, nên
+      status chỉ nằm trong trailer block bị bỏ: server trả lời rồi set `grpc-status: 5` vẫn
+      hiển thị `0 OK` với Trailers 0. Giờ client đi hết stream; test hồi quy
+      `unary_status_after_the_reply_overrides_the_ok_default` (`tests/grpc_transport.rs`) fail
+      `left: 0, right: 5` trước khi sửa và PASS sau khi sửa
+- [x] `grpc-message` của status non-OK từng **không được render ở đâu cả** (`result.statusMessage`
+      là dữ liệu chết). Đó là dòng chẩn đoán duy nhất server gửi về nên giờ nó hiện cạnh pill; check
+      bám vào phần tử đó thay vì đọc cả pane
+- [x] `clear()` từng giữ nguyên generation nên call đang chạy vẫn đổ event vào pane vừa xóa, mà
+      `sendId` đã mất nên Cancel thành no-op: stream tiếp tục chạy và giữ một trong sáu permit
+      dùng chung với HTTP. Clear giờ hủy call đang chạy và sang generation mới; `invoke()` cũng hủy
+      call nó thay thế (Ctrl+Enter giữa stream không còn bỏ rơi request cũ)
+- [x] `ensureProtos()` trả catalog cũ hoặc trống khi một lượt compile đang chạy, nên Invoke giữa chừng
+      báo nhầm "The protos did not compile". Store giờ giữ promise của lượt compile và chờ nó
+- [x] Shell nhớ descriptor tối đa 16 scope và xóa sạch khi scope thứ 17 compile, còn memo phía UI
+      thì không — kết quả là `no protos are loaded for '<id>'` vĩnh viễn vì UI cứ tưởng đã compile.
+      Memo nay forget đúng các scope shell đã bỏ (`GRPC_MAX_CACHED_SCOPES`)
+- [x] Hai effect trong `GrpcProtosPanel.tsx` (sửa id đang chọn + reset buffer) và effect reset
+      message đang chọn trong `GrpcPane.tsx` chuyển thành state suy ra từ danh sách đang có — cùng
+      bài học với lỗi ghi đè settings ở batch 4: trạng thái phái sinh thì không cần hiệu ứng để
+      "sửa lại"
+- [x] Hai lượt chạy QA chồng nhau (port 9344 + cùng data dir) cho kết quả giả; mỗi lần chỉ chạy
+      một spec, và Rust đổi thì phải build lại vì `--no-build` dùng exe đang có trên đĩa
+- [x] Real `%APPDATA%\dev.nixman.app` unchanged (23 files) sau cả lượt chạy
+
 Use this checklist on a clean Windows VM (primary) and smoke-test macOS/Linux
 before publishing. Mark each item with date, OS and result.
 

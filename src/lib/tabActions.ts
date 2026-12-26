@@ -1,4 +1,5 @@
 import { useDialogStore } from "@/stores/dialog";
+import { useGrpcStore } from "@/stores/grpc";
 import { useRequestStore, type RequestTabState } from "@/stores/request";
 import { useWebSocketStore } from "@/stores/websocket";
 
@@ -12,11 +13,15 @@ function tabRisk(tabs: RequestTabState[]): {
       if (tab.activeRequestId) {
         return true;
       }
-      if (tab.draft.protocol !== "websocket") {
-        return false;
+      if (tab.draft.protocol === "websocket") {
+        const phase = useWebSocketStore.getState().sessions[tab.id]?.phase;
+        return phase === "open" || phase === "connecting";
       }
-      const phase = useWebSocketStore.getState().sessions[tab.id]?.phase;
-      return phase === "open" || phase === "connecting";
+      if (tab.draft.protocol === "grpc") {
+        const phase = useGrpcStore.getState().calls[tab.id]?.phase;
+        return phase === "invoking" || phase === "streaming";
+      }
+      return false;
     }).length,
   };
 }
@@ -46,10 +51,14 @@ export async function closeTabWithConfirm(tabId: string): Promise<void> {
     return;
   }
   const message = riskMessage([tab]) ?? "Close this tab?";
+  const runningGrpc =
+    tab.draft.protocol === "grpc" &&
+    ["invoking", "streaming"].includes(useGrpcStore.getState().calls[tab.id]?.phase ?? "");
   if (
     tab.dirty ||
     !tab.requestId ||
     tab.activeRequestId ||
+    runningGrpc ||
     (tab.draft.protocol === "websocket" &&
       ["open", "connecting"].includes(
         useWebSocketStore.getState().sessions[tab.id]?.phase ?? "",

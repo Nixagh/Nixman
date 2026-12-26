@@ -7,7 +7,7 @@ export function ScriptsSettingsSection({
   saveSettings,
 }: {
   settings: AppSettings_Serialize;
-  saveSettings: (settings: AppSettings_Serialize) => Promise<boolean>;
+  saveSettings: (patch: Partial<AppSettings_Serialize>) => Promise<boolean>;
 }) {
   const [timeout, setTimeoutValue] = useState(String(settings.scriptTimeoutMs));
   const value = Number(timeout);
@@ -17,7 +17,7 @@ export function ScriptsSettingsSection({
     if (invalid || value === settings.scriptTimeoutMs) {
       return;
     }
-    void saveSettings({ ...settings, scriptTimeoutMs: value });
+    void saveSettings({ scriptTimeoutMs: value });
   };
 
   return (
@@ -36,7 +36,6 @@ export function ScriptsSettingsSection({
             checked={settings.scriptsEnabled}
             onChange={(event) =>
               void saveSettings({
-                ...settings,
                 scriptsEnabled: event.target.checked,
               })
             }
@@ -51,7 +50,6 @@ export function ScriptsSettingsSection({
             checked={settings.allowSendRequestInScripts}
             onChange={(event) =>
               void saveSettings({
-                ...settings,
                 allowSendRequestInScripts: event.target.checked,
               })
             }

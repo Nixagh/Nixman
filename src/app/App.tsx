@@ -6,6 +6,7 @@ import { useAuthEditorStore } from "@/stores/authEditor";
 import { useLayoutStore } from "@/stores/layout";
 import { useLibraryStore } from "@/stores/library";
 import { useRequestStore } from "@/stores/request";
+import { useRunnerStore } from "@/stores/runner";
 import { useScopeVariablesStore } from "@/stores/scopeVariables";
 import { useScriptEditorStore } from "@/stores/scriptEditor";
 import { useSearchPaletteStore } from "@/stores/searchPalette";
@@ -55,6 +56,18 @@ const ScriptsModalHost = lazy(() =>
   })),
 );
 
+const RunnerScreenHost = lazy(() =>
+  import("./components/RunnerScreen").then((module) => ({
+    default: module.RunnerScreenHost,
+  })),
+);
+
+const RunnerPlanPanelHost = lazy(() =>
+  import("./components/RunnerScreen").then((module) => ({
+    default: module.RunnerPlanPanelHost,
+  })),
+);
+
 export function App() {
   const mode = useThemeStore((state) => state.mode);
   const sidebarCollapsed = useLayoutStore((state) => state.sidebarCollapsed);
@@ -69,6 +82,8 @@ export function App() {
   const scriptTargetOpen = useScriptEditorStore(
     (state) => state.target !== null,
   );
+  const runnerOpen = useRunnerStore((state) => state.open);
+  const runnerTarget = useRunnerStore((state) => state.target);
   const error = useLibraryStore((state) => state.error);
   const clearError = useLibraryStore((state) => state.setError);
   const { info, status } = useAppInfo();
@@ -156,8 +171,15 @@ export function App() {
           aria-hidden={sidebarCollapsed}
           inert={sidebarCollapsed}
         >
-          <Sidebar onToggleSidebar={toggleSidebar} />
+          {runnerOpen && runnerTarget ? (
+            <Suspense fallback={<WorkspaceSkeleton />}>
+              <RunnerPlanPanelHost onToggleSidebar={toggleSidebar} />
+            </Suspense>
+          ) : (
+            <Sidebar onToggleSidebar={toggleSidebar} />
+          )}
         </div>
+
         <main className="flex min-w-0 flex-1">
           {sidebarCollapsed ? (
             <div className="flex w-8 shrink-0 flex-col items-center border-r border-[var(--border)] bg-[var(--surface)] pt-1.5">
@@ -175,6 +197,10 @@ export function App() {
           <div className="flex min-w-0 flex-1 flex-col">
             {!ready ? (
               <WorkspaceSkeleton />
+            ) : runnerTarget && runnerOpen ? (
+              <Suspense fallback={<WorkspaceSkeleton />}>
+                <RunnerScreenHost />
+              </Suspense>
             ) : requestOpen ? (
               <Suspense fallback={<WorkspaceSkeleton />}>
                 <RequestWorkspace />

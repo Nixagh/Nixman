@@ -38,6 +38,14 @@ export function collectUsedVariableKeys(
       texts.push(draft.graphqlQuery, draft.graphqlVariables, draft.graphqlOperationName);
     }
   }
+  if (draft.grpc) {
+    texts.push(draft.grpc.message);
+    for (const row of draft.grpc.metadata) {
+      if (row.enabled) {
+        texts.push(row.key, row.value);
+      }
+    }
+  }
   if (draft.auth.type !== "inherit" && draft.auth.type !== "none") {
     texts.push(
       draft.auth.username,

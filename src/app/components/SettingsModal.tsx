@@ -11,6 +11,7 @@ import { CookieManagerModal } from "./settings/CookieManagerModal";
 import { HistorySettingsSection } from "./settings/HistorySettingsSection";
 import { KeychainSettingsSection } from "./settings/KeychainSettingsSection";
 import { NetworkSettingsSection } from "./settings/NetworkSettingsSection";
+import { RunsSettingsSection } from "./settings/RunsSettingsSection";
 import { SaveSettingsSection } from "./settings/SaveSettingsSection";
 import { ScriptsSettingsSection } from "./settings/ScriptsSettingsSection";
 import { Modal } from "./ui/Modal";
@@ -227,6 +228,10 @@ export function SettingsModal({ onClose }: { onClose: () => void }) {
             settings={settings}
             saveSettings={saveSettings}
           />
+        ) : null}
+
+        {settings ? (
+          <RunsSettingsSection settings={settings} saveSettings={saveSettings} />
         ) : null}
 
         {settings ? (
