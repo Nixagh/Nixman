@@ -414,7 +414,7 @@ M0 ─► M1 ─► M2 ─► M3 ─┐
 | `v0.2.0` | Sau M5 | Beta: Postman import/export + scripting/tests đầy đủ |
 | `v1.0.0` | Sau M6 + dogfood | Public release, unsigned installers, docs, GraphQL body mode |
 | `v1.x` | Sau đó | WebSocket client (M5b), keychain, curl snippet, auto-update, redirect chain, timings chi tiết, i18n VI, file watch, merge import, SSE streaming, collection runner UI |
-| `v2.0` | Sau M7 | gRPC unary + server streaming (nhánh `feature/m7-grpc`, chưa release) |
+| `v2.0` | Sau M7 | gRPC unary + server streaming (đã merge vào `master`, tag `v2.0.0`) |
 | `v2.x` (dự kiến) | – | gRPC client/bidi streaming + reflection (M7 phần còn lại), mTLS |
 
 Quy ước: semver; CHANGELOG theo Keep a Changelog; tag + release notes trên GitHub.

@@ -1,11 +1,14 @@
 # Nixman
 
-A fast, local-first HTTP and WebSocket client built with Rust and Tauri. No accounts, no cloud, no AI,
-no telemetry — collections live as JSON files you can read, diff, and commit.
+A fast, local-first HTTP, WebSocket and gRPC client built with Rust and Tauri. No accounts, no
+cloud, no AI, no telemetry — collections live as JSON files you can read, diff, and commit.
 
-> Status: v1.2.0 — HTTP and WebSocket clients, collections/environments, OS keychain,
+> Status: v2.0.0 — HTTP, WebSocket and gRPC clients (unary + server streaming, `.proto`
+> embedded in the collection), streaming SSE/NDJSON responses, collections/environments,
+> OS keychain,
 > OAuth2 PKCE, auth/body/cookies/history, Postman + OpenAPI/Swagger import, Boa
-> scripting/tests, global search, JSON viewer with tree/filter and response-to-variable
+> scripting/tests, collection runner with parallel lanes, saved run history, baseline
+> regression and CSV/JSON export, global search, JSON viewer with tree/filter and response-to-variable
 > capture, keyboard-first tree navigation and release packaging are implemented.
 > UI behaviour is checked on a real build with `npm run verify:ui`. Dogfood/QA sign-off is
 > the final step before tagging. See
@@ -63,7 +66,7 @@ npm run checksums
 Artifacts are written under `target/release/bundle/` (NSIS/MSI on Windows,
 DMG/APP on macOS, AppImage/DEB/RPM on Linux). The build is unsigned; code
 signing/notarization is planned for a later release. Release notes and QA checklist live in
-[docs/releases/v1.2.0.md](docs/releases/v1.2.0.md) and
+[docs/releases/v2.0.0.md](docs/releases/v2.0.0.md) and
 [docs/10-qa-checklist.md](docs/10-qa-checklist.md).
 
 ## Branching and releases
