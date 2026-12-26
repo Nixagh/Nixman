@@ -13,7 +13,10 @@ export type RequestTab =
   | "body"
   | "auth"
   | "scripts"
-  | "settings";
+  | "settings"
+  | "protos"
+  | "message"
+  | "metadata";
 export type BodyMode =
   | "none"
   | "raw"
@@ -21,6 +24,15 @@ export type BodyMode =
   | "formData"
   | "binary"
   | "graphql";
+
+/** gRPC request fields; the method kind belongs to the compiled protos, not the request. */
+export type GrpcDraft = {
+  service: string;
+  method: string;
+  message: string;
+  metadata: KeyValueRow[];
+  deadlineMs: number;
+};
 
 export type Draft = {
   protocol: RequestProtocol;
@@ -36,6 +48,7 @@ export type Draft = {
   graphqlQuery: string;
   graphqlVariables: string;
   graphqlOperationName: string;
+  grpc?: GrpcDraft;
   auth: AuthDraft;
   settings: RequestSettings_Serialize;
   scripts: Scripts_Serialize;

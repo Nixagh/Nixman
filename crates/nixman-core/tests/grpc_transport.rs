@@ -36,6 +36,7 @@ service EchoService {
   rpc Count (EchoRequest) returns (stream EchoRequest);
   rpc Partial (EchoRequest) returns (stream EchoRequest);
   rpc Fail (EchoRequest) returns (EchoRequest);
+  rpc FailLate (EchoRequest) returns (EchoRequest);
   rpc Hang (EchoRequest) returns (stream EchoRequest);
   rpc Chat (stream EchoRequest) returns (EchoRequest);
   rpc Ghost (EchoRequest) returns (EchoRequest);
@@ -105,7 +106,6 @@ fn spec(url: &str, method: &str) -> GrpcCallSpec {
         message: r#"{"text":"pi_123","count":3}"#.to_owned(),
         metadata: Vec::new(),
         deadline_ms: 5_000,
-        streaming: GrpcMethodKind::Unary,
         verify_tls: true,
     }
 }
@@ -271,6 +271,23 @@ async fn handle(
                 trailers(&[("grpc-status", "3"), ("grpc-message", "bad count")]),
             )
             .await;
+        }
+        "/qa.v1.EchoService/FailLate" => {
+            // A unary method that answers first and fails afterwards: the status only exists
+            // in the trailer block, after the reply the client already decoded.
+            let Ok(mut sender) = send(
+                &mut respond,
+                response_headers(&[("x-server", "nixman-qa")]),
+                false,
+            ) else {
+                return;
+            };
+            let trailers = trailers(&[
+                ("grpc-status", "5"),
+                ("grpc-message", "widget missing"),
+                ("x-trailer", "late"),
+            ]);
+            finish(&mut sender, vec![frame(&payload)], trailers).await;
         }
         "/qa.v1.EchoService/Fail" => {
             // Trailers-only: the answer travels in the header block with no body at all.
@@ -514,7 +531,7 @@ async fn server_streaming_emits_every_message_in_order() {
     let log = Arc::new(EventLog::default());
     let mut call = spec(&url, "Count");
     call.message = r#"{"text":"batch","count":4}"#.to_owned();
-    call.streaming = GrpcMethodKind::ServerStreaming;
+
     let result = invoke(&compiled, call, &[], CancellationToken::new(), log.sink())
         .await
         .unwrap();
@@ -598,8 +615,7 @@ async fn status_after_messages_keeps_the_messages_already_read() {
     let (url, _seen) = spawn_plain_server().await;
     let compiled = compile_protos(&protos()).unwrap();
     let log = Arc::new(EventLog::default());
-    let mut call = spec(&url, "Partial");
-    call.streaming = GrpcMethodKind::ServerStreaming;
+    let call = spec(&url, "Partial");
     let result = invoke(&compiled, call, &[], CancellationToken::new(), log.sink())
         .await
         .unwrap();
@@ -609,6 +625,44 @@ async fn status_after_messages_keeps_the_messages_already_read() {
     assert_eq!(result.code, 3);
     assert_eq!(result.status, "INVALID_ARGUMENT");
     assert_eq!(result.status_message, "bad count");
+}
+
+#[tokio::test]
+async fn unary_status_after_the_reply_overrides_the_ok_default() {
+    let (url, _seen) = spawn_plain_server().await;
+    let compiled = compile_protos(&protos()).unwrap();
+    let log = Arc::new(EventLog::default());
+    let result = invoke(
+        &compiled,
+        spec(&url, "FailLate"),
+        &[],
+        CancellationToken::new(),
+        log.sink(),
+    )
+    .await
+    .unwrap();
+
+    // The reply was decoded, so it stays, but the trailer status is the answer to the call.
+    assert_eq!(result.message_count, 1, "call result: {result:?}");
+    assert_eq!(result.code, 5);
+    assert_eq!(result.status, "NOT_FOUND");
+    assert_eq!(result.status_message, "widget missing");
+    assert!(
+        result
+            .trailers
+            .iter()
+            .any(|h| h.key == "x-trailer" && h.value == "late"),
+        "{:?}",
+        result.trailers
+    );
+    assert!(log.has(|event| matches!(
+        event,
+        GrpcEvent::Trailers {
+            code: 5,
+            status,
+            ..
+        } if status == "NOT_FOUND"
+    )));
 }
 
 #[tokio::test]
@@ -679,7 +733,7 @@ async fn stream_message_cap_stops_the_call_without_failing_it() {
     let log = Arc::new(EventLog::default());
     let mut call = spec(&url, "Count");
     call.message = format!(r#"{{"text":"flood","count":{}}}"#, MAX_STREAM_MESSAGES + 5);
-    call.streaming = GrpcMethodKind::ServerStreaming;
+
     let result = invoke(&compiled, call, &[], CancellationToken::new(), log.sink())
         .await
         .unwrap();
@@ -700,7 +754,7 @@ async fn deadline_closes_a_stalled_stream() {
     let log = Arc::new(EventLog::default());
     let mut call = spec(&url, "Hang");
     call.deadline_ms = 400;
-    call.streaming = GrpcMethodKind::ServerStreaming;
+
     let error = invoke(&compiled, call, &[], CancellationToken::new(), log.sink())
         .await
         .unwrap_err();
@@ -730,7 +784,7 @@ async fn cancellation_stops_an_open_stream() {
 
     let mut call = spec(&url, "Hang");
     call.deadline_ms = 20_000;
-    call.streaming = GrpcMethodKind::ServerStreaming;
+
     let error = timeout(
         Duration::from_secs(10),
         invoke(&compiled, call, &[], cancel, log.sink()),
@@ -746,8 +800,7 @@ async fn cancellation_stops_an_open_stream() {
 #[tokio::test]
 async fn refuses_requests_the_transport_cannot_send() {
     let compiled = compile_protos(&protos()).unwrap();
-    let mut client_streaming = spec(DEAD_URL, "Chat");
-    client_streaming.streaming = GrpcMethodKind::ClientStreaming;
+    let client_streaming = spec(DEAD_URL, "Chat");
     assert_eq!(
         invoke(
             &compiled,
@@ -964,7 +1017,7 @@ async fn concurrent_calls_keep_their_own_streams() {
             let log = Arc::new(EventLog::default());
             let mut call = spec(&target, "Count");
             call.message = format!(r#"{{"text":"c{index}","count":2}}"#);
-            call.streaming = GrpcMethodKind::ServerStreaming;
+
             let result = invoke(&compiled, call, &[], CancellationToken::new(), log.sink())
                 .await
                 .unwrap();

@@ -23,8 +23,6 @@ pub struct GrpcCallSpec {
     pub metadata: Vec<HeaderEntry>,
     #[serde(default = "default_deadline_ms")]
     pub deadline_ms: u32,
-    #[serde(default)]
-    pub streaming: GrpcMethodKind,
     #[serde(default = "default_true")]
     pub verify_tls: bool,
 }

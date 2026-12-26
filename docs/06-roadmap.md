@@ -365,11 +365,16 @@ OpenAPI callbacks/webhooks/per-operation security, and virtualization >500 tree 
       chặn ở 1000 message / 32 MB và phát event báo cắt. Lệnh mới `grpc_load_protos` +
       `grpc_invoke` (event qua `Channel<GrpcEvent>`), huỷ dùng lại `cancel_request` vì
       registry cancellations dùng chung; descriptor cache theo scope trong RAM (tối đa 16).
-      16 test integration với peer HTTP/2 viết tay (`tests/grpc_transport.rs`) bắt được
+      17 test integration với peer HTTP/2 viết tay (`tests/grpc_transport.rs`) bắt được
       đúng đường dẫn gRPC và lỗi `poll_ready` mà test codec không thấy.
-- [ ] Đợt 3 — UI: `GrpcPane`, proto manager, service/method picker, message editor,
+- [x] Đợt 3 — UI: `GrpcPane`, proto manager, service/method picker, message editor,
       metadata + deadline, Invoke/Cancel, danh sách stream + status/trailers, spec UI QA
-      `grpc`.
+      `grpc`. Proto manager nhúng `.proto` vào collection và compile ngay khi Save & compile;
+      picker nhóm service theo package và disable method client/bidi streaming thay vì ẩn đi;
+      ô deadline giữ nguyên chữ số đang gõ và chỉ clamp khi blur; pane hiển thị `grpc-message`
+      của status non-OK vì đó là dòng chẩn đoán duy nhất server gửi về. Spec `grpc` (62 check)
+      chạy với peer HTTP/2 viết tay ở `scripts/ui-qa/grpc-peer.mjs` nên framing, trailers và
+      timing đều nằm trong tầm kiểm soát; bằng chứng ở `docs/10-qa-checklist.md`.
 
 ## 5. Critical path & song song hóa
 
@@ -409,13 +414,14 @@ M0 ─► M1 ─► M2 ─► M3 ─┐
 | `v0.2.0` | Sau M5 | Beta: Postman import/export + scripting/tests đầy đủ |
 | `v1.0.0` | Sau M6 + dogfood | Public release, unsigned installers, docs, GraphQL body mode |
 | `v1.x` | Sau đó | WebSocket client (M5b), keychain, curl snippet, auto-update, redirect chain, timings chi tiết, i18n VI, file watch, merge import, SSE streaming, collection runner UI |
-| `v2.x` (dự kiến) | – | gRPC/proto (M7), CLI runner, mTLS |
+| `v2.0` | Sau M7 | gRPC unary + server streaming (nhánh `feature/m7-grpc`, chưa release) |
+| `v2.x` (dự kiến) | – | gRPC client/bidi streaming + reflection (M7 phần còn lại), mTLS |
 
 Quy ước: semver; CHANGELOG theo Keep a Changelog; tag + release notes trên GitHub.
 
 ## 8. Backlog sau v1.0 (đã ưu tiên)
 
-1. CLI runner dùng `nixman-core` (CI/CD).
+1. ~~CLI runner dùng `nixman-core` (CI/CD)~~ → bỏ hẳn (quyết định 2026-12-13, xem M5e ở trên).
 2. ~~Collection runner UI~~ → làm ở batch 3 (M5e), chỉ trong app; export JUnit/JSON vẫn để sau.
 3. OS keychain cho secret + auto-persist env từ script (opt-in).
 4. OAuth2 authorization code + PKCE.

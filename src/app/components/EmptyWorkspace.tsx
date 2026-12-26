@@ -1,4 +1,4 @@
-import { Braces, Upload } from "lucide-react";
+import { Boxes, Braces, Upload } from "lucide-react";
 
 import { useRequestStore } from "@/stores/request";
 import { useTransferStore } from "@/stores/transfer";
@@ -53,6 +53,15 @@ export function EmptyWorkspace() {
               <Braces size={15} className="text-[var(--accent)]" />
               <span className="flex-1 text-left">New WebSocket</span>
               <span className="font-mono text-[9px] text-[var(--text-faint)]">ws / wss</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => newTab("grpc")}
+              className="flex h-[34px] w-full items-center gap-2 rounded-md border border-[var(--border)] bg-[var(--surface-2)] px-3 text-[12px] text-[var(--text)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--surface)]"
+            >
+              <Boxes size={15} className="text-[var(--accent)]" />
+              <span className="flex-1 text-left">New gRPC</span>
+              <span className="font-mono text-[9px] text-[var(--text-faint)]">.proto</span>
             </button>
             <button
               type="button"

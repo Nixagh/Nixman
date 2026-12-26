@@ -220,6 +220,99 @@ time, because the specs share that data directory.
       ở lượt chạy 169/179 trước, không phải lỗi app (screenshot xác nhận UI hiển thị đủ chữ)
 - [x] Real `%APPDATA%\dev.nixman.app` unchanged (23 files) sau cả lượt chạy
 
+## M7 gRPC pane addendum (2026-12-26)
+
+Verified on the branch `feature/m7-grpc` with `node scripts/ui-qa/run.mjs --spec=grpc` — 62/62
+checks in `logs/uiqa-20261226-082845.log`, release build driven over WebView2 CDP (port 9344),
+identifier `dev.nixman.qa`, one suite at a time because the specs share that data directory.
+The peer is `scripts/ui-qa/grpc-peer.mjs`: a dependency-free cleartext HTTP/2 server that frames
+the messages, the trailing `grpc-status` and the stream timing itself, so nothing in these
+checks depends on a third-party gRPC implementation. Also green: `npm run check` (289 tests over
+37 files, then the vite build) in `logs/check-20261226-083510.log`, and `npm run check:rust`
+(144 tests over 11 suites, `cargo fmt --all --check` plus clippy with warnings denied) in
+`logs/checkrust-20261226-075036.log`.
+
+### Proto manager
+
+- [x] Một request gRPC chưa có proto thì tự nói rõ: tab Protos hiện `No protos yet`, và Invoke
+      bị disable kèm lý do đọc được (`title: "Compile at least one .proto file in the Protos tab"`)
+- [x] `Add empty proto` seed một schema mẫu (`service Greeter { rpc SayHello … }`), tự chọn file
+      mới và ô tên nhận `service-1.proto`; sau lượt lưu thì collection trên đĩa có `protoFiles[0]`
+      (`protoFiles: 1`)
+- [x] Đổi tên và gõ schema không tự động ghi: `an edited proto stays unsaved until it is compiled`
+      PASS, chỉ sau **Save & compile** dòng file mới hiện summary theo descriptor
+- [x] Proto là tài sản của collection chứ không của request: file request đã lưu không chứa
+      `protoFileIds` cũng không chứa `"streaming"` (`{"streaming":false,"protoFileIds":false}`)
+
+### Service / method picker
+
+- [x] Service nhóm theo package trong menu (`groups: "qa"`), mỗi dòng ghi tên service kèm số method
+      (`GrpcMethodBar.tsx:178`); chọn xong thì trigger hiển thị đúng service đã chọn (`Echo`)
+- [x] Danh sách method mang theo kind lấy từ descriptor:
+      `["Unary Unary","Stream Server streaming","Fail Unary","Push Client streaming"]`
+- [x] Kind chưa hỗ trợ thì hiển thị nhưng không chọn được: `Push Client streaming=true` (disabled)
+- [x] Chọn method xong thì wire path hiện ra (`title="Request path /qa.Echo/Unary"`), và Invoke
+      đổi title thành `Invoke (Ctrl+Enter)`
+- [x] Toolbar và response pane mỗi nơi đúng một nút Invoke (`controls: 2`), cùng state nhưng khác
+      title: `Invoke (Ctrl+Enter)` cho toolbar, `Invoke the selected method` cho pane
+
+### Deadline và metadata
+
+- [x] Gõ `50` giữ nguyên `50` trong lúc gõ (`kept: "50"`), Tab khỏi ô mới snap lên ngưỡng tối thiểu
+      (`snapped: "100"`) — ô không còn viết lại chữ số đang nhập
+- [x] Deadline và metadata đi qua socket thật chứ không chỉ nằm trong state: check assert trực tiếp
+      trên call unary (`grpc-timeout: "30000000u"`, `x-nixman-qa: hello-meta`), và bản ghi của peer
+      cho thấy cả **năm** call (`/qa.Echo/Unary`, `/qa.Echo/Stream` ×3, `/qa.Echo/Fail`) đều mang
+      đúng cặp header đó
+
+### Unary, stream, cancel
+
+- [x] Unary: pill `0 OK`, header `0 OK 1 msg · 19 B · 17 ms Invoke`, một row `#0 19 B { "text": "hello
+      qa-client", "seq": 1 }`; headers tách trailers (`x-qa-header unary-hello` vs
+      `grpc-status 0 ~ x-qa-trailer unary-end`); click row mở pretty JSON
+- [x] Server streaming: message render khi stream còn mở (`rowsWhileOpen: 2`), nhận đủ 6 message
+      đúng thứ tự `tick 1…6` rồi pill mới settle
+- [x] Cancel giữa stream: pane báo `CANCELLED: request cancelled`, giữ 2 row đã nhận, Trailers 0,
+      và peer xác nhận call 40 message đang thực sự chạy rồi dừng hẳn
+      (`count: 40, sent: 2, aborted: true`)
+- [x] Clear giữa stream: pane về `idle` và **không** tự nạp lại sau 2,5 s (`rows: 0`), server cũng
+      dừng (`sent: 2, aborted: true`) — Clear không chỉ ẩn đi mà hủy thật
+
+### Status là kết quả, không phải lỗi transport
+
+- [x] `/qa.Echo/Fail` trả lời trước rồi fail sau: pill `5 NOT_FOUND`, `widget missing` hiển thị
+      cạnh pill, message gửi trước lỗi vẫn còn (`rows: 1`), Trailers 1
+- [x] Host không nghe máy thì mới thành lỗi: pill `error` kèm
+      `NETWORK: network error: transport error: tcp connect error … (os error 10061)`
+- [x] Sau clear + cancel + error, pane vẫn chạy được call mới (`calls: 6`, pill `0 OK`)
+
+### Sửa phát hiện từ chính spec này
+
+- [x] `crates/nixman-core/src/grpc/client.rs` dừng đọc ngay sau khi decode xong reply unary, nên
+      status chỉ nằm trong trailer block bị bỏ: server trả lời rồi set `grpc-status: 5` vẫn
+      hiển thị `0 OK` với Trailers 0. Giờ client đi hết stream; test hồi quy
+      `unary_status_after_the_reply_overrides_the_ok_default` (`tests/grpc_transport.rs`) fail
+      `left: 0, right: 5` trước khi sửa và PASS sau khi sửa
+- [x] `grpc-message` của status non-OK từng **không được render ở đâu cả** (`result.statusMessage`
+      là dữ liệu chết). Đó là dòng chẩn đoán duy nhất server gửi về nên giờ nó hiện cạnh pill; check
+      bám vào phần tử đó thay vì đọc cả pane
+- [x] `clear()` từng giữ nguyên generation nên call đang chạy vẫn đổ event vào pane vừa xóa, mà
+      `sendId` đã mất nên Cancel thành no-op: stream tiếp tục chạy và giữ một trong sáu permit
+      dùng chung với HTTP. Clear giờ hủy call đang chạy và sang generation mới; `invoke()` cũng hủy
+      call nó thay thế (Ctrl+Enter giữa stream không còn bỏ rơi request cũ)
+- [x] `ensureProtos()` trả catalog cũ hoặc trống khi một lượt compile đang chạy, nên Invoke giữa chừng
+      báo nhầm "The protos did not compile". Store giờ giữ promise của lượt compile và chờ nó
+- [x] Shell nhớ descriptor tối đa 16 scope và xóa sạch khi scope thứ 17 compile, còn memo phía UI
+      thì không — kết quả là `no protos are loaded for '<id>'` vĩnh viễn vì UI cứ tưởng đã compile.
+      Memo nay forget đúng các scope shell đã bỏ (`GRPC_MAX_CACHED_SCOPES`)
+- [x] Hai effect trong `GrpcProtosPanel.tsx` (sửa id đang chọn + reset buffer) và effect reset
+      message đang chọn trong `GrpcPane.tsx` chuyển thành state suy ra từ danh sách đang có — cùng
+      bài học với lỗi ghi đè settings ở batch 4: trạng thái phái sinh thì không cần hiệu ứng để
+      "sửa lại"
+- [x] Hai lượt chạy QA chồng nhau (port 9344 + cùng data dir) cho kết quả giả; mỗi lần chỉ chạy
+      một spec, và Rust đổi thì phải build lại vì `--no-build` dùng exe đang có trên đĩa
+- [x] Real `%APPDATA%\dev.nixman.app` unchanged (23 files) sau cả lượt chạy
+
 Use this checklist on a clean Windows VM (primary) and smoke-test macOS/Linux
 before publishing. Mark each item with date, OS and result.
 

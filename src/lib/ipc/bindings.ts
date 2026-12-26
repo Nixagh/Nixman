@@ -24,6 +24,11 @@ export const commands = {
 	/**  Compiles the `.proto` text of one scope and returns the service tree for the picker. */
 	grpcLoadProtos: (scopeId: string, files: ProtoFile[], options?: InvokeOptions) => __TAURI_INVOKE<ProtoCatalog>("grpc_load_protos", { scopeId, files }, options),
 	/**
+	 *  Reads one `.proto` the user picked in the open dialog. The path never comes from the webview,
+	 *  so the guard is the extension plus the same size cap the compiler enforces.
+	 */
+	grpcReadProto: (path: string, options?: InvokeOptions) => __TAURI_INVOKE<string>("grpc_read_proto", { path }, options),
+	/**
 	 *  Runs one unary or server-streaming call. The gRPC status stays a result, so a
 	 *  PERMISSION_DENIED answer reaches the UI as a response, not as a failed command.
 	 */
@@ -336,7 +341,6 @@ export type GrpcCallSpec_Deserialize = {
 	message?: string,
 	metadata?: HeaderEntry_Deserialize[],
 	deadlineMs?: number,
-	streaming?: GrpcMethodKind,
 	verifyTls?: boolean,
 };
 
@@ -348,30 +352,37 @@ export type GrpcCallSpec_Serialize = {
 	message: string,
 	metadata: HeaderEntry_Serialize[],
 	deadlineMs: number,
-	streaming: GrpcMethodKind,
 	verifyTls: boolean,
 };
 
+/**
+ *  What a saved gRPC request needs to send. The method kind is never stored because the
+ *  compiled descriptors, not the request, decide whether a call streams.
+ */
 export type GrpcConfig = GrpcConfig_Serialize | GrpcConfig_Deserialize;
 
+/**
+ *  What a saved gRPC request needs to send. The method kind is never stored because the
+ *  compiled descriptors, not the request, decide whether a call streams.
+ */
 export type GrpcConfig_Deserialize = {
 	service?: string,
 	method?: string,
-	protoFileIds?: string[],
 	message?: string,
 	metadata?: HeaderEntry_Deserialize[],
 	deadlineMs?: number,
-	streaming?: GrpcMethodKind,
 };
 
+/**
+ *  What a saved gRPC request needs to send. The method kind is never stored because the
+ *  compiled descriptors, not the request, decide whether a call streams.
+ */
 export type GrpcConfig_Serialize = {
 	service: string,
 	method: string,
-	protoFileIds: string[],
 	message: string,
 	metadata: HeaderEntry_Serialize[],
 	deadlineMs: number,
-	streaming: GrpcMethodKind,
 };
 
 export type GrpcEvent = { type: "responseHeaders"; headers: ResponseHeader[] } | { type: "message"; seq: number; json: string; sizeBytes: number; truncated: boolean } | { type: "trailers"; code: number; status: string; message: string; trailers: ResponseHeader[] } | { type: "error"; code: string; message: string; retryable: boolean };

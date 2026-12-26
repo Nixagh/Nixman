@@ -257,8 +257,12 @@ async fn drive(
         }
     }
 
-    if let Ok(Ok(Some(trailers))) = race(cancel, stream.trailers()).await {
-        call.trailers = header_list(&trailers);
+    match race(cancel, stream.trailers()).await {
+        Ok(Ok(Some(trailers))) => call.trailers = header_list(&trailers),
+        // A unary reply that fails afterwards has its status only in the trailer block, and
+        // tonic hands that back as an error instead of headers. Dropping it would report OK.
+        Ok(Err(status)) => apply_status(&mut call, &status),
+        _ => {}
     }
     sink(trailers_event(&call));
     Ok(call)

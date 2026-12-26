@@ -100,6 +100,50 @@ export function RequestSettingsEditor({
     );
   }
 
+  if (protocol === "grpc") {
+    return (
+      <div className="flex max-w-[720px] flex-col gap-3">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h3 className="text-[11px] font-medium text-[var(--text)]">gRPC settings</h3>
+            <p className="mt-0.5 text-[10px] leading-4 text-[var(--text-faint)]">
+              The call deadline sits next to the method picker. Protos are stored with the
+              collection, not the request.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onChange(requestSettingsFromApp(appSettings))}
+            className="flex h-[26px] shrink-0 items-center gap-1.5 rounded-md border border-[var(--border)] px-2 text-[10px] text-[var(--text-muted)] hover:text-[var(--text)]"
+          >
+            <RotateCcw size={10} />
+            Use app defaults
+          </button>
+        </div>
+        <label className="flex items-center gap-2 text-[11px] text-[var(--text-muted)]">
+          <input
+            type="checkbox"
+            checked={settings.verifyTls}
+            onChange={(event) => update({ verifyTls: event.target.checked })}
+            aria-label="Verify gRPC TLS certificates"
+            className="h-3 w-3 accent-[var(--accent)]"
+          />
+          Verify TLS certificates
+        </label>
+        {!settings.verifyTls ? (
+          <div className="flex items-start gap-2 rounded-md border border-[var(--warning)]/40 bg-[var(--warning)]/10 px-3 py-2 text-[10px] leading-4 text-[var(--warning)]">
+            <ShieldAlert size={12} className="mt-0.5 shrink-0" />
+            TLS verification is disabled. Only use this for trusted development servers.
+          </div>
+        ) : null}
+        <p className="text-[10px] leading-4 text-[var(--text-faint)]">
+          gRPC always runs on HTTP/2, so the HTTP timeout, redirect and HTTP/2 switches do not
+          apply to this request.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="flex max-w-[720px] flex-col gap-3">
       <div className="flex items-start justify-between gap-3">

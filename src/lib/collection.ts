@@ -18,6 +18,7 @@ import {
   normalizeRawLanguage,
 } from "./body";
 import { newId } from "./id";
+import { grpcConfigFromDraft, grpcDraftFromSaved } from "./grpc";
 import { normalizeRequestSettings } from "./requestSettings";
 import type { Draft } from "./requestTypes";
 import { createRow, ensureTrailingRow } from "./rows";
@@ -684,6 +685,8 @@ export function draftFromRequest(request: Request): Draft {
     graphqlQuery,
     graphqlVariables,
     graphqlOperationName,
+    grpc:
+      (request.protocol ?? "http") === "grpc" ? grpcDraftFromSaved(request.grpc) : undefined,
     auth: authFromSaved(request.auth),
     settings: normalizeRequestSettings(request.settings),
     scripts: { ...request.scripts },
@@ -769,6 +772,7 @@ export function requestFromDraft(input: {
         enabled: row.enabled,
       })),
     body: bodyFromDraft(draft),
+    grpc: draft.protocol === "grpc" ? grpcConfigFromDraft(draft) : undefined,
     auth: authToPayload(draft.auth),
     scripts: draft.scripts,
     settings: draft.settings,

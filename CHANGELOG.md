@@ -73,9 +73,58 @@ All notable changes to Nixman are documented here. Format follows
   response body, no headers, no resolved secret, and the URL as the collection stores it rather
   than the final redirected one. Files go through the same save rules as a response export,
   including **Settings → Save** one-click saving into a default folder.
+- **gRPC requests**: *New request → gRPC* in the collection and folder menus opens a pane of
+  its own instead of the HTTP body editor. `.proto` files belong to the **collection**, not to
+  a request — the **Protos** tab lists them with the package, service and message counts each
+  file compiles to, and files can be added empty (with a starter schema), imported from disk,
+  renamed or deleted. Editing keeps the file *unsaved* until **Save & compile**, which compiles
+  the whole set together so `import` between files resolves; the text is stored inside the
+  collection file, so a collection stays portable without the original sources.
+- A gRPC request picks a **service** (grouped by proto package) and a **method** from the
+  compiled descriptors, and the method's kind — unary, server streaming, client streaming,
+  bidirectional — comes from the schema rather than from a setting, so it cannot disagree with
+  the server. The message editor starts from a sample built out of the method's input type and
+  accepts template variables in the URL, the message and the metadata values. Client and
+  bidirectional streaming methods are listed but disabled: this milestone sends unary and
+  server-streaming calls only.
+- **Invoke** shows a status pill (`0 OK`, `5 NOT_FOUND`, `DEADLINE_EXCEEDED`…), the reply count,
+  bytes and duration, and separate **Messages / Headers / Trailers** views. A server stream
+  renders each message while the call is still open and clicking a row shows the decoded
+  protobuf as pretty JSON. A non-OK gRPC status is the server's answer, not a failure: the
+  messages already received, the status message and the trailers all stay visible. **Cancel**
+  replaces Invoke while a call runs and keeps the messages received so far; cancelling uses the
+  same cancellation registry as HTTP and WebSocket.
+- What is saved with a gRPC request is only `service`, `method`, `message`, `metadata` and
+  `deadlineMs` (clamped to 100 ms–10 minutes, editable in the bar), so changing a `.proto` never
+  invalidates stored requests.
+- The new `grpc` UI-QA spec drives a real cleartext-HTTP/2 gRPC peer
+  (`scripts/ui-qa/grpc-peer.mjs`) and checks each call against what that peer actually received —
+  path, decoded payload, metadata, `grpc-timeout` — instead of trusting the rendered text.
 
 ### Fixed
 
+- A unary call that was answered first and failed afterwards reported `0 OK` with no trailers.
+  The client stopped reading once the reply was decoded, and a gRPC status that only exists in
+  the trailer block was dropped, so a server that replied *and then* set `grpc-status: 5` looked
+  like a success. The stream is now walked to its end, so the real status, its message and the
+  server's trailers reach the response pane.
+- The gRPC deadline field rewrote the number on every keystroke, which made short values
+  impossible to type: entering `50` became `100`, then `1000`, because the clamp ran mid-edit.
+  The typed digits now stay while the field has focus and snap into the allowed range when it is
+  left; clearing the field abandons the edit and restores the stored deadline.
+- **Clear** and a second **Invoke** on a running stream only stopped the UI from listening, so the
+  call kept running on the server and held one of the six concurrency permits shared with HTTP —
+  with no way to stop it, because the send id was gone. Both now cancel the call they replace, and
+  Clear moves to a fresh generation, so late messages cannot refill the pane the user just emptied.
+- Invoking while the `.proto` files were still compiling reported *"The protos did not compile"*
+  even when the compile was about to succeed: a second caller got the empty catalog of the run in
+  flight instead of waiting for it. One compile per scope is now shared with everyone who asks.
+- A non-OK status showed its code but never its `grpc-message`, because the response pane only
+  rendered the status pill. The server's text now appears beside it, truncated with the full
+  message in a tooltip.
+- Once the shell had compiled enough scopes to drop an earlier one's descriptors, requests in that
+  scope failed forever with *"no protos are loaded"*: the interface still remembered the compile as
+  valid and never asked again. The two caches now expire together.
 - A settings write no longer reverts a change made moments earlier in the same interaction. Every
   section rebuilt the whole settings object from the render it was drawn with, so blurring the
   default save folder and then ticking *Save responses without asking* wrote the folder and

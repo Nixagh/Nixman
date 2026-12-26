@@ -17,10 +17,7 @@ export function requestBadge(
   method: string,
 ): { label: string; color: string } {
   if (protocol !== "http") {
-    return {
-      label: protocolLabel(protocol),
-      color: protocol === "websocket" ? "var(--accent)" : "var(--text-muted)",
-    };
+    return { label: protocolLabel(protocol), color: "var(--accent)" };
   }
   return { label: method, color: methodColor(method) };
 }

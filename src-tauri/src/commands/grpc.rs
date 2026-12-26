@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use nixman_core::{
     error::CoreError,
-    grpc::{self, GrpcCallResult, GrpcCallSpec, GrpcEvent, ProtoCatalog},
+    grpc::{self, GrpcCallResult, GrpcCallSpec, GrpcEvent, MAX_PROTO_FILE_BYTES, ProtoCatalog},
     http,
     model::{HeaderEntry, ProtoFile},
     secrets::resolve_variable_entries,
@@ -41,6 +41,32 @@ pub async fn grpc_load_protos(
     }
     cache.insert(scope_id, Arc::new(compiled));
     Ok(catalog)
+}
+
+/// Reads one `.proto` the user picked in the open dialog. The path never comes from the webview,
+/// so the guard is the extension plus the same size cap the compiler enforces.
+#[tauri::command]
+#[specta::specta]
+pub async fn grpc_read_proto(state: State<'_, AppState>, path: String) -> Result<String, IpcError> {
+    let _data_operation = state.data_operation.clone().read_owned().await;
+    let trimmed = path.trim();
+    if !trimmed.to_ascii_lowercase().ends_with(".proto") {
+        return Err(CoreError::Validation("select a .proto file".to_owned()).into());
+    }
+    let path = trimmed.to_owned();
+    let meta = tokio::fs::metadata(&path)
+        .await
+        .map_err(|error| CoreError::Io(format!("cannot read proto file: {error}")))?;
+    if meta.len() > MAX_PROTO_FILE_BYTES as u64 {
+        return Err(CoreError::Validation(format!(
+            "proto file exceeds the {} KiB limit",
+            MAX_PROTO_FILE_BYTES / 1024
+        ))
+        .into());
+    }
+    tokio::fs::read_to_string(&path)
+        .await
+        .map_err(|error| CoreError::Io(format!("cannot read proto file: {error}")).into())
 }
 
 /// Runs one unary or server-streaming call. The gRPC status stays a result, so a

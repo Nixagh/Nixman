@@ -328,6 +328,8 @@ pub enum GrpcMethodKind {
     BidiStreaming,
 }
 
+/// What a saved gRPC request needs to send. The method kind is never stored because the
+/// compiled descriptors, not the request, decide whether a call streams.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GrpcConfig {
@@ -335,16 +337,12 @@ pub struct GrpcConfig {
     pub service: String,
     #[serde(default)]
     pub method: String,
-    #[serde(default)]
-    pub proto_file_ids: Vec<String>,
     #[serde(default = "default_grpc_message")]
     pub message: String,
     #[serde(default)]
     pub metadata: Vec<HeaderEntry>,
     #[serde(default = "default_timeout_ms")]
     pub deadline_ms: u32,
-    #[serde(default)]
-    pub streaming: GrpcMethodKind,
 }
 
 fn default_grpc_message() -> String {
@@ -356,11 +354,9 @@ impl Default for GrpcConfig {
         Self {
             service: String::new(),
             method: String::new(),
-            proto_file_ids: Vec::new(),
             message: default_grpc_message(),
             metadata: Vec::new(),
             deadline_ms: default_timeout_ms(),
-            streaming: GrpcMethodKind::Unary,
         }
     }
 }

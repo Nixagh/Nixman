@@ -26,6 +26,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
         commands::ws::ws_send,
         commands::ws::ws_close,
         commands::grpc::grpc_load_protos,
+        commands::grpc::grpc_read_proto,
         commands::grpc::grpc_invoke,
         commands::oauth2::oauth2_authorize,
         commands::oauth2::oauth2_cancel,

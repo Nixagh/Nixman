@@ -12,6 +12,7 @@ import {
   type BodyEntryRow,
 } from "./body";
 import { normalizeRequestSettings } from "./requestSettings";
+import { normalizeGrpcDraft } from "./grpc";
 import type { RequestProtocol } from "./ipc/bindings";
 import { createRow, ensureTrailingRow, type KeyValueRow } from "./rows";
 
@@ -61,6 +62,17 @@ export function buildUiState(
         graphqlQuery: tab.draft.graphqlQuery,
         graphqlVariables: tab.draft.graphqlVariables,
         graphqlOperationName: tab.draft.graphqlOperationName,
+        grpc:
+          !tab.draft.grpc
+            ? undefined
+            : scrubSecrets || tab.draft.grpc.metadata.some((row) => row.secretRef)
+              ? {
+                  ...tab.draft.grpc,
+                  metadata: tab.draft.grpc.metadata.map((row) =>
+                    row.secretRef ? { ...row, value: "" } : row,
+                  ),
+                }
+              : tab.draft.grpc,
         auth:
           scrubSecrets ||
           tab.draft.auth.passwordRef ||
@@ -144,9 +156,7 @@ function parseTab(value: unknown): PersistedTab | null {
     requestId: typeof value.requestId === "string" ? value.requestId : null,
     name: typeof value.name === "string" ? value.name : "Untitled request",
     dirty: Boolean(value.dirty),
-    activeEditorTab: isEditorTab(value.activeEditorTab)
-      ? value.activeEditorTab
-      : "params",
+    activeEditorTab: resolveEditorTab(value.activeEditorTab, draft.protocol),
     draft,
   };
 }
@@ -157,6 +167,7 @@ function parseDraft(value: unknown): Draft | null {
   }
 
   const method = typeof value.method === "string" ? value.method : "GET";
+  const protocol = parseProtocol(value.protocol);
   const url = typeof value.url === "string" ? value.url : "";
   const bodyMode = parseBodyMode(value.bodyMode);
   const bodyText = typeof value.bodyText === "string" ? value.bodyText : "";
@@ -164,7 +175,7 @@ function parseDraft(value: unknown): Draft | null {
     typeof value[key] === "string" ? (value[key] as string) : "";
 
   return {
-    protocol: parseProtocol(value.protocol),
+    protocol,
     method,
     url,
     params: ensureTrailingRow(parseRows(value.params)),
@@ -180,6 +191,7 @@ function parseDraft(value: unknown): Draft | null {
     graphqlQuery: text("graphqlQuery"),
     graphqlVariables: text("graphqlVariables"),
     graphqlOperationName: text("graphqlOperationName"),
+    grpc: protocol === "grpc" || isRecord(value.grpc) ? normalizeGrpcDraft(value.grpc) : undefined,
     auth: parseAuth(value.auth),
     settings: parseSettings(value.settings),
     scripts: parseScripts(value.scripts),
@@ -324,9 +336,28 @@ function isEditorTab(value: unknown): value is RequestTab {
     value === "body" ||
     value === "auth" ||
     value === "scripts" ||
-    value === "settings"
+    value === "settings" ||
+    value === "protos" ||
+    value === "message" ||
+    value === "metadata"
   );
 }
+
+/** Tabs the workspace can actually render for a protocol; anything else falls back. */
+function resolveEditorTab(value: unknown, protocol: RequestProtocol): RequestTab {
+  if (!isEditorTab(value)) {
+    return protocol === "grpc" ? "message" : "params";
+  }
+  if (protocol === "grpc" && !GRPC_EDITOR_TABS.includes(value)) {
+    return "message";
+  }
+  if (protocol === "websocket" && (value === "body" || value === "scripts")) {
+    return "params";
+  }
+  return value;
+}
+
+const GRPC_EDITOR_TABS: RequestTab[] = ["protos", "message", "metadata", "settings"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;

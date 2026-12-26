@@ -82,24 +82,29 @@ Field thiếu hoặc `null` cũng là HTTP. Collection đã migrate lưu schema 
 
 ### 3.3 gRPC
 
+Phần request thêm khối `grpc`; origin nằm ở `url.raw` (GraphQL/WebSocket dùng cùng field này).
+
 ```json
 {
   "protocol": "grpc",
   "url": "https://grpc.example.com:443",
-  "service": "payments.v1.PaymentService",
-  "method": "GetPayment",
-  "protoFileIds": ["proto-uuid"],
-  "message": "{ \"paymentId\": \"pi_123\" }",
-  "metadata": [{ "key": "x-tenant", "value": "acme", "enabled": true }],
-  "settings": {
-    "deadlineMs": 30000,
-    "verifyTls": true,
-    "streaming": "unary"
+  "grpc": {
+    "service": "payments.v1.PaymentService",
+    "method": "GetPayment",
+    "message": "{ \"paymentId\": \"pi_123\" }",
+    "metadata": [{ "key": "x-tenant", "value": "acme", "enabled": true }],
+    "deadlineMs": 30000
   }
 }
 ```
 
-- `protoFileIds` trỏ tới `collection.protoFiles[]`:
+- Request **không** lưu kind của method và cũng không lưu danh sách file proto: unary hay
+  server streaming suy ra từ descriptor đã compile, còn proto là tài sản của collection.
+  Vì vậy đổi `.proto` không làm request cũ hỏng và một request không tự trỏ vào file nào.
+- `verifyTls` lấy từ tab Settings chung của request; `deadlineMs` được clamp vào
+  100–600.000 ms ngay trước khi gửi (`normalizeDeadlineMs`).
+- Proto lưu trong collection (`collection.protoFiles[]`), compile thành một khối cho cả
+  collection nên `import` giữa các file hoạt động:
 
 ```json
 {
@@ -110,8 +115,11 @@ Field thiếu hoặc `null` cũng là HTTP. Collection đã migrate lưu schema 
 ```
 
 - **Embed nội dung proto vào collection** để collection portable/git-friendly; giới hạn
-  1MB/file, 50 file/collection, tổng import depth 20. File gốc trên đĩa chỉ là nguồn import.
-- v2 hỗ trợ `unary` + `serverStream`; `clientStream`/`bidi` để v2.x.
+  1MB/file, 50 file/collection, 16MB tổng, import depth 20. File gốc trên đĩa chỉ là nguồn import.
+- v2.0 (M7) hỗ trợ `unary` + `server streaming`; method `client streaming`/`bidi` vẫn hiện
+  trong picker nhưng bị disable, Invoke từ chối kèm lý do. Hai kind này để v2.x.
+- **Cancel** dùng `cancel_request` chung với HTTP/WS (không có lệnh riêng), nên stream đang
+  chạy cũng dừng bằng cùng một đường.
 - gRPC reflection: v2.x (v2.0 dùng local `.proto`).
 
 ## 4. Core & IPC
@@ -134,7 +142,9 @@ crates/nixman-core/src/
 - gRPC: `tonic` + `prost` + `prost-reflect` + `protox` (compile `.proto` thuần Rust,
   không cần `protoc`).
   - Commands: `grpc_load_protos` (compile + trả `ProtoCatalog`, cache descriptor theo scope
-    trong RAM, tối đa 16 scope), `grpc_invoke`. Không có `grpc_cancel` — request id đi qua
+    trong RAM, tối đa 16 scope), `grpc_read_proto` (đọc đúng file `.proto` mà native open dialog
+    trả về, chặn theo đuôi file và trần kích thước trước khi đọc), `grpc_invoke`. Không có
+    `grpc_cancel` — request id đi qua
     registry cancellations dùng chung nên **Cancel** gọi `cancel_request` như HTTP/WS.
   - Events: `responseHeaders`, `message`, `trailers`, `error`.
   - Dynamic message từ descriptor; validate JSON theo schema trước khi gửi.

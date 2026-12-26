@@ -2,6 +2,7 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import {
   Braces,
   ArrowLeftRight,
+  Boxes,
   ChevronDown,
   ChevronRight,
   Code2,
@@ -53,9 +54,11 @@ import type {
   Collection_Serialize as Collection,
   HistoryEntry_Serialize,
   Item_Serialize as Item,
+  RequestProtocol,
 } from "@/lib/ipc/bindings";
 import { clearHistory, getHistory } from "@/lib/ipc/http";
 import { methodColor } from "@/lib/method";
+import { emptyGrpcConfig } from "@/lib/grpc";
 import { requestBadge } from "@/lib/protocol";
 import {
   exportCollectionToNixman,
@@ -1420,6 +1423,11 @@ function CollectionMenu({ collection }: { collection: Collection }) {
               icon: <ArrowLeftRight size={12} />,
               onSelect: () => void createRequest(collection, null, "websocket"),
             },
+            {
+              label: "gRPC",
+              icon: <Boxes size={12} />,
+              onSelect: () => void createRequest(collection, null, "grpc"),
+            },
           ],
         },
         {
@@ -1518,6 +1526,11 @@ function FolderMenu({
               label: "WebSocket",
               icon: <ArrowLeftRight size={12} />,
               onSelect: () => void createRequest(collection, folderId, "websocket"),
+            },
+            {
+              label: "gRPC",
+              icon: <Boxes size={12} />,
+              onSelect: () => void createRequest(collection, folderId, "grpc"),
             },
           ],
         },
@@ -1733,16 +1746,21 @@ async function createFolder(
 async function createRequest(
   collection: Collection,
   parentId: string | null,
-  protocol: "http" | "websocket" = "http",
+  protocol: RequestProtocol = "http",
 ): Promise<void> {
   const request = {
     ...newRequestItem(
-      protocol === "websocket" ? "New WebSocket" : "New Request",
-      "GET",
+      protocol === "websocket"
+        ? "New WebSocket"
+        : protocol === "grpc"
+          ? "New gRPC"
+          : "New Request",
+      protocol === "grpc" ? "POST" : "GET",
       "",
       requestSettingsFromApp(useLibraryStore.getState().settings),
     ),
     protocol,
+    ...(protocol === "grpc" ? { grpc: emptyGrpcConfig() } : {}),
   };
   const ok = await useLibraryStore
     .getState()

@@ -17,6 +17,7 @@ import {
   updateRequestItem,
 } from "@/lib/collection";
 import { requestSettingsFromApp } from "@/lib/requestSettings";
+import { defaultGrpcDraft } from "@/lib/grpc";
 import type {
   HistoryEntry_Serialize,
   IpcError,
@@ -49,6 +50,7 @@ import { buildUrlWithParams, parseQueryParams } from "@/lib/url";
 import { reorderTabs as reorderVisibleTabs } from "@/app/components/request/tabStripLayout";
 
 import { useLibraryStore } from "./library";
+import { useGrpcStore } from "./grpc";
 import { useToastStore } from "./toast";
 import { useWebSocketStore } from "./websocket";
 
@@ -142,6 +144,11 @@ type RequestState = {
   setGraphqlQuery: (query: string) => void;
   setGraphqlVariables: (variables: string) => void;
   setGraphqlOperationName: (name: string) => void;
+  setGrpcService: (service: string) => void;
+  setGrpcMethod: (method: string) => void;
+  setGrpcMessage: (message: string) => void;
+  setGrpcMetadata: (rows: KeyValueRow[]) => void;
+  setGrpcDeadlineMs: (deadlineMs: number) => void;
   setAuth: (auth: AuthDraft) => void;
   setRequestSettings: (settings: Draft["settings"]) => void;
   setPreRequestScript: (source: string) => void;
@@ -188,6 +195,7 @@ function defaultDraft(protocol: RequestProtocol = "http"): Draft {
     graphqlQuery: "",
     graphqlVariables: "",
     graphqlOperationName: "",
+    grpc: protocol === "grpc" ? defaultGrpcDraft() : undefined,
     auth: defaultAuth(),
     settings: requestSettingsFromApp(useLibraryStore.getState().settings),
     scripts: { preRequest: "", tests: "" },
@@ -235,7 +243,8 @@ function makeTab(input: {
     requestId: input.requestId,
     name: input.name,
     dirty: input.dirty,
-    activeEditorTab: input.activeEditorTab ?? "params",
+    activeEditorTab:
+      input.activeEditorTab ?? (input.draft.protocol === "grpc" ? "message" : "params"),
     draft: input.draft,
     history: [],
     future: [],
@@ -313,6 +322,8 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         name: "Untitled request",
         draft: defaultDraft(requestedProtocol),
         dirty: false,
+        // A brand-new gRPC request has nothing to send until its protos compile.
+        activeEditorTab: requestedProtocol === "grpc" ? "protos" : undefined,
       });
       return { tabs: [...state.tabs, tab], activeTabId: tab.id };
     }),
@@ -387,6 +398,8 @@ export const useRequestStore = create<RequestState>((set, get) => ({
       stopTimer(id);
       if (closing.draft.protocol === "websocket") {
         useWebSocketStore.getState().closeTab(id);
+      } else if (closing.draft.protocol === "grpc") {
+        useGrpcStore.getState().closeTab(id);
       }
       return {
         tabs: state.tabs.filter((tab) => tab.id !== id),
@@ -413,6 +426,8 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         stopTimer(tab.id);
         if (tab.draft.protocol === "websocket") {
           useWebSocketStore.getState().closeTab(tab.id);
+        } else if (tab.draft.protocol === "grpc") {
+          useGrpcStore.getState().closeTab(tab.id);
         }
       }
       return { tabs: [keep], activeTabId: keep.id };
@@ -427,6 +442,8 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         stopTimer(tab.id);
         if (tab.draft.protocol === "websocket") {
           useWebSocketStore.getState().closeTab(tab.id);
+        } else if (tab.draft.protocol === "grpc") {
+          useGrpcStore.getState().closeTab(tab.id);
         }
       }
       return { tabs: [], activeTabId: null };
@@ -445,6 +462,8 @@ export const useRequestStore = create<RequestState>((set, get) => ({
         stopTimer(tab.id);
         if (tab.draft.protocol === "websocket") {
           useWebSocketStore.getState().closeTab(tab.id);
+        } else if (tab.draft.protocol === "grpc") {
+          useGrpcStore.getState().closeTab(tab.id);
         }
       }
       const tabs = state.tabs.filter(
@@ -560,6 +579,37 @@ export const useRequestStore = create<RequestState>((set, get) => ({
 
   setGraphqlOperationName: (graphqlOperationName) =>
     updateDraftAction(set, get, (draft) => ({ ...draft, graphqlOperationName })),
+
+  setGrpcService: (service) =>
+    updateDraftAction(set, get, (draft) => ({
+      ...draft,
+      // Method names belong to a service, so switching services drops a choice that cannot exist.
+      grpc: { ...(draft.grpc ?? defaultGrpcDraft()), service, method: "" },
+    })),
+
+  setGrpcMethod: (method) =>
+    updateDraftAction(set, get, (draft) => ({
+      ...draft,
+      grpc: { ...(draft.grpc ?? defaultGrpcDraft()), method },
+    })),
+
+  setGrpcMessage: (message) =>
+    updateDraftAction(set, get, (draft) => ({
+      ...draft,
+      grpc: { ...(draft.grpc ?? defaultGrpcDraft()), message },
+    })),
+
+  setGrpcMetadata: (rows) =>
+    updateDraftAction(set, get, (draft) => ({
+      ...draft,
+      grpc: { ...(draft.grpc ?? defaultGrpcDraft()), metadata: rows },
+    })),
+
+  setGrpcDeadlineMs: (deadlineMs) =>
+    updateDraftAction(set, get, (draft) => ({
+      ...draft,
+      grpc: { ...(draft.grpc ?? defaultGrpcDraft()), deadlineMs },
+    })),
 
   setAuth: (auth) =>
     updateDraftAction(set, get, (draft) => ({ ...draft, auth })),
@@ -1056,6 +1106,8 @@ export const useRequestStore = create<RequestState>((set, get) => ({
     for (const tab of tabs) {
       if (tab.draft.protocol === "websocket") {
         useWebSocketStore.getState().closeTab(tab.id);
+      } else if (tab.draft.protocol === "grpc") {
+        useGrpcStore.getState().closeTab(tab.id);
       }
     }
   },
